@@ -39,6 +39,7 @@
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_queue.h"
 #include "io/midi/output_margin.h"
+#include "io/midi/test_port.h"
 #include "io/midi/test_port_render.h"
 #include "memory/general_memory_allocator.h"
 #include "model/instrument/kit.h"
@@ -801,6 +802,11 @@ bool calledFromScheduler = false;
 	}
 	voices_started_this_render = 0;
 
+#if ENABLE_SYSEX_TEST
+	// Seam S8: under "hold sample_clock" the test port's queued notes and waits run here, on the window's first sample,
+	// and the window ends where the next wait does (gismya/deluge-engine#79)
+	numSamples = TestPort::takeClockedEntries(numSamples);
+#endif
 	tickSongFinalizeWindows(numSamples);
 
 	numSamplesLastTime = numSamples;

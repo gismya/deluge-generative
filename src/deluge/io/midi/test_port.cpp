@@ -105,9 +105,16 @@ enum class Kind : uint8_t {
 	ComposeScreen,
 	NextRecipe,      ///< A "next recipe" field: Entry::index a NextField, amount its value
 	NextRecipeSound, ///< A "next recipe part|lane" pick: as SaveSong, its path waits in songPath
-	LoadPreset, ///< Seam S6, "load synth|kit": Entry::index the OutputType; as SaveSong, its path waits in songPath
-	Midi        ///< Seam S6, "midi": Entry::index the status byte, amount the data bytes, D1 | D2 << 8
+	LoadPreset,  ///< Seam S6, "load synth|kit": Entry::index the OutputType; as SaveSong, its path waits in songPath
+	Midi,        ///< Seam S6, "midi": Entry::index the status byte, amount the data bytes, D1 | D2 << 8
+	ReportSample ///< Seam S8, "report sample"
 };
+
+/// Seam S8: the kinds the audio routine takes under "hold sample_clock" (takeClockedEntries()), at the start of a
+/// render window. The buttons task takes the rest, and these too while the hold is off.
+constexpr bool clocked(Kind kind) {
+	return kind == Kind::Wait || kind == Kind::Midi || kind == Kind::ReportSample;
+}
 
 /// A "load song", "save song", "check recipe", "next recipe part|lane" or "load synth|kit" line: its path or name
 /// waits in songPath, one at a time.
@@ -195,6 +202,14 @@ const deluge::generative::Genre* nextRecipeGenre() {
 	// findGenre() maps a test copy (hold delay_setups) back to its canonical entry in allGenres().
 	return current.exists && current.recipe.genre != nullptr ? findGenre(current.recipe.genre->name) : nullptr;
 }
+
+// Seam S8 ("hold sample_clock", takeClockedEntries())
+bool sampleClock = false;   ///< See the sample_clock hold and takeClockedEntries()
+bool sampleWaiting = false; ///< A "wait" taken under the sample clock runs until audioSampleTimer is sampleDue
+uint32_t sampleDue = 0;     ///< AudioEngine::audioSampleTimer at which that wait ends
+bool checkLate = false;     ///< The next clocked entry after that wait sends sample_late if it isn't on time
+int32_t taking = 0;         ///< takeHidEvent() or takeClockedEntries() calls acting on an entry (they nest)
+bool hidInFlight = false;   ///< takeHidEvent() returned a press or release that putBackHidEvent() may still put back
 
 double resumeAt = 0;                ///< getSystemTime() at which a "wait" entry ends
 bool holdingEntry = false;          ///< See entryHeld()
@@ -380,6 +395,9 @@ constexpr Hold kHolds[] = {
 	     pinningEntropy = on;
 	     pinnedDraws = 0;
      }},
+    /// Seam S8: "wait", "midi" and "report sample" lines run on the audio sample clock, or as the buttons task takes
+    /// them (see takeClockedEntries())
+    {"sample_clock", [](bool on) { sampleClock = on; }},
 };
 constexpr uint8_t kAllHolds = 0xFF; ///< Entry::index of "release all"
 constexpr uint8_t kNoGenre = 0xFF;  ///< Entry::index of a "compose" line with no genre: the Current Recipe
@@ -430,10 +448,29 @@ bool encoderBusy() {
 	return busy;
 }
 
+/// True while a "wait" taken under the sample clock hasn't reached its due sample. The difference is signed: the
+/// timer wraps. Its end counts as a wait's end for input lag.
+bool sampleWaitRunning() {
+	if (sampleWaiting && static_cast<int32_t>(sampleDue - AudioEngine::audioSampleTimer) <= 0) {
+		sampleWaiting = false;
+		waitEnded = getSystemTime();
+	}
+	return sampleWaiting;
+}
+
 /// True while an encoder turn, a wait or a song load taken from the queue is still running.
 bool entryRunning() {
-	return songLoading || encoderBusy() || getSystemTime() < resumeAt;
+	return songLoading || encoderBusy() || getSystemTime() < resumeAt || sampleWaitRunning();
 }
+
+/// Counts in `taking` for its lifetime: an entry is being acted on, so the audio routine (which can run inside a card
+/// read) takes nothing meanwhile.
+struct Taking {
+	Taking() { taking++; }
+	~Taking() { taking--; }
+	Taking(const Taking&) = delete;
+	Taking& operator=(const Taking&) = delete;
+};
 
 // ---- Parsing ----
 
@@ -632,7 +669,8 @@ bool buttonFromName(const char* name, uint8_t* value) {
 ///                               detent is kEdgesPerGoldDetent edges 0.16 s apart, each a one-step edit: 4 edits
 ///   encoder <4|5> <detents> fast  a gold turn that feeds each detent's edges at once, as fast as the encoder task
 ///                               takes them: one edit of the same 4 steps per detent, 32 detents in about a second
-///   wait <ms>                   holds back the following entries
+///   wait <ms>                   holds back the following entries; under "hold sample_clock" for ms * 44.1 samples
+///                               (rounded) from the render window it is taken at, see takeClockedEntries()
 ///   hold <name> | release <name>  sets a hold on or off: <name> is a row of kHolds, which says what each does
 ///   release all                 sets every hold off
 ///   reset recipe                the Current Recipe as after boot, see resetRecipe()
@@ -648,6 +686,9 @@ bool buttonFromName(const char* name, uint8_t* value) {
 ///   compose screen              opens the Compose screen over the current UI, see openComposeScreenForTest()
 ///   compose <seconds> [<genre>] starts a Compose build of that LENGTH (10-3600 s) under the COMPOSING screen, of the
 ///                               Current Recipe, or of a fresh roll of <genre> (techno-dub), see startCompose()
+///   report sample               seam S8: sample_timer sample=<n>, AudioEngine::audioSampleTimer as the line is taken:
+///                               the first sample of the next render, where a note from a "midi" line taken at the
+///                               same time starts
 ///   report input                an input_lag event: the longest press lag and gold-knob edge gap since the last one
 ///   report sidebar              pads_sidebar lit=<n>: how many of the 16 sidebar pads are lit in the frame sent to
 ///                               the pads (PadLEDs::image)
@@ -768,6 +809,10 @@ bool parseLine(char* line, Entry* entry, const char** path) {
 		}
 		if (t.count == 2 && strcmp(t.token[1], "sidebar") == 0) {
 			*entry = {Kind::ReportSidebar, 0, 0};
+			return true;
+		}
+		if (t.count == 2 && strcmp(t.token[1], "sample") == 0) {
+			*entry = {Kind::ReportSample, 0, 0};
 			return true;
 		}
 		return false;
@@ -1166,6 +1211,34 @@ void feedMidi(uint8_t status, int32_t data) {
 	                               (data >> 8) & 0x7F, nullptr);
 }
 
+/// "report sample" (seam S8): the audio sample timer as the line is taken. Between renders that is the first sample
+/// of the next one, so a note a "midi" line feeds at the same time starts on it.
+void reportSample() {
+	event("sample_timer sample=%lu", static_cast<unsigned long>(AudioEngine::audioSampleTimer));
+}
+
+/// A "wait <ms>" taken under the sample clock, at the start of a render window: it ends ms * 44.1 samples (rounded)
+/// later, and takeClockedEntries() ends a window there.
+void startSampleWait(int32_t ms) {
+	const uint32_t samples = (static_cast<uint32_t>(ms) * (kSampleRate / 100) + 5) / 10; // ms <= 60000: no overflow
+	sampleDue = AudioEngine::audioSampleTimer + samples;
+	sampleWaiting = samples != 0;
+	checkLate = true;
+}
+
+/// The first clocked entry after a sample-clock wait: sample_late when it runs after the wait's due sample (its line
+/// came in late, or something kept the queue from it then), so a capture can refuse the run.
+void noteIfLate() {
+	if (!checkLate) {
+		return;
+	}
+	checkLate = false;
+	if (AudioEngine::audioSampleTimer != sampleDue) {
+		event("sample_late due=%lu at=%lu", static_cast<unsigned long>(sampleDue),
+		      static_cast<unsigned long>(AudioEngine::audioSampleTimer));
+	}
+}
+
 deluge::generative::NextRecipe& armNextRecipe() {
 	if (!nextRecipeArmed) {
 		nextRecipeValue.clear();
@@ -1372,6 +1445,8 @@ void openComposeScreenForTest() {
 } // namespace
 
 std::optional<HidEvent> takeHidEvent() {
+	hidInFlight = false; // the last press's handler has returned without putting it back
+	Taking guard;
 	while (queueHead != queueTail) {
 		if (entryRunning()) {
 			return std::nullopt;
@@ -1380,7 +1455,11 @@ std::optional<HidEvent> takeHidEvent() {
 		if (songFile(entry.kind) && sdRoutineLock) {
 			return std::nullopt; // the browser loads only outside the card routine
 		}
+		if (sampleClock && clocked(entry.kind)) {
+			return std::nullopt; // the audio routine takes it, see takeClockedEntries()
+		}
 		queueHead++;
+		checkLate = false; // only a clocked entry is due on the sample
 		switch (entry.kind) {
 		case Kind::Hid: {
 			const double lag = getSystemTime() - std::max(entry.arrived, waitEnded);
@@ -1399,12 +1478,17 @@ std::optional<HidEvent> takeHidEvent() {
 			else {
 				injectedHeld[entry.index / 32] &= ~bit;
 			}
+			hidInFlight = true;
 			return HidEvent{entry.index, entry.amount};
 		}
 
 		case Kind::Wait:
 			resumeAt = getSystemTime() + entry.amount / 1000.0;
 			waitEnded = resumeAt;
+			break;
+
+		case Kind::ReportSample:
+			reportSample();
 			break;
 
 		case Kind::ReportBootDma:
@@ -1520,6 +1604,40 @@ std::optional<HidEvent> takeHidEvent() {
 void putBackHidEvent() {
 	event("input_deferred value=%u", static_cast<unsigned>(queue[(queueHead - 1) % kQueueSize].index));
 	queueHead--;
+	hidInFlight = false;
+}
+
+size_t takeClockedEntries(size_t numSamples) {
+	// Not while an entry is being acted on (this can run inside a card read), nor while a press's handler may still
+	// put it back: putBackHidEvent() puts it in the slot before the queue's head.
+	if (sampleClock && taking == 0 && !hidInFlight) {
+		Taking guard;
+		while (queueHead != queueTail && !entryRunning()) {
+			const Entry entry = queue[queueHead % kQueueSize];
+			if (!clocked(entry.kind)) {
+				break; // the buttons task's: it takes it once any wait before it has ended
+			}
+			queueHead++;
+			noteIfLate();
+			switch (entry.kind) {
+			case Kind::Wait:
+				startSampleWait(entry.amount);
+				break;
+			case Kind::Midi:
+				feedMidi(entry.index, entry.amount);
+				break;
+			case Kind::ReportSample:
+				reportSample();
+				break;
+			default:
+				break;
+			}
+		}
+	}
+	if (sampleWaitRunning()) {
+		numSamples = std::min<size_t>(numSamples, sampleDue - AudioEngine::audioSampleTimer);
+	}
+	return numSamples;
 }
 
 bool holdingInjectedPresses() {
