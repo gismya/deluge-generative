@@ -906,10 +906,10 @@ describe genre_data("Every built-in genre", $ {
 
 	it("fits its Drop decay in its shortest Groove at Motion 50, but for Psytrance's named exception", _ {
 		for (const Genre* genre : allGenres()) {
-			// Spec §9.3's named exception (#349, listening round 2 S2): Psytrance's 4-phrase decay keeps its Lead (gate
-			// 31) in for a Drop's first two phrases, stopping on the phrase line. In a Groove shorter than the decay
-			// the lift stops at the next Section (psytrance_spec shows it).
-			if (genre == &genres::psytranceClassic) {
+			// Spec §9.3's named exception (#349, listening round 2 S2, #458): Psytrance's 16-bar phrases with 8-bar
+			// Builds and a multi-phrase Drop decay run past the shortest Groove at Motion 50; in a Groove shorter than
+			// the decay the lift stops at the next Section.
+			if (genre->parent == genres::psytranceClassic.parent) {
 				continue;
 			}
 			// The first phrase line where phrases × the Groove multiple at Motion 50 reaches the shortest base, less

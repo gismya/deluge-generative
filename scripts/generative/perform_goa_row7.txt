@@ -1,0 +1,102 @@
+# Perform's SONG page Arc map row 7 and MUTE sidebar row 7 on a 7-part genre (#458, #558 checklist, spec §13.5):
+# Goa trance (`psytrance-goa`) is the first 7-part genre (DRUMS, BASS, DRONE, LEAD, ARP, ACID, FX), so row 7 (index 6,
+# y 1) shows the 7th part (FX), not Energy (`e`), pressing row 7 focuses part 6, and MUTE sidebar row 7 (x 16, y 1)
+# mutes part 6.
+# covers: src/deluge/gui/views/perform_view.cpp src/deluge/gui/views/perform_view.h
+# covers: src/deluge/gui/views/perform_view_internal.h src/deluge/gui/views/perform_view_song.cpp
+# covers: src/deluge/gui/views/perform_view_knobs.cpp src/deluge/gui/views/perform_view_screen.cpp
+# covers: src/deluge/generative/perform/arc_map.* src/deluge/generative/perform/sidebar.*
+# covers: src/deluge/generative/perform/phrase_history.* src/deluge/generative/core/types.h
+# covers: src/deluge/generative/core/genres/psytrance.cpp src/deluge/generative/core/genres/psytrance_palette.cpp
+# covers: src/deluge/generative/core/genre.* src/deluge/generative/firmware/entry_leave.cpp
+# covers: src/deluge/gui/context_menu/generative.cpp src/deluge/gui/menu_item/generative/genre_rows.*
+# covers: src/deluge/generative/perform/press_outcome.h src/deluge/generative/core/genres/techno.cpp
+# covers: src/deluge/gui/menu_item/generative/perform_menu.cpp src/deluge/gui/views/perform_view_clip.cpp
+start_state
+expect playing=false
+# SHIFT+SONG from the clip goes to Song view, then SHIFT+SONG in Song view opens GENERATIVE
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=session
+expect ui_mode=0
+
+# Open GENERATIVE → PERFORM → PERFORM FROM → GENRE ▸ → PSYTRANCE ▸ → GOA (7 parts)
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=context_menu
+expect root_ui=session
+button 4 3 down
+wait 50
+button 4 3 up
+expect ui=sound_editor
+encoder 3 5
+encoder 3 -1
+button 4 3 down
+wait 50
+button 4 3 up
+wait 300
+pick genre psytrance-goa
+expect event gen_genre_pick psytrance-goa row=PSYTRANCE
+button 4 3 down
+wait 50
+button 4 3 up
+wait 300
+pick genre psytrance-goa
+expect event gen_genre_pick psytrance-goa row=GOA
+button 4 3 down
+wait 50
+button 4 3 up
+expect ui=context_menu
+include perform_confirm.txt
+
+# ---- SHIFT+PLAY: Groove from bar 1. Seven parts on rows 0–6, Section on row 7 (no Energy row) ----
+mark
+button SHIFT down
+wait 50
+button PLAY down
+wait 50
+button PLAY up
+wait 50
+button SHIFT up
+expect playing=true
+expect event gen_arcplan first=0 since=mark within=5
+expect event gen_arcmap s=...GGGG since=mark
+expect event gen_arcrow 0 ...np since=mark within=5
+expect event /^gen_arcrow 6 \.\.\.[^e]/ since=mark within=5
+expect event /^gen_sidebar mute=[ad]{7} / since=mark within=5
+
+# ---- Row 6 (spec row 7, y 1) is the 7th part (FX): pressing it focuses part 6 ----
+pad 9 1 down
+expect event gen_focus part=6 locked=-1 within=5
+pad 9 1 up
+expect event gen_focus part=-1 locked=-1 within=5
+
+# ---- MUTE sidebar row 7 (x 16, y 1) with SHIFT mutes part 6 immediately ----
+mark now
+button SHIFT down
+wait 50
+pad 16 1 down
+wait 50
+pad 16 1 up
+wait 50
+button SHIFT up
+expect event gen_press mute part=6 now=1 since=mark within=5
+expect event /^gen_sidebar mute=[ad]{6}m / since=mark within=5
+
+# ---- Stop and leave cleanly ----
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false
+include perform_leave.txt
+expect event gen_perform_left within=10

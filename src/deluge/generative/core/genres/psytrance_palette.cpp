@@ -147,10 +147,49 @@ constexpr LaneSounds kLanes[] = {
 
 static_assert(levelsValid(kParts, kRoles), "a palette level is 1 to kFullLevel");
 
+// ---- Goa trance (#458, spec §4.5) ----
+// Uses existing pack and factory presets until dedicated GEN Goa Bass/Acid/Lead presets are authored (#313).
+// Override file on the card: GENERATIVE/PALETTES/GOA TRANCE.XML (spec §10.1).
+
+/// Closest existing acid preset to GEN Goa Acid (#313): Acid techno's proven mono 24 dB resonant bass.
+constexpr PaletteEntry kGoaAcid[] = {
+    {"SYNTHS/005 Sweet Mono Bass.XML", 3},
+};
+/// Parent's Drone pads plus 131 Warm Strings for a Juno-style string pad in the drumless Break.
+constexpr PaletteEntry kGoaDrone[] = {
+    {"SYNTHS/126 Dark FM Pad.XML", 2},  {"SYNTHS/149 Cold 5th Pad.XML", 2},        {"SYNTHS/130 Dark Strings.XML", 2},
+    {"SYNTHS/148 Warm 5th Pad.XML", 2}, {"SYNTHS/135 Soothing Growth Pad.XML", 2}, {"SYNTHS/131 Warm Strings.XML", 2},
+};
+/// Resonant sync leads first (098, 045), ahead of GEN FM Lead Soft (057 at weight 0 as pack-less fallback), until
+/// GEN Goa Lead is authored (#313).
+constexpr PaletteEntry kGoaLead[] = {
+    {"SYNTHS/098 Saturated Sync.XML", 3},
+    {"SYNTHS/045 Square Sync.XML", 2, kHalfBrightness},
+    {"SYNTHS/GENERATIVE/GEN FM Lead Soft.XML", 1, kHalfBrightness},
+    {"SYNTHS/057 FM Lead.XML", 0, kHalfBrightness},
+};
+constexpr PartSounds kGoaParts[] = {
+    {"BASS", kBass}, {"ACID", kGoaAcid}, {"DRONE", kGoaDrone}, {"LEAD", kGoaLead}, {"ARP", kArp},
+};
+constexpr RoleSounds kGoaRoles[] = {
+    {Role::Bass, kBass},
+    {Role::Pad, kGoaDrone},
+    {Role::Lead, kGoaLead},
+};
+/// The 909 kit first (3:1 over the Psy set), with no swaps so 909 kits stay pure and Psy kits keep their own ride.
+constexpr MachineWeight kGoaMachines[] = {{&machines::k909, 3}, {&machines::kPsy, 1}};
+
+static_assert(levelsValid(kGoaParts, kGoaRoles), "a palette level is 1 to kFullLevel");
+
 } // namespace
 
 /// Its Bass, Drone, Lead and Arp over the Psy set's drums and the Riser, Fall and Impact.
 const Palette psytrancePalette{
     .parts = kParts, .roles = kRoles, .lanes = kLanes, .kits = {.machines = kMachines, .swaps = kSwaps}};
+
+/// Goa trance's palette (#458): 909 kit first, sync leads first, Acid techno's mono resonant acid preset on ACID, and
+/// parent's Bass/Arp/FX lanes (GEN Goa Bass/Acid/Lead queued for #313).
+const Palette psytranceGoaPalette{
+    .parts = kGoaParts, .roles = kGoaRoles, .lanes = kLanes, .kits = {.machines = kGoaMachines}};
 
 } // namespace deluge::generative::genres

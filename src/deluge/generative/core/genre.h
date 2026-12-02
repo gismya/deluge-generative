@@ -1066,9 +1066,13 @@ extern const Genre technoDetroit;
 /// Ambient (spec §4.5): pads and a drone over a slow Chord graph, a held sub, sparse bells and soft percussion, an Arc
 /// that swells and recedes and never drops.
 extern const Genre ambient;
-/// Classic psytrance (spec §4.5), the Psytrance parent's only subgenre: a four-on-the-floor kick under a rolling 16th
-/// bass that Avoids it, a pedal Drone, a swept Lead and a 16th Arp, in 16-bar phrases with long Builds into hard Drops.
+/// Classic psytrance (spec §4.5), a subgenre of Psytrance: a four-on-the-floor kick under a rolling 16th bass that
+/// Avoids it, a pedal Drone, a swept Lead and a 16th Arp, in 16-bar phrases with long Builds into hard Drops.
 extern const Genre psytranceClassic;
+/// Goa trance (spec §4.5, #458), a subgenre of Psytrance: Phrygian Dominant and Phrygian, 138–148 BPM, a flatter Arc
+/// with staggered 8-bar Intro entries, short Builds with a 16th snare fill and small Drop lift, a moving rolling Bass
+/// and a 7th ACID Loop part playing under both Arp and Lead.
+extern const Genre psytranceGoa;
 /// Dub (spec §4.5): roots dub, not Dub techno. One-drop drums, an offbeat skank, a bass that carries the tune and a
 /// melodica, with drop-outs thrown into dotted-8th echoes and a Siren on Drops.
 extern const Genre dub;
@@ -1083,6 +1087,7 @@ extern const Palette technoDubPalette;
 extern const Palette technoDetroitPalette;
 extern const Palette ambientPalette;
 extern const Palette psytrancePalette;
+extern const Palette psytranceGoaPalette;
 extern const Palette dubPalette;
 extern const Palette housePalette;
 } // namespace genres
@@ -1094,9 +1099,9 @@ constexpr bool technoRosterValid(const Genre& genre) {
 	       && genre.parts.back().role == Role::FX;
 }
 
-/// The most built-in genres: v1's eight, Techno's four subgenres among them (spec §4.5, ADR 0006). Parents don't count:
-/// they are never played.
-constexpr int32_t kMaxGenres = 8;
+/// The most built-in genres: v1's eight plus Goa trance (#458) and room for Psytrance's two future subgenres (#410)
+/// (spec §4.5, ADR 0006). Parents don't count: they are never played.
+constexpr int32_t kMaxGenres = 12;
 
 /// A subgenre of `parent` before its overrides (spec §4.1): every field the parent's, but its identity, which the
 /// subgenre names itself. A genre file writes one as

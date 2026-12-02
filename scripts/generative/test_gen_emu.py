@@ -287,6 +287,9 @@ class CaptureRecipeLines(unittest.TestCase):
         self.assertIn("techno-melodic", names)
         self.assertIn("techno-dub", names)
         self.assertIn("techno-detroit", names)
+        self.assertIn("psytrance-classic", names)
+        self.assertIn("psytrance-goa", names)
+        self.assertNotIn("psytrance", names)
         self.assertNotIn("techno", names)
         self.assertNotIn("techno-standin", names)
 
