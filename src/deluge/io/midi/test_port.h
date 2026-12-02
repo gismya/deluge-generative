@@ -33,6 +33,7 @@
 
 #if ENABLE_SYSEX_TEST
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -62,7 +63,8 @@ struct HidEvent {
 };
 
 /// Takes the next injected pad or button edge once it is due. Runs encoder and wait entries itself, and holds back
-/// everything after an encoder turn until the encoder task has taken it, so events keep their order.
+/// everything after an encoder turn until the encoder task has taken it, so events keep their order. Under "hold
+/// sample_clock" it leaves wait, midi and report sample entries to takeClockedEntries().
 std::optional<HidEvent> takeHidEvent();
 /// Puts back the event takeHidEvent() just returned, for the card-routine retry.
 void putBackHidEvent();
@@ -73,6 +75,15 @@ bool holdingInjectedPresses();
 
 /// Called from the encoder task before it reads the encoders: feeds the next gold-knob edge when it is due.
 void feedEncoderEdges();
+
+/// Seam S8, called from the audio routine at the start of each render window, before the song's ticks: under "hold
+/// sample_clock" it takes the queued "wait", "midi" and "report sample" lines that are due, so a note starts on the
+/// window's first sample, and returns `numSamples` cut so the window ends where the next wait ends. A wait's samples
+/// count from the window it is taken at, which a script's previous wait ended exactly, so a script's notes land on
+/// the samples its waits add up to (ms * 44.1 each, rounded), whatever the render windows' sizes. The buttons task
+/// takes the other lines, once any wait before them has ended. Without the hold it only cuts a window at a wait
+/// taken under it that is still running.
+size_t takeClockedEntries(size_t numSamples);
 
 /// Sends at most one queued test event, once the MIDI output has drained.
 void sendPendingEvent();

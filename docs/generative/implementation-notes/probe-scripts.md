@@ -217,3 +217,13 @@ otherwise.
   has been read: look for the event from before the inject (`preset_emu.load()`), not after. `midi` in a
   `deluge_probe.py` script is the host's own line, sent when the queue is idle, so a probe script can't send the test
   port's: `preset_emu.py` and the Engine send their lines themselves.
+- Seam S8's `hold sample_clock` hands `wait`, `midi` and `report sample` to the audio routine
+  (`takeClockedEntries()`), which can run inside a card read or a press handler: it takes nothing while `taking` (an
+  entry's own action is running) or `hidInFlight` (a press `putBackHidEvent()` may still put back into the slot before
+  the head) is set, and `takeHidEvent()` stops at a clocked entry. Lines sent one inject step apart reach the queue
+  about 10 ms apart under icount, so a wait taken before the next line arrives starts late and the line after it is
+  late too: start a script with a lead-in `wait` that covers the sending. A script that follows another with no line
+  for the buttons task between them gets `sample_late` on its first line (the last script's final wait ended long
+  before): send `hold sample_clock` again first. Onsets in delugemu's capture spread over a range of 24 samples (in steps
+  of 4) around their `report sample` stamps, with the clock or without, and so do the Engine's; the stamps
+  themselves are exact. Don't test the queue on onsets alone.

@@ -1,15 +1,20 @@
-"""Seam S6 in delugemu (spec §21.3, gismya/deluge-engine#5): a preset loaded and played over the test port.
+"""Seams S6 and S8 in delugemu (spec §21.3, gismya/deluge-engine#5 and #79): a preset loaded and played over the test
+port, and notes on the audio sample clock.
 
     python3 scripts/generative/preset_emu.py [--elf ELF] [--out DIR] [--kit PATH [--drum NOTE]]
 
 Boots the test-port build (build-testport/, built first unless --elf) under icount, as gen_emu.py capture does, on a
-clone of the factory card with one pack/ synth (PRESET) put on it, and sends seam S6's lines: "hold midi_setup", then
+clone of the factory card with two pack/ synths (PRESETS) put on it, and sends seam S6's lines: "hold midi_setup", then
 "load synth PATH", then one note as timed "midi" lines on MIDI follow's channel A (channel 16: hold midi_setup).
 It checks:
   - the lines the test port must refuse are refused (a parse error, nothing queued): bad "midi" bytes, a "load" with
     no path;
   - the load sends preset_loaded, and a kit that isn't on the card preset_load_failed why=missing;
-  - the audio: silent in the second before the note, sounding while it is held.
+  - the audio: silent in the second before the note, sounding while it is held;
+  - seam S8: "report sample" sends sample_timer, with and without "hold sample_clock". Under the hold, CLOCK_PRESET's
+    two notes and their waits (clock_lines()) stamp exactly the samples their waits add up to (stamp_gaps()), no line
+    is late, the notes' onsets in the audio are their stamps apart (within ONSET_SLACK), and a line that comes in after
+    its wait has ended sends sample_late.
 --kit PATH also loads that kit, a file on the card (a factory kit: it is never committed), and checks one of its
 drums (--drum, a MIDI note, default 36) sounds. Prints a PASS or FAIL line per check, then "N checks, M failed", and
 exits 1 on a failure. Under icount the waits are the firmware's own virtual time, so the run repeats exactly; one
@@ -19,9 +24,10 @@ The Engine's Parity driver (deluge-engine E5) sends the same lines to the same b
 Reference step.
 """
 
-# covers: src/deluge/io/midi/test_port.cpp src/deluge/io/midi/test_port.h
+# covers: src/deluge/io/midi/test_port.cpp src/deluge/io/midi/test_port.h src/deluge/processing/engines/audio_engine.cpp
 
 import argparse
+import itertools
 import math
 import os
 import struct
@@ -36,6 +42,10 @@ import test_port_emu
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 PRESET = "SYNTHS/GENERATIVE/GEN Sine Sub.XML"  # a pack/ synth, no samples: its sound is the oscillator alone
+# Seam S8's notes: a pack/ synth that starts at full level on its first sample and dies away within 0.6 s, so each
+# note's onset is one frame
+CLOCK_PRESET = "SYNTHS/GENERATIVE/GEN Psy Bass.XML"
+PRESETS = (PRESET, CLOCK_PRESET)
 NOTE = 0x3C  # C3 on the Deluge's display
 FOLLOW_ON, FOLLOW_OFF = (
     0x9F,
@@ -51,6 +61,18 @@ LOAD_LIMIT_S = (
 STEP_MS = 20  # virtual time between looks for an event
 EDGE_S = 0.2  # left out at each end of a window: the event's step, and the audio's lag behind the virtual clock
 LOUD_RMS = 10 * gen_emu.SILENCE_RMS  # a held note this loud at least
+LEAD_IN_MS = 200  # under the sample clock: the lines that follow it come in meanwhile, so none is late
+CLOCK_HELD_MS = 100
+CLOCK_GAP_MS = 1000  # from one note on to the next
+CLOCK_ODD_MS = 37  # a wait that isn't a whole number of samples (1631.7): rounded as the firmware rounds it
+SAMPLE_LIMIT = 2**32  # AudioEngine::audioSampleTimer wraps
+ONSET_LEVEL = 16 * 256  # S32: 16 times the firmware's dither
+ONSET_QUIET = 2000  # frames under ONSET_LEVEL before an onset
+# How far apart two notes' onsets may be from their stamps' distance, in samples. In delugemu's capture, and in the
+# Engine's audio, onsets land within a range of 24 samples (in steps of 4) around where their stamps put them, with
+# the sample clock or without, so that spread is the render's or the capture's, not the queue's (gismya/deluge-engine#79).
+# Without the clock, each 1 s gap here comes out about 90 samples long.
+ONSET_SLACK = 32
 
 # Lines the test port must refuse with a parse error: nothing queued, nothing played.
 REFUSED = (
@@ -65,16 +87,18 @@ REFUSED = (
     "midi",
     "load synth",
     "load kit   ",
+    "report sample now",  # seam S8: "report sample" takes no argument
+    "report samples",
 )
 
 
 def card_with_preset(master, card):
-    """Clones the factory card `master` to `card` and puts PRESET on the clone, from pack/."""
+    """Clones the factory card `master` to `card` and puts PRESETS on the clone, from pack/."""
     gen_emu.clone_card(master, card)
-    with open(os.path.join(REPO, "pack", *PRESET.split("/")), "rb") as fh:
-        data = fh.read()
     with fat_image.FatImage(card) as image:
-        image.write_file(PRESET, data)
+        for preset in PRESETS:
+            with open(os.path.join(REPO, "pack", *preset.split("/")), "rb") as fh:
+                image.write_file(preset, fh.read())
 
 
 def inject(emu, line):
@@ -134,6 +158,77 @@ def note_lines(
     ]
 
 
+def wait_samples(ms):
+    """A "wait <ms>" under the sample clock, in samples: ms * 44.1, rounded half up (startSampleWait())."""
+    return (ms * (gen_emu.RATE // 100) + 5) // 10
+
+
+def clock_lines(on, off, note):
+    """Seam S8's script, for "hold sample_clock": a lead-in, then two notes CLOCK_GAP_MS apart, each straight after a
+    "report sample" (the same window start: the stamp is the sample the note is due on), then an odd wait and a last
+    stamp, then the second note's release."""
+    note_on = f"midi {on:02x} {note:02x} {VELOCITY:02x}"
+    note_off = f"midi {off:02x} {note:02x} 40"
+    return [
+        f"wait {LEAD_IN_MS}",
+        "report sample",
+        note_on,
+        f"wait {CLOCK_HELD_MS}",
+        note_off,
+        f"wait {CLOCK_GAP_MS - CLOCK_HELD_MS}",
+        "report sample",
+        note_on,
+        f"wait {CLOCK_HELD_MS}",
+        note_off,
+        f"wait {CLOCK_ODD_MS}",
+        "report sample",
+        f"wait {RELEASE_MS}",
+    ]
+
+
+def stamp_gaps(lines):
+    """The samples between one "report sample" in `lines` and the next under the sample clock: their waits'
+    wait_samples(), added up."""
+    gaps, run = [], None
+    for line in lines:
+        if line == "report sample":
+            if run is not None:
+                gaps.append(run)
+            run = 0
+        elif line.startswith("wait ") and run is not None:
+            run += wait_samples(int(line.split()[1]))
+    return gaps
+
+
+def stamps(events):
+    """The samples of the sample_timer events in `events` (timestamped lines), in order."""
+    out = []
+    for line in events:
+        text = line.partition(": ")[2]
+        if text.startswith("sample_timer sample="):
+            out.append(int(text.split("=", 1)[1]))
+    return out
+
+
+def differences(samples):
+    """The distance from each sample timer reading to the next, across the timer's wrap."""
+    return [(b - a) % SAMPLE_LIMIT for a, b in itertools.pairwise(samples)]
+
+
+def onsets(pcm, level=ONSET_LEVEL, quiet=ONSET_QUIET):
+    """The frames of S32LE stereo audio where the left channel first goes over `level` after `quiet` frames under it."""
+    left = struct.unpack(f"<{len(pcm) // 4}i", pcm)[0::2]
+    found, under = [], 0
+    for i, v in enumerate(left):
+        if abs(v) > level:
+            if under >= quiet:
+                found.append(i)
+            under = 0
+        else:
+            under += 1
+    return found
+
+
 def rms(pcm, start_s, end_s):
     """The left channel's RMS between `start_s` and `end_s` of S32LE stereo audio, of full scale."""
     a = int(start_s * gen_emu.RATE) * gen_emu.FRAME
@@ -161,6 +256,68 @@ def load_and_play(emu, kind, path, lines):
         emu, start, played_ms / 1000
     )  # the audio lags the virtual clock a little
     return event, emu.audio(start, played_ms / 1000)
+
+
+def sample_clock_checks(emu, check, wav=None):
+    """Seam S8: "report sample" without the hold, then CLOCK_PRESET's notes under "hold sample_clock" (clock_lines()),
+    then a line that comes in late. Leaves the hold off."""
+    seen = len(emu.port.events)
+    inject(emu, "report sample")  # the buttons task takes it
+    event = wait_event(emu, "sample_timer sample=", seen, 1)
+    check("report sample", event is not None, event or "no sample_timer event")
+
+    event = load(emu, "synth", CLOCK_PRESET)
+    if event is None or not event.startswith("preset_loaded type=synth "):
+        check("load the clock's synth", False, event or "no preset_load event")
+        return
+    inject(emu, "hold sample_clock")
+    lines = clock_lines(FOLLOW_ON, FOLLOW_OFF, NOTE)
+    seen = len(emu.port.events)
+    start = emu.dump_size()
+    for line in lines:
+        inject(emu, line)
+    played_ms = sum(int(line.split()[1]) for line in lines if line.startswith("wait "))
+    emu.wait(played_ms)
+    gen_emu.run_for_audio(emu, start, played_ms / 1000)
+    pcm = emu.audio(start, played_ms / 1000)
+    emu.port.pump(0.01)
+    events = emu.port.events[seen:]
+    got = differences(stamps(events))
+    want = stamp_gaps(lines)
+    check("stamps on the sample clock", got == want, f"gaps {got}, want {want}")
+    late = [line for line in events if "sample_late" in line]
+    check("no line late", not late, "; ".join(late))
+    found = onsets(pcm)
+    check(
+        "the notes' onsets are their stamps apart",
+        len(found) == 2
+        and bool(got)
+        and abs(found[1] - found[0] - got[0]) <= ONSET_SLACK,
+        f"onsets {found}, stamps {got[:1]} apart",
+    )
+    if wav:
+        gen_emu.write_wav(wav, pcm)
+
+    # A line that comes in after the wait before it has ended runs at once, and says so. The hold line again starts a
+    # new script: the buttons task takes it, so the "wait 20" after it isn't late for the release wait above.
+    inject(emu, "hold sample_clock")
+    seen = len(emu.port.events)
+    inject(emu, "wait 20")
+    emu.wait(200)
+    inject(emu, "report sample")
+    late = wait_event(emu, "sample_late ", seen, 1)
+    stamp = wait_event(emu, "sample_timer ", seen, 1)
+    fields = dict(f.split("=", 1) for f in (late or "").split()[1:])
+    ok = (
+        late is not None
+        and stamp is not None
+        and 0
+        < (int(fields["at"]) - int(fields["due"])) % SAMPLE_LIMIT
+        < SAMPLE_LIMIT // 2
+        and stamp == f"sample_timer sample={fields['at']}"
+    )
+    check("a late line says so", ok, f"{late}; {stamp}")
+    inject(emu, "release sample_clock")
 
 
 def run(args, elf):
@@ -231,6 +388,11 @@ def run(args, elf):
                         f"rms {quiet:.2e}",
                     )
                     check("the drum sounds", hit >= LOUD_RMS, f"rms {hit:.2e}")
+            sample_clock_checks(
+                emu,
+                check,
+                os.path.join(args.out, "preset-clock.wav") if args.wav else None,
+            )
             inject(emu, "release midi_setup")
         finally:
             emu.close()
@@ -268,7 +430,7 @@ def parser():
     p.add_argument(
         "--wav",
         action="store_true",
-        help="keep the synth's audio as preset-synth.wav in --out",
+        help="keep the synth's audio as preset-synth.wav, and the sample clock's as preset-clock.wav, in --out",
     )
     p.add_argument(
         "--card",
