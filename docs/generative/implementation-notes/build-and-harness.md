@@ -116,6 +116,9 @@ otherwise.
     stream from before Techno split into subgenres: delete that check in the retune's commit. A retune of its facts
     (tempo, scales) or of the Drone alone leaves it passing: the fingerprint's pieces roll their own macros, scales and
     keys, and the check leaves the Drone out. Specs don't pin a genre's version; the golden does.
+  - `stream_fingerprint.h` rolls a piece's scale over a frozen `kFingerprintScales = 12`, not `kNumScales`, on purpose:
+    a 13th scale (Phrygian Dominant, #458) would otherwise move every pinned fingerprint though no stream changed.
+    Rolling over `kNumScales` is a fingerprint change: a `kFormat` bump and `--update-goldens`.
   - `stream_fingerprint.h` starts from 1469598103934665603, a digit short of FNV-1a's offset basis
     (14695981039346656037). Harmless, but fixing it changes every fingerprint: do it with `--update-goldens`, a
     `kFormat` bump and a new text in the fingerprint line's parentheses, and re-measure `acid_fingerprint_spec`'s split
