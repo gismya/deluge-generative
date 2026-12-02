@@ -130,6 +130,8 @@ describe queue_text("Queue text", $ {
 		expect(labelOf({CommandKind::Restart, 0, 1})).to_equal(std::string{"RESTART"});
 		expect(std::string{queueTag({CommandKind::Restart, 0, 1})}).to_equal(std::string{"RST"});
 		expect(labelOf({CommandKind::SetKey, 2, static_cast<int32_t>(Scale::Dorian)})).to_equal(std::string{"KEY D DORIAN"});
+		expect(labelOf({CommandKind::SetKey, 9, static_cast<int32_t>(Scale::PhrygianDominant)}))
+		    .to_equal(std::string{"KEY A PHRYG DOM"});
 	});
 
 	it("counts down in whole bars, rounded up, and under a bar in beats", _ {

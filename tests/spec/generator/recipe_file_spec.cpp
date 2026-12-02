@@ -182,6 +182,20 @@ describe recipe_file("Recipe files", $ {
 			expect(samePicks(loaded->sounds, saved->sounds)).to_be_true();
 		});
 
+		it("round-trips every scale name, Phrygian Dominant included", _ {
+			auto saved = rolledFile(genres::technoAcid, 1, *std::make_unique<FakeCard>());
+			for (int32_t s = 0; s < kNumScales; s++) {
+				saved->recipe.scale = static_cast<Scale>(s);
+				const std::string xml = written(*saved);
+				if (saved->recipe.scale == Scale::PhrygianDominant) {
+					expect(xml.find("scale=\"phrygianDominant\"") != std::string::npos).to_be_true();
+				}
+				auto loaded = std::make_unique<RecipeFile>();
+				expect(parseRecipeFile(xml, *loaded) == RecipeFileRead::Ok).to_be_true();
+				expect(loaded->recipe.scale == saved->recipe.scale).to_be_true();
+			}
+		});
+
 		it("keeps a lane pick the player chose: any card sample, or a preset on an FX lane (spec §13.5)", _ {
 			auto saved = rolledFile(genres::technoAcid, 2, *std::make_unique<FakeCard>());
 			saved->sounds.lane[static_cast<int32_t>(Lane::ClosedHat)].set("MY SAMPLES/Loops", "Hat loop.aiff");

@@ -79,7 +79,9 @@ inline StreamFingerprint fingerprintOf(const Genre& genre, uint32_t pieces, cons
 			run.recipe.macros.set(static_cast<Macro>(m), static_cast<int32_t>(next() % (macroPoints(50) + 1)));
 		}
 		if (how.rollScale) {
-			run.recipe.scale = static_cast<Scale>(next() % kNumScales);
+			// Frozen at the original 12 scales so appending a scale doesn't move every pinned fingerprint.
+			constexpr uint32_t kFingerprintScales = 12;
+			run.recipe.scale = static_cast<Scale>(next() % kFingerprintScales);
 		}
 		run.recipe.keyRoot = static_cast<uint8_t>(next() % 12);
 		run.seed = piece + 1;

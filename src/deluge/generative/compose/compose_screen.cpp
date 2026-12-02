@@ -29,8 +29,8 @@ namespace {
 
 /// Indexed by Scale.
 constexpr const char* kFullNames[kNumScales] = {
-    "MAJOR",   "MINOR",         "DORIAN",         "PHRYGIAN",        "LYDIAN", "MIXOLYDIAN",
-    "LOCRIAN", "MELODIC MINOR", "HARMONIC MINOR", "HUNGARIAN MINOR", "MARVA",  "ARABIAN",
+    "MAJOR",         "MINOR",          "DORIAN",          "PHRYGIAN", "LYDIAN",  "MIXOLYDIAN",     "LOCRIAN",
+    "MELODIC MINOR", "HARMONIC MINOR", "HUNGARIAN MINOR", "MARVA",    "ARABIAN", "PHRYG DOMINANT",
 };
 
 } // namespace

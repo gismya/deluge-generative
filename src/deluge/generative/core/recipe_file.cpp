@@ -27,8 +27,8 @@ namespace deluge::generative {
 namespace {
 
 constexpr const char* kScaleNames[kNumScales] = {
-    "major",   "minor",        "dorian",        "phrygian",       "lydian", "mixolydian",
-    "locrian", "melodicMinor", "harmonicMinor", "hungarianMinor", "marva",  "arabian",
+    "major",        "minor",         "dorian",         "phrygian", "lydian",  "mixolydian",       "locrian",
+    "melodicMinor", "harmonicMinor", "hungarianMinor", "marva",    "arabian", "phrygianDominant",
 };
 
 constexpr const char* kMacroNames[kNumMacros] = {"energy", "density", "complexity", "motion"};

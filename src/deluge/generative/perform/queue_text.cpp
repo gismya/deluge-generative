@@ -25,9 +25,9 @@ namespace {
 
 constexpr const char* kKeyNames[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 /// Indexed by Scale.
-constexpr const char* kScaleNames[kNumScales] = {"MAJOR",      "MINOR",      "DORIAN",  "PHRYGIAN",
-                                                 "LYDIAN",     "MIXOLYDIAN", "LOCRIAN", "MEL MINOR",
-                                                 "HARM MINOR", "HUNG MINOR", "MARVA",   "ARABIAN"};
+constexpr const char* kScaleNames[kNumScales] = {"MAJOR",      "MINOR",   "DORIAN",    "PHRYGIAN",   "LYDIAN",
+                                                 "MIXOLYDIAN", "LOCRIAN", "MEL MINOR", "HARM MINOR", "HUNG MINOR",
+                                                 "MARVA",      "ARABIAN", "PHRYG DOM"};
 /// Indexed by SectionKind.
 constexpr const char* kSectionTags[kNumSectionKinds] = {"IN", "GR", "BR", "BU", "OU"};
 

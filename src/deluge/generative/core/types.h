@@ -253,7 +253,7 @@ static_assert(ControlRanges::kMaxRangePercent - ControlRanges::kDefaultPercent <
 
 // ---- Scales (spec §3.2, §7.2) ----
 
-/// The 12 seven-note preset scales. Every one sits on the 7-degree grid unchanged.
+/// The 13 seven-note scales. Every one sits on the 7-degree grid unchanged.
 enum class Scale : uint8_t {
 	Major,
 	Minor,
@@ -267,8 +267,9 @@ enum class Scale : uint8_t {
 	HungarianMinor,
 	Marva,
 	Arabian,
+	PhrygianDominant,
 };
-constexpr int32_t kNumScales = 12;
+constexpr int32_t kNumScales = 13;
 constexpr int32_t kDegreesPerScale = 7;
 
 /// Semitones above the root of each degree.
@@ -285,6 +286,7 @@ constexpr uint8_t kScaleSemitones[kNumScales][kDegreesPerScale] = {
     {0, 2, 3, 6, 7, 8, 11}, // Hungarian Minor
     {0, 1, 4, 6, 7, 9, 11}, // Marva
     {0, 2, 4, 5, 6, 8, 10}, // Arabian
+    {0, 1, 4, 5, 7, 8, 10}, // Phrygian Dominant
 };
 
 /// `note`'s pitch class, 0..11, for any note or interval, negative ones too.

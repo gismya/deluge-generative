@@ -121,7 +121,7 @@ constexpr uint8_t degreeBits(std::initializer_list<int32_t> degrees) {
 constexpr uint8_t kAllDegrees = 0x7F;
 constexpr uint8_t kDegreeSets[kNumDegreeSets][kNumScales] = {
     {kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees,
-     kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees},
+     kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees, kAllDegrees},
     {
         degreeBits({1, 2, 3, 5, 6}), // Major
         degreeBits({1, 3, 4, 5, 7}), // Minor
@@ -135,6 +135,7 @@ constexpr uint8_t kDegreeSets[kNumDegreeSets][kNumScales] = {
         degreeBits({1, 3, 4, 5, 7}), // Hungarian Minor: two semitones, no better set exists
         degreeBits({1, 3, 4, 5, 6}), // Marva
         degreeBits({1, 2, 3, 5, 6}), // Arabian
+        degreeBits({1, 2, 3, 5, 7}), // Phrygian Dominant: keeps ♭2 and major 3rd
     },
 };
 

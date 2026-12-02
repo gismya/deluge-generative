@@ -374,6 +374,60 @@ describe loop_lines("Loop lines", $ {
 		expect(ways == std::set<int32_t>{-1, 1}).to_be_true();
 	});
 
+	it("step Answers across Phrygian Dominant's augmented second in scale steps", _ {
+		// In Phrygian Dominant ({0, 1, 4, 5, 7, 8, 10}), a Third up maps root (0) to major 3rd (+4) and ♭2 (1) to 4th
+		// (+4, crossing the 3-semitone gap), and a Fifth up on degree 3 (4) lands a diminished fifth up (+6, on ♭7).
+		bool sawRootThird = false;
+		bool sawFlat2Third = false;
+		bool sawDimFifth = false;
+		auto barPitches = [](const Result& result, int32_t bar) {
+			std::array<int32_t, kStepsPerBar> out;
+			out.fill(kNone);
+			for (const Event& e : only(result.events, EventKind::NoteOn)) {
+				if (e.lane == Lane::None && e.tick / kBarTicks == bar && !e.ornament) {
+					out[(e.tick % kBarTicks) / kTicksPerStep] = e.pitch;
+				}
+			}
+			return out;
+		};
+		for (uint32_t seed = 1; seed <= 30; seed++) {
+			Run thirdRun = runOf(Answering<kThird>::genre, seed, 25);
+			thirdRun.recipe.scale = Scale::PhrygianDominant;
+			const Result thirdRes = play(thirdRun, 4);
+			const auto callT = barPitches(thirdRes, 2);
+			const auto ansT = barPitches(thirdRes, 3);
+			if (ansT[0] > callT[0]) {
+				for (int32_t s = 0; s < kStepsPerBar; s++) {
+					const int32_t pc = callT[s] % 12;
+					if (pc == 0) {
+						expect(ansT[s] - callT[s]).to_equal(4);
+						sawRootThird = true;
+					}
+					if (pc == 1) {
+						expect(ansT[s] - callT[s]).to_equal(4);
+						sawFlat2Third = true;
+					}
+				}
+			}
+			Run fifthRun = runOf(Answering<kFifth>::genre, seed, 25);
+			fifthRun.recipe.scale = Scale::PhrygianDominant;
+			const Result fifthRes = play(fifthRun, 4);
+			const auto callF = barPitches(fifthRes, 2);
+			const auto ansF = barPitches(fifthRes, 3);
+			if (ansF[0] > callF[0]) {
+				for (int32_t s = 0; s < kStepsPerBar; s++) {
+					if (callF[s] % 12 == 4) {
+						expect(ansF[s] - callF[s]).to_equal(6);
+						sawDimFifth = true;
+					}
+				}
+			}
+		}
+		expect(sawRootThird).to_be_true();
+		expect(sawFlat2Third).to_be_true();
+		expect(sawDimFifth).to_be_true();
+	});
+
 	it("reorder pitch only in a reverse, rotate or mirror Answer, keeping the pattern's rhythm", _ {
 		for (uint32_t seed = 1; seed <= 20; seed++) {
 			auto reverse = notesOf(play(runOf(Answering<kReverse>::genre, seed, 25), 4), 4);

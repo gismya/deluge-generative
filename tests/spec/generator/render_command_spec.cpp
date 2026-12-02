@@ -59,6 +59,8 @@ describe render_command("Rough render command", $ {
 		expect(r.overrides.tempo).to_equal(13150);
 		expect(r.overrides.swing).to_equal(int8_t{-10});
 		expect(r.out).to_equal(std::string("/tmp/x"));
+		expect(parse({"--scale", "phrygian-dominant"}).request.overrides.scale)
+		    .to_equal(static_cast<int8_t>(Scale::PhrygianDominant));
 	});
 
 	it("takes --end-after-drop and --midi-only, which need no value", _ {

@@ -99,7 +99,7 @@ describe pitch("Pitch", $ {
 
 	it("resolves Pentatonic per scale with the semitone counts the spec's table gives", _ {
 		// Adjacent pairs a semitone apart within the set, the octave wrap included (spec §7.5).
-		const int32_t kSemitones[kNumScales] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0};
+		const int32_t kSemitones[kNumScales] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0, 1};
 		for (int32_t s = 0; s < kNumScales; s++) {
 			Scale scale = static_cast<Scale>(s);
 			int32_t pitches[kDegreesPerScale];
@@ -138,6 +138,23 @@ describe pitch("Pitch", $ {
 		expect(spelling(voiceChord(Scale::Phrygian, 0, 2), Scale::Phrygian) == Notes{0, 5, 7, 10}).to_be_true();
 		// Minor ii (B D F in A Minor): the ♭9 (C) sits a semitone above the root, so sus4 comes after the 7.
 		expect(spelling(voiceChord(Scale::Minor, 1, 2), Scale::Minor) == Notes{0, 5, 6, 10}).to_be_true();
+		// Phrygian Dominant: R ♭2 3 4 5 ♭6 ♭7; Pentatonic keeps 1 2 3 5 7 (♭2 and major 3rd).
+		expect(Notes{0, 1, 4, 5, 7, 8, 10}
+		       == Notes{kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][0],
+		                kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][1],
+		                kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][2],
+		                kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][3],
+		                kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][4],
+		                kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][5],
+		                kScaleSemitones[static_cast<int32_t>(Scale::PhrygianDominant)][6]})
+		    .to_be_true();
+		// Phrygian Dominant I: dominant 7th at level 1; at level 2 ♭9 is guarded and sus4 replaces the 3rd (R 4 5 ♭7,
+		// accepted, spec §7.4).
+		expect(spelling(voiceChord(Scale::PhrygianDominant, 0, 0), Scale::PhrygianDominant) == Notes{0, 4, 7}).to_be_true();
+		expect(spelling(voiceChord(Scale::PhrygianDominant, 0, 1), Scale::PhrygianDominant) == Notes{0, 4, 7, 10})
+		    .to_be_true();
+		expect(spelling(voiceChord(Scale::PhrygianDominant, 0, 2), Scale::PhrygianDominant) == Notes{0, 5, 7, 10})
+		    .to_be_true();
 	});
 
 	it("tries the 6 only when the 7 was rejected", _ {
