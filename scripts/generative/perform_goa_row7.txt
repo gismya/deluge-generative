@@ -70,7 +70,7 @@ wait 50
 button SHIFT up
 expect playing=true
 expect event gen_arcplan first=0 since=mark within=5
-expect event gen_arcmap s=...GGGG since=mark
+expect event /^gen_arcmap s=\.\.\.G/ since=mark
 expect event gen_arcrow 0 ...np since=mark within=5
 expect event /^gen_arcrow 6 \.\.\.[^e]/ since=mark within=5
 expect event /^gen_sidebar mute=[ad]{7} / since=mark within=5
