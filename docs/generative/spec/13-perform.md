@@ -134,7 +134,7 @@ What follows holds for both browsers.
 - It doesn't open while a transition is pending or the runner is busy, with a re-roll's popups. SYNTH while the part's sound preloads or waits cancels that sound instead.
 - Underneath, Perform plays on and its frame runs: queued actions land, sounds swap and transitions go on. The sidebar stays Perform's and live for mutes, solos, forces and the hold, and so do PLAY, the gold knobs ([§13.5](#135-control-layout)'s knob pages), TEMPO and SYNC-SCALING's fill. End isn't available while the browser is open, as under Perform's other overlays: a hold on its pad doesn't arm it, and a tap doesn't cancel it. SYNTH, KIT, SAVE and LOAD do nothing in it; stock's long SELECT press and favourites aren't there.
 
-**Key and scale editor.** A stock submenu, KEY / SCALE, with two rows, KEY (C to B) and SCALE (the 12 scales, in the short names QUEUE uses), each with its value right-aligned and edited in the stock list. SCALE opens it, and so does KEY / SCALE in the Perform menu.
+**Key and scale editor.** A stock submenu, KEY / SCALE, with two rows, KEY (C to B) and SCALE (the 13 scales, in the short names QUEUE uses), each with its value right-aligned and edited in the stock list. SCALE opens it, and so does KEY / SCALE in the Perform menu.
 
 - It starts from the key ahead: the queued change's key, or else the key that plays. Each turn queues the key and scale it shows to the next phrase line, or an Arc Drop if one lands first ([§13.4](#134-live-actions)), replacing a change already queued. Turning back to the key that plays cancels the queued change.
 - While stopped, each turn sets the Recipe's key and scale at once, as a macro turn does, and the next start plays them.

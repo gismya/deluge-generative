@@ -76,7 +76,7 @@ int32_t firstTickOf(const std::vector<Event>& events, EventKind kind, int32_t fr
 
 // clang-format off
 describe pitch_stream("Pitch in the event stream", $ {
-	it("plays every pitched note in the key's scale and in its Register, in all 12 scales", _ {
+	it("plays every pitched note in the key's scale and in its Register, in all 13 scales", _ {
 		for (int32_t s = 0; s < kNumScales; s++) {
 			for (uint8_t root : {uint8_t{0}, uint8_t{6}, uint8_t{11}}) {
 				Run run;
@@ -100,7 +100,7 @@ describe pitch_stream("Pitch in the event stream", $ {
 	});
 
 	it("keeps a Pentatonic part on its Degree set's notes, where a Full part strays off them", _ {
-		for (Scale scale : {Scale::Minor, Scale::Major, Scale::HungarianMinor}) {
+		for (Scale scale : {Scale::Minor, Scale::Major, Scale::HungarianMinor, Scale::PhrygianDominant}) {
 			auto outsideSet = [scale](const Event& e) {
 				int32_t pitchClass = (e.pitch - 9 + 12) % 12; // acidRecipe() is in A
 				for (int32_t degree = 0; degree < kDegreesPerScale; degree++) {

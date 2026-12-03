@@ -35,6 +35,14 @@ describe chord_walk("The Chord-graph walk", $ {
 		expect(chordGuarded(Scale::HarmonicMinor, kV, ChordGuard{})).to_be_false();
 		// Hungarian Minor ii: degrees 1, 3, 5 sit 2, 6 and 8 semitones up, a major 3rd and a tritone (major ♭5).
 		expect(chordGuarded(Scale::HungarianMinor, kII, ChordGuard{})).to_be_true();
+		// Phrygian Dominant: I, ♭II, iv and ♭vii are major or minor; iii°, v° and ♭VI+ are guarded.
+		expect(chordGuarded(Scale::PhrygianDominant, kI, ChordGuard{})).to_be_false();
+		expect(chordGuarded(Scale::PhrygianDominant, kII, ChordGuard{})).to_be_false();
+		expect(chordGuarded(Scale::PhrygianDominant, kIII, ChordGuard{})).to_be_true();
+		expect(chordGuarded(Scale::PhrygianDominant, kIV, ChordGuard{})).to_be_false();
+		expect(chordGuarded(Scale::PhrygianDominant, kV, ChordGuard{})).to_be_true();
+		expect(chordGuarded(Scale::PhrygianDominant, kVI, ChordGuard{})).to_be_true();
+		expect(chordGuarded(Scale::PhrygianDominant, kVII, ChordGuard{})).to_be_false();
 	});
 
 	it("guards only a triad with a tritone fifth, under the tritone-fifth rule", _ {
@@ -57,6 +65,11 @@ describe chord_walk("The Chord-graph walk", $ {
 		expect(cadenceTarget(graph, Scale::Minor, ChordGuard{})).to_equal(kV); // ii° → V
 		// Arabian: ii is diminished and V augmented (6, 10, 14 semitones), so the cadence goes to IV.
 		expect(cadenceTarget(graph, Scale::Arabian, ChordGuard{})).to_equal(kIV);
+		// Phrygian Dominant: v° is diminished, so a guarded target (and V itself) goes to iv.
+		graph.cadenceTarget = static_cast<uint8_t>(kV);
+		expect(cadenceTarget(graph, Scale::PhrygianDominant, ChordGuard{})).to_equal(kIV);
+		graph.cadenceTarget = static_cast<uint8_t>(kVI);
+		expect(cadenceTarget(graph, Scale::PhrygianDominant, ChordGuard{})).to_equal(kIV);
 	});
 
 	it("weighs the graph's moves from the current chord, with home pull from anywhere but home", _ {
@@ -77,6 +90,14 @@ describe chord_walk("The Chord-graph walk", $ {
 		// Harmonic Minor's V–i and iv–V: from V home gets the pull and the colour move.
 		expect(weights(chordWeights(kGraph, Scale::HarmonicMinor, kV, -1, {}, {}, colourMoves(Scale::HarmonicMinor)))
 		       == Weights{30, 0, 0, 0, 0, 0, 0}).to_be_true();
+		// Phrygian Dominant's I–♭II and ♭vii–I; ♭VI+ is augmented so the guard thins I–♭VI to 4, and from ♭vii home
+		// gets the pull (10), the graph's ♭VII–i (30) and the colour move (20).
+		expect(weights(chordWeights(kGraph, Scale::PhrygianDominant, kI, -1, {}, {},
+		                            colourMoves(Scale::PhrygianDominant)))
+		       == Weights{0, 20, 0, 20, 0, 4, 20}).to_be_true();
+		expect(weights(chordWeights(kGraph, Scale::PhrygianDominant, kVII, -1, {}, {},
+		                            colourMoves(Scale::PhrygianDominant)))
+		       == Weights{60, 0, 0, 0, 0, 0, 0}).to_be_true();
 	});
 
 	it("multiplies a guarded degree's weight by the guard factor", _ {

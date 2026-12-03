@@ -51,10 +51,11 @@ Part of the [Generative mode spec](../spec.md). Section numbers are shared acros
   | Lydian | I–II |
   | Mixolydian | I–♭VII |
   | Harmonic Minor | V–i, iv–V |
+  | Phrygian Dominant | I–♭II, ♭vii–I |
   | others | none |
 
 - The guard factor, the guard rule (strict or tritone-fifth only) and each colour row's weights are **data with Generator-wide defaults**, not constants in the walk, so a later genre field, Recipe value or player setting can override them. A genre overrides the guard in its Harmony slot (`HarmonySpec::guard`): Ambient sets the factor to 0, so a guarded degree gets no weight at all: Lydian's I–IV and vi–IV never land on ♯iv°, its Bass a tritone from the Drone, and Dorian's vi° never plays, taking I–vi and vi–IV with it. Its vi–I move gives Lydian's vi a way out once vi–IV is closed, and in Major splits vi's exits between IV and I. Every Techno subgenre keeps the default, strict at 0.15.
-- All 12 scales work with no per-genre fallback. Known costs, accepted: Locrian's home chord is diminished and Arabian's is major ♭5, and the guard can't move home, so their phrases resolve onto an unstable chord.
+- All 13 scales work with no per-genre fallback. Known costs, accepted: Locrian's home chord is diminished and Arabian's is major ♭5, and the guard can't move home, so their phrases resolve onto an unstable chord; in Phrygian Dominant, v° is diminished so a cadence to V (or any guarded target) swaps to iv, leaving I, ♭II, iv and ♭vii unguarded.
 - **Walk rules.** The bonuses are Generator-wide values (*tuning*). Home bonuses shrink linearly as Complexity rises, from full at 0 to a quarter at 50, and may end up leaning harder towards home after tuning.
   - **Cadence.** The cadence period is a running count of chords that carries across phrases. Every Nth chord gives the cadence target +20. The count resets at every Section start, whatever chord lands there.
   - **Phrase rules** apply only when a phrase holds 2 or more chords. Its first chord gives home the **phrase home bonus**, and home is excluded on its last chord. A phrase with one chord, or a chord that spans phrases, just draws.
@@ -73,7 +74,7 @@ Part of the [Generative mode spec](../spec.md). Section numbers are shared acros
   - A 7, 9 or 6 that would make a 5th note drops the 5th.
   - 6 is only tried when the 7 was rejected, because a 6 under a ♭7 is a semitone cluster the guard can't see.
 
-  So Dorian i at level 2 is R ♭3 ♭7 9 (m9), and Phrygian i at level 2 is R 4 5 ♭7 (the ♭9 is guarded, so it's i7sus4). Voice leading is flavour implementation.
+  So Dorian i at level 2 is R ♭3 ♭7 9 (m9), and Phrygian i at level 2 is R 4 5 ♭7 (the ♭9 is guarded, so it's i7sus4). In Phrygian Dominant, I at level 1 is R 3 5 ♭7, and at level 2 the ♭9 is guarded so sus4 replaces the major 3rd to give R 4 5 ♭7 (accepted). Voice leading is flavour implementation.
 - **Who hears Extensions.** Stab and Sustain voice the extended chord, and Arp and Motif walk its notes. Loop basses are offsets from the chord root and a pedal Sustain is root and fifth, so Extensions don't touch them.
 - At a key or scale change the walk keeps its place (steps are relative) and its cadences pull it home as usual. It doesn't reset to the tonic.
 
@@ -92,6 +93,7 @@ Part of the [Generative mode spec](../spec.md). Section numbers are shared acros
   | Harmonic Minor | 1 3 4 5 7 | 1 (keeps the leading tone) |
   | Marva | 1 3 4 5 6 | 1 |
   | Hungarian Minor | 1 3 4 5 7 | 2 (no better set exists) |
+  | Phrygian Dominant | 1 2 3 5 7 | 1 (keeps ♭2 and major 3rd) |
 
 - The set is fixed to the key's home, so a part stays in its box while chords move. The current chord's root is always allowed.
 - **Snap.** A step outside the set moves to the nearest allowed degree, and a tie goes down. Order of resolution: flavour step → Answers ([§5.2](05-parts-and-lanes.md#52-flavours)) → snap → Register fold → absolute note. An Ornament repeats the snapped pitch. Two neighbouring steps may snap onto one note, and a slide onto the same note just ties.

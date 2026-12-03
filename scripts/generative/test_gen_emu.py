@@ -276,7 +276,8 @@ class CaptureRecipeLines(unittest.TestCase):
         scales = gen_emu.scale_names()
         self.assertEqual(scales[:4], ["major", "minor", "dorian", "phrygian"])
         self.assertIn("harmonic-minor", scales)
-        self.assertEqual(len(scales), 12)
+        self.assertIn("phrygian-dominant", scales)
+        self.assertEqual(len(scales), 13)
 
     def test_it_lists_subgenres_and_leaves_parents_out(self):
         # A parent table is never played, so no capture can name it; a subgenre is written as overrides of it.

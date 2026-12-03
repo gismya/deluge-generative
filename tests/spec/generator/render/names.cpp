@@ -9,8 +9,8 @@ namespace harness::render {
 using namespace deluge::generative;
 
 const char* const kScaleNames[kNumScales] = {
-    "major",   "minor",         "dorian",         "phrygian",        "lydian", "mixolydian",
-    "locrian", "melodic-minor", "harmonic-minor", "hungarian-minor", "marva",  "arabian",
+    "major",         "minor",          "dorian",          "phrygian", "lydian",  "mixolydian",        "locrian",
+    "melodic-minor", "harmonic-minor", "hungarian-minor", "marva",    "arabian", "phrygian-dominant",
 };
 
 const char* const kLaneNames[kNumLanes] = {"Kick", "Snare", "Clap",  "Rim",   "HatC", "HatO",   "Ride", "Crash",

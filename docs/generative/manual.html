@@ -1026,7 +1026,7 @@
       <p>Five simple ideas explain why Generative mode stays repeatable while still feeling alive:</p>
 
       <ul>
-        <li><strong>Recipe:</strong> The musical blueprint. It stores the genre, tempo, key, scale (one of 12 supported seven-note scales: Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Melodic Minor, Harmonic Minor, Hungarian Minor, Marva, and Arabian), swing, the four macro values, any per-part octave shifts and Part biases, the chosen sound files, and the variant picks. It holds <em>no notes</em>.</li>
+        <li><strong>Recipe:</strong> The musical blueprint. It stores the genre, tempo, key, scale (one of 13 supported seven-note scales: Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Melodic Minor, Harmonic Minor, Hungarian Minor, Marva, Arabian, and Phrygian Dominant), swing, the four macro values, any per-part octave shifts and Part biases, the chosen sound files, and the variant picks. It holds <em>no notes</em>.</li>
         <li><strong>Current Recipe:</strong> The one active Recipe held in RAM while your Deluge is on. Perform steers it and Compose edits it, so switching between Perform and Compose always keeps your latest settings.</li>
         <li><strong>Seed:</strong> A single number sitting beside the Recipe, shown read-only as a 7-character code like <code>1A2B3C4</code> (using characters that never look alike on the OLED). The seed fixes every musical choice: patterns, melodies, chord walks, fills, drop-outs, section lengths, and drift. Play the same Recipe and seed with the same moves, and you hear the exact same notes.</li>
         <li><strong>Fresh entropy:</strong> True randomness used only when you explicitly roll something new—picking a genre, running <strong>Regenerate</strong>, or rolling a new sound. It picks tempo, key, scale, swing, sounds, variant picks, and a new seed. Because those results are saved into the Recipe, drawing a <code>NEW SEED</code> (in Compose) creates brand-new patterns and melodies while keeping your tempo, key, sounds, and variants intact.</li>
@@ -1875,7 +1875,7 @@
             <tr class="table-group"><th colspan="3">Recipe, Menu &amp; Files</th></tr>
             <tr>
               <td><kbd>SCALE</kbd></td>
-              <td>Open the <strong>Key / Scale</strong> editor (12 seven-note scales). LED blinks while a change is queued.</td>
+              <td>Open the <strong>Key / Scale</strong> editor (13 seven-note scales). LED blinks while a change is queued.</td>
               <td>Next phrase line (or Drop)</td>
             </tr>
             <tr>
@@ -2041,7 +2041,7 @@
             <tr><td><code>SEED + TAKES ▸</code></td><td>Title shows the seed code. Choose <strong>NEW SEED</strong> (rolls new music and resets every part's take to 1 while keeping tempo, key, sounds, and variants) or step any part's take (1–16).</td></tr>
             <tr><td><code>TEMPO</code></td><td>Song tempo in whole BPM.</td></tr>
             <tr><td><code>SWING</code></td><td>Swing amount (<code>50</code> = straight, as in stock Deluge).</td></tr>
-            <tr><td><code>KEY</code> / <code>SCALE</code></td><td>Edits in place (value blinks; turn <kbd>SELECT</kbd>, push or <kbd>BACK</kbd> to finish). 12 seven-note scales.</td></tr>
+            <tr><td><code>KEY</code> / <code>SCALE</code></td><td>Edits in place (value blinks; turn <kbd>SELECT</kbd>, push or <kbd>BACK</kbd> to finish). 13 seven-note scales.</td></tr>
             <tr><td><code>VARIANTS ▸</code></td><td>Shown when the genre has variant sets. Edits allowed variants for each set; unticking the current pick immediately draws a new one from the remaining ticks.</td></tr>
             <tr><td><code>ENERGY</code>, <code>DENSITY</code>, <code>COMPLEXITY</code>, <code>MOTION</code></td><td>Set each macro centre (0–50) with the stock continuous bar editor.</td></tr>
             <tr><td><code>SOUNDS ▸</code></td><td>Lists each part and its picked sound. Push <kbd>SELECT</kbd> to re-roll from the palette; <kbd>SHIFT</kbd>+push swaps back to the previous pick. Drums and FX open a per-lane list.</td></tr>

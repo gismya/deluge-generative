@@ -76,6 +76,7 @@ constexpr ChordMove kColourMoves[kNumScales][kMaxColourMoves] = {
     {},                       // Hungarian Minor
     {},                       // Marva
     {},                       // Arabian
+    {{0, 1, 20}, {6, 0, 20}}, // Phrygian Dominant: I–♭II, ♭vii–I
 };
 
 /// A genre's Chord graph (spec §7.4), the walking half of its Harmony slot.
