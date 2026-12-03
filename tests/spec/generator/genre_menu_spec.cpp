@@ -67,24 +67,26 @@ describe genre_menu("GENRE ▸", $ {
 		expect(std::string(first.genre->oledName)).to_equal(std::string("TECHNO"));
 		expect(genreRow(allGenres(), 1).genre == &genres::ambient).to_be_true();
 		expect(genreRow(allGenres(), 1).group).to_be_false();
-		// Psytrance is a parent too (#319): its row opens a submenu that holds Classic.
+		// Psytrance is a parent too (#319, #458): its row opens a submenu that holds Classic and Goa.
 		const GenreRow psytrance = genreRow(allGenres(), 2);
 		expect(psytrance.group).to_be_true();
 		expect(psytrance.genre == genres::psytranceClassic.parent).to_be_true();
 		expect(std::string(psytrance.genre->oledName)).to_equal(std::string("PSYTRANCE"));
 		expect(subgenreAt(allGenres(), *psytrance.genre, 0) == &genres::psytranceClassic).to_be_true();
-		expect(subgenreAt(allGenres(), *psytrance.genre, 1) == nullptr).to_be_true();
+		expect(subgenreAt(allGenres(), *psytrance.genre, 1) == &genres::psytranceGoa).to_be_true();
+		expect(subgenreAt(allGenres(), *psytrance.genre, 2) == nullptr).to_be_true();
 		expect(genreRow(allGenres(), 3).genre == &genres::dub).to_be_true();
 		expect(genreRow(allGenres(), 3).group).to_be_false();
 		expect(genreRow(allGenres(), 4).genre == &genres::house).to_be_true();
 		expect(genreRow(allGenres(), 4).group).to_be_false();
 		expect(genreRow(allGenres(), 5).genre == nullptr).to_be_true();
 		expect(genreSpot(allGenres(), genres::house).row).to_equal(4);
-		// House fills kMaxGenres.
-		expect(static_cast<int32_t>(allGenres().size())).to_equal(kMaxGenres);
+		expect(static_cast<int32_t>(allGenres().size())).to_be_less_than(kMaxGenres + 1);
 		expect(genreSpot(allGenres(), genres::dub).row).to_equal(3);
 		expect(genreSpot(allGenres(), genres::psytranceClassic).row).to_equal(2);
 		expect(genreSpot(allGenres(), genres::psytranceClassic).inGroup).to_equal(0);
+		expect(genreSpot(allGenres(), genres::psytranceGoa).row).to_equal(2);
+		expect(genreSpot(allGenres(), genres::psytranceGoa).inGroup).to_equal(1);
 		expect(genreSpot(allGenres(), genres::ambient).row).to_equal(1);
 		const GenreSpot spot = genreSpot(allGenres(), defaultGenre());
 		expect(spot.row).to_equal(0);

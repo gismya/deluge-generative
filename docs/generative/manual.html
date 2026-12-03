@@ -920,6 +920,14 @@
               <td>Drums, Bass, Drone, Lead, Arp, FX</td>
             </tr>
             <tr>
+              <td><strong>Goa Trance</strong><br><code>GOA TRANCE</code></td>
+              <td>138–148</td>
+              <td>Phryg. Dom., Phrygian</td>
+              <td>Straight</td>
+              <td>16 bars</td>
+              <td>Drums, Bass, Drone, Lead, Arp, Acid, FX</td>
+            </tr>
+            <tr>
               <td><strong>Ambient</strong><br><code>AMBIENT</code></td>
               <td>60–90</td>
               <td>Major, Lydian, Dorian, Minor, Mixolydian</td>
@@ -1004,6 +1012,15 @@
           <li><code>ACCENTS</code> <span class="tag-live">Live</span> — where Arp octave jumps land: <code>ANYWHERE</code>, <code>3-3-2</code>, or <code>OFFBEAT</code>.</li>
           <li><code>HATS</code> <span class="tag-live">Live · Drop-changing</span> — <code>CLOSED</code>, <code>OPEN</code> (open hat on every &amp;), or <code>RIDE</code> (a ride in the closed hat's place). Can automatically switch at Drops (30% chance per Drop) unless you lock it to one variant.</li>
         </ul>
+      </div>
+
+      <div class="genre-card">
+        <div class="genre-head">
+          <h4>Psytrance — Goa Trance</h4>
+          <span class="genre-meta">PSYTRANCE ▸ GOA · 138–148 BPM · 16-bar phrases · 7 parts</span>
+        </div>
+        <p>Hypnotic, layered, and Eastern-scaled (Phrygian Dominant and Phrygian). Over a 909-first kick and a rolling bass that steps out to ♭7, 5th, and ♭2, layers enter one per 8-bar block through the 32-bar Intro (Drums &amp; Drone → Bass → Acid → Arp &amp; open hat) and strip back out in reverse order across a 32-bar Outro. A 7th <strong>ACID</strong> part runs a sliding, accented 303 line through Grooves and Drops under both Arp and Lead. Builds stay short (8 or 16 bars, 16th snare fill, 2-bar cut) with a gentle +4 Drop lift and drumless Breaks.</p>
+        <p><strong>Variant sets:</strong> inherits Classic's <code>FIGURE</code>, <code>ARP+LEAD</code>, and <code>ACCENTS</code>, plus Goa's own drumless <code>BREAK</code> (<code>ARP</code>, <code>LEAD</code>, <code>ACID</code>), <code>LEAD</code> (weighted toward <code>DROPS</code>), and <code>HATS</code> (<code>CLOSED</code>, <code>OPEN</code>, <code>RIDE</code>).</p>
       </div>
 
       <div class="genre-card" id="genre-ambient">
@@ -1985,7 +2002,7 @@
       <ul>
         <li><strong>Freeze (<kbd>CROSS-SCREEN</kbd> or CLIP Pad 1):</strong> Locks the focused part so it repeats its current phrase and stops mutating. Macros, mutes, Break rules, and sound Drift still act on top. Unfreezing jumps seamlessly back to the live timeline; if the part would have changed pattern while frozen, it finishes the bar first and switches on the next bar line.</li>
         <li><strong>Fills:</strong> The Generator automatically plays fills at phrase ends (more often at higher Motion). Hold <kbd>SYNC-SCALING</kbd> or any of the 12 <code>FILL</code> pads on <kbd>KEYBOARD</kbd> to play the genre's signature held fill immediately (hold <kbd>SHIFT</kbd> too for a fresh random fill pick). Across a phrase line, a held fill pauses for the first step (one 16th) so phrase downbeats stay clear, then carries on from the next step. Ambient has no fills.</li>
-        <li><a class="gloss-link" href="#gloss-dropout"><strong>Drop-outs</strong></a><strong>:</strong> Built into Roots Dub, Dub Techno, House, Classic Psytrance, and Ambient. During a Groove, specific parts or drum lanes drop silent for 1–16 bars—often throwing their last hit into reverb and delay—while notes already sounding ring out cleanly. Higher Motion makes drop-outs happen more often.</li>
+        <li><a class="gloss-link" href="#gloss-dropout"><strong>Drop-outs</strong></a><strong>:</strong> Built into Roots Dub, Dub Techno, House, Classic Psytrance, Goa Trance, and Ambient. During a Groove, specific parts or drum lanes drop silent for 1–16 bars—often throwing their last hit into reverb and delay—while notes already sounding ring out cleanly. Higher Motion makes drop-outs happen more often.</li>
         <li><a class="gloss-link" href="#gloss-punchin"><strong>Punch-ins</strong></a> <strong>(<kbd>KEYBOARD</kbd> page):</strong> Immediate performance effects on columns 9–10 (Drums lane mutes) and columns 15–16 (<code>HAT ROLL</code> 32nds, <code>SNARE ROLL</code> 16ths, <code>FLAM</code> on backbeats, <code>DOUBLE KICK</code>, and <code>PUMP</code> sidechain ducking under the kick). All follow the <strong>0.3 s rule</strong>: tap (&lt; 0.3 s) to latch on, hold (≥ 0.3 s) for momentary effect that springs back on release. Pressing and releasing a latched pad turns it off regardless of how long you hold it, and latched punch-ins stay on across a stop (unlike mutes, solos, and freezes). Note that <code>FLAM</code> is often silent in Techno at default macros because Techno has no clap and only sparse rim/snare hits.</li>
       </ul>
 
@@ -2152,7 +2169,7 @@
       </div>
 
       <h3>Optional: Custom Palette Overrides</h3>
-      <p>Advanced users can swap which presets or sample folders a genre draws from by placing an XML file at <code>GENERATIVE/PALETTES/&lt;GENRE NAME&gt;.XML</code>—using the genre's exact OLED name (for example, <code>ACID TECHNO.XML</code>, <code>HOUSE.XML</code>, <code>ROOTS DUB.XML</code>, <code>CLASSIC PSY.XML</code>, or <code>AMBIENT.XML</code>). Any part, role, or drum lane you list overrides only that entry; everything else keeps the built-in palette. Keep override files under 8 KB and within the format's preset, tag, and folder limits—a file that exceeds any limit or is malformed is ignored completely and the built-in palette plays instead.</p>
+      <p>Advanced users can swap which presets or sample folders a genre draws from by placing an XML file at <code>GENERATIVE/PALETTES/&lt;GENRE NAME&gt;.XML</code>—using the genre's exact OLED name (for example, <code>ACID TECHNO.XML</code>, <code>HOUSE.XML</code>, <code>ROOTS DUB.XML</code>, <code>CLASSIC PSY.XML</code>, <code>GOA TRANCE.XML</code>, or <code>AMBIENT.XML</code>). Any part, role, or drum lane you list overrides only that entry; everything else keeps the built-in palette. Keep override files under 8 KB and within the format's preset, tag, and folder limits—a file that exceeds any limit or is malformed is ignored completely and the built-in palette plays instead.</p>
     </section>
 
     <!-- 12. TIPS -->

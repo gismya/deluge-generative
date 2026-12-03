@@ -148,7 +148,7 @@ struct PsyWithJumps {
 
 // clang-format off
 describe psytrance("Psytrance", $ {
-	it("is Classic, the Psytrance parent's only subgenre, with no musical overrides (spec §4.5, #319)", _ {
+	it("is Classic, a Psytrance subgenre with no musical overrides (spec §4.5, #319)", _ {
 		expect(std::string(psyGenre.name)).to_equal(std::string("psytrance-classic"));
 		expect(std::string(psyGenre.oledName)).to_equal(std::string("CLASSIC PSY"));
 		expect(std::string(psyGenre.shortName)).to_equal(std::string("CLASSIC"));
@@ -165,7 +165,7 @@ describe psytrance("Psytrance", $ {
 		for (const Genre* genre : allGenres()) {
 			subgenres += genre->parent == parent ? 1 : 0;
 		}
-		expect(subgenres).to_equal(1);
+		expect(subgenres).to_equal(2);
 		// The parent's table is Psytrance's: Classic plays it as it is.
 		expect(psyGenre.parts.data() == parent->parts.data()).to_be_true();
 		expect(psyGenre.fills.data() == parent->fills.data()).to_be_true();

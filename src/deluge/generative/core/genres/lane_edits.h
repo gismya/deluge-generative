@@ -39,6 +39,14 @@ constexpr std::array<LaneSpec, N> lanesWith(const LaneSpec (&lanes)[N], Edit edi
 	return out;
 }
 
+/// A copy of an already-copied lane array with `edit` applied to it (e.g. a subgenre's drum variants over its own
+/// edited drum lanes).
+template <size_t N, typename Edit>
+constexpr std::array<LaneSpec, N> lanesWith(std::array<LaneSpec, N> lanes, Edit edit) {
+	edit(lanes);
+	return lanes;
+}
+
 /// Lane `lane` of `lanes`. A table without it doesn't compile.
 template <size_t N>
 constexpr LaneSpec& laneOf(std::array<LaneSpec, N>& lanes, Lane lane) {

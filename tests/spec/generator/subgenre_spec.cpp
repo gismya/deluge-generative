@@ -183,8 +183,8 @@ describe subgenre("Subgenres", $ {
 			expect(genres::technoDetroit.parent == genres::technoAcid.parent).to_be_true();
 		});
 
-		it("fits the built-in genre cap of eight (ADR 0006)", _ {
-			expect(kMaxGenres).to_equal(8);
+		it("fits the built-in genre cap (ADR 0006, #458)", _ {
+			expect(kMaxGenres).to_equal(12);
 			expect(static_cast<int32_t>(allGenres().size())).to_be_less_than(kMaxGenres + 1);
 			expect(allGenres().size()).to_be_greater_than(size_t{1});
 		});

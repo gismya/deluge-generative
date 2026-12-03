@@ -385,29 +385,21 @@ constexpr Variant kFigureVariants[] = {
          }},
 };
 
-/// The Break with the Lead in and the Arp out (S3 B), its Density at the Groove's plus 6 so the Lead's gate (31) opens
-/// (round 2's diff; tuning).
-constexpr PartsAndLanes kLeadBreakKeeps{.parts = partBit(kDronePart) | partBit(kLeadPart),
-                                        .lanes = laneBit(Lane::ClosedHat)};
+/// The Break with the Lead in and the Arp out (S3 B, #458), lifting Break Density by `kDensityPoints` so the Lead's
+/// gate opens (Classic: +6 for gate 31, round 2's diff; Goa: +4 for gate 29; tuning).
+template <int32_t kDensityPoints, uint16_t kBreakLanes = laneBit(Lane::ClosedHat)>
 void leadBreak(ResolvedGenre& resolved) {
-	resolved.genre.arc.offsets[static_cast<int32_t>(SectionKind::Break)] = {macroPoints(-10), macroPoints(-10),
-	                                                                        macroPoints(6), macroPoints(6)};
-	resolved.genre.arc.breakKeeps = kLeadBreakKeeps;
+	resolved.genre.arc.offsets[static_cast<int32_t>(SectionKind::Break)] = {
+	    macroPoints(-10), macroPoints(-10), macroPoints(kDensityPoints), macroPoints(kDensityPoints)};
+	resolved.genre.arc.breakKeeps = {.parts = partBit(kDronePart) | partBit(kLeadPart), .lanes = kBreakLanes};
 }
 
 /// S3, the Break (round 2): the Drone, the Arp and the closed hat (as written), the Lead in and the Arp out (B), or B
 /// without the hat (C). Sign-off 2 weighs the Arp and the Lead equal, 3:3:2. Not live: the Arc reads the Break ahead.
 constexpr Variant kBreakVariants[] = {
     {.name = "arp", .oledName = "ARP", .weight = 3},
-    {.name = "lead", .oledName = "LEAD", .weight = 3, .apply = leadBreak},
-    {.name = "leadnohat",
-     .oledName = "NO HAT",
-     .weight = 2,
-     .apply =
-         [](ResolvedGenre& resolved) {
-	         leadBreak(resolved);
-	         resolved.genre.arc.breakKeeps = {.parts = partBit(kDronePart) | partBit(kLeadPart)};
-         }},
+    {.name = "lead", .oledName = "LEAD", .weight = 3, .apply = leadBreak<6>},
+    {.name = "leadnohat", .oledName = "NO HAT", .weight = 2, .apply = leadBreak<6, 0>},
 };
 
 /// V1, the Arp while the Lead plays (Classic sign-off 1): dropboth (as written: both in a Drop; elsewhere the Arp keeps
@@ -619,8 +611,269 @@ constexpr Genre kPsytranceClassic = [] {
 static_assert(genreValid(kPsytranceClassic),
               "the genre data holds every rule genreValid() lists (genre_data_spec names one)");
 
+// ---- Goa trance (#458, spec §4.5) ----
+// Overrides of kPsytranceParent: Phrygian Dominant (2:1) and Phrygian, 138–148 BPM, a flatter Arc with layers
+// entering one per 8-bar Intro block (staggered densityGate), short Builds (8/16 bars) with a 2-bar cut and 16th snare
+// fill, small +4 Drop lift over 2 phrases, moving rolling Bass with a full-16th gate, 909 kit first, and a 7th ACID
+// part (Bass-role Loop reusing Acid techno's ACID line data) sitting outside arplead under both Arp and Lead.
+
+constexpr int32_t kAcidPart = 5;
+
+// clang-format off
+/// Goa's offbeat open hat (2 entries, 32 steps, tiers 0–1, matching kOpenHat's shape so HATS stays live): 2& and 4& at
+/// tier 0 so closed hats keep 1& and 3& (spec §5.7), with 1& and 3& at importance 5 in tier 1 opening on Drops/Builds.
+constexpr Pattern kGoaOpenHat[] = {
+    {"......7.......7.......7.......7.", "................................", 0, 2},
+    {"..5...7...5...7...5...7...5...7.", "................................", 1},
+};
+static_assert(sameShape(kGoaOpenHat, kOpenHat));
+
+/// Goa's rolling bass: Classic's 16th drive plus gapped entries that breathe on 1e/3e; every & anchored (root via
+/// rootOnAnchors), beat steps non-anchored so Avoid Kick drops them.
+constexpr Pattern kGoaBass[] = {
+    {"87X887X887X887X8", "................", 0, 2},
+    {"8.X887X88.X887X8", "................", 0},
+    {"87X987X987X987X9", "................", 1},
+    {"86X98.X986X987X9", "................", 1},
+    {"97X997X997X997X9", "................", 2},
+};
+
+/// Goa's ACID part (7th part): Acid techno's four 16th patterns (copied, not shared, so Techno retunes never move Goa).
+constexpr Pattern kGoaAcidPatterns[] = {
+    {"2.8.2.8.2.8.2.8.", "................", 0},
+    {"2.8.5.8.2.8.6.8.", "........g.......", 1, 2},
+    {"..8.4.8...8.5.86", "....g.......g...", 1},
+    {"3584659537846597", ".g.g.g.g...g.g..", 2},
+};
+// clang-format on
+
+/// 18.5 pts (1184 units): over the 32-bar Intro (511 steps, 0→1600), bar 23 is 1152 and bar 24 is 1202, so this opens
+/// on the exact 8-bar boundary at bar 24 (and stays open in the Break at Density 20 = 1280) (tuning).
+constexpr int16_t kGoaBlock4Gate = macroPoints(18) + macroPoints(1) / 2;
+
+/// Goa's Drums: Clap and Perc 1 gated higher so the kick stays ahead; offbeat OpenHat gated for bar 24 of the Intro
+/// (tuning).
+constexpr DrumLanes kGoaDrumLanes = lanesWith(kDrumLanes, [](DrumLanes& lanes) {
+	laneOf(lanes, Lane::Clap).densityGate = macroPoints(32); // (tuning)
+	LaneSpec& openHat = laneOf(lanes, Lane::OpenHat);
+	openHat.pool = kGoaOpenHat;
+	openHat.densityGate = kGoaBlock4Gate;
+	laneOf(lanes, Lane::Perc1).densityGate = macroPoints(32); // (tuning)
+});
+/// OPEN: every-& open hat, keeping kGoaDrumLanes's bar-24 gate (kGoaBlock4Gate) so block 4 stays at bar 24.
+constexpr DrumLanes kGoaOpenLanes =
+    lanesWith(kGoaDrumLanes, [](DrumLanes& lanes) { laneOf(lanes, Lane::OpenHat).pool = kEveryOpenHat; });
+/// RIDE: ride on the &s, gated at kGoaBlock4Gate so the top-end hat/ride layer enters at bar 24 rather than bar 0.
+constexpr DrumLanes kGoaRideLanes = lanesWith(kGoaDrumLanes, [](DrumLanes& lanes) {
+	laneOf(lanes, Lane::ClosedHat).pool = kRideClosedHat;
+	laneOf(lanes, Lane::OpenHat).pool = {};
+	LaneSpec& ride = laneOf(lanes, Lane::Ride);
+	ride.pool = kLeadRide;
+	ride.densityGate = kGoaBlock4Gate;
+});
+
+/// Mostly root, with low-weight ♭7 below, 5th and ♭2 (grilling #458, tuning); anchors pinned to root via rootOnAnchors.
+constexpr LineWeight kGoaBassDegrees[] = {{0, 12}, {-1, 2}, {4, 2}, {1, 1}};
+constexpr LoopSpec kGoaBassLoop{
+    .degrees = kGoaBassDegrees,
+    .draws = {.leap = {4, 5}, .octaveUp = {60, 180}, .octaveDown = 0, .accent = 0},
+    .rootOnAnchors = true,
+    .slide = 0,
+    .mutation = 0,
+    .gateTicks = 24, // full 16th: longer and rounder than Classic's 20 ticks (tuning)
+};
+
+/// Goa's ACID Loop: Acid techno's slides (120–280), accents (250), leaps, mutation and Answers, with ♭2 included for
+/// Phrygian Dominant and Phrygian (tuning).
+constexpr LineWeight kGoaAcidDegrees[] = {{0, 6}, {1, 2}, {2, 1}, {3, 1}, {4, 2}, {6, 2}};
+constexpr Answer kGoaAcidAnswers[] = {
+    {AnswerKind::Octave, 3}, {AnswerKind::Fifth}, {AnswerKind::Reverse}, {AnswerKind::Rotate}};
+constexpr LoopSpec kGoaAcidLoop{
+    .degrees = kGoaAcidDegrees,
+    .draws = {.leap = {2, 10}, .octaveUp = {100, 200}, .octaveDown = {60, 140}, .accent = 250},
+    .slide = {120, 280},
+    .mutation = 150,
+    .answers = kGoaAcidAnswers,
+    .answerBars = 4,
+    .gateTicks = 18,
+};
+
+/// Goa's 7 parts: Drums, Bass, Drone, Lead, Arp, Acid, FX (indices 0–4 match kPsytranceParent so shared fills and
+/// figure/arplead/accents variants apply unchanged). Staggered Intro gates over the 32-bar Intro (0→25 linear; tuning):
+/// Drone+Drums at bar 0 (gate 0), Bass at bar 8 (gate 6), Acid at bar 16 (gate 12), Arp+OpenHat at bar 24 (gate 18.5);
+/// Lead at gate 29 opens on Goa's +4 Drop lift (25+4=29) and leaves cleanly on phrase 1's line (27 <= 29-2).
+constexpr PartSpec kGoaParts[] = {
+    {.role = Role::Drums, .name = "DRUMS", .lanes = kGoaDrumLanes, .gestures = kGestures, .volume = 85}, // (tuning)
+    {
+        .role = Role::Bass,
+        .flavour = Flavour::Loop,
+        .name = "BASS",
+        .pool = kGoaBass,
+        .band = {0, 2},
+        .rules = kBassAvoidsKick,
+        .densityGate = macroPoints(6), // (tuning)
+        .reg = {.anchor = 33, .spanLow = -5, .spanHigh = 12},
+        .loop = kGoaBassLoop,
+        .expression = {.spread = 2},
+        .gestures = kGestures,
+    },
+    kParts[kDronePart],
+    {
+        .role = Role::Lead,
+        .flavour = Flavour::Loop,
+        .name = "LEAD",
+        .pool = kLeadRiffs,
+        .band = {0, 2},
+        .densityGate = macroPoints(29), // (tuning)
+        .reg = {.anchor = 81, .spanLow = -5, .spanHigh = 12},
+        .loop = kLeadLoop,
+        .expression = {.spread = 8},
+        .gestures = kGestures,
+        .drift = {.sweepBars = 16},
+        .volume = 100,
+    },
+    {
+        .role = Role::Lead,
+        .flavour = Flavour::Loop,
+        .name = "ARP",
+        .pool = kArpLine,
+        .band = {0, 2},
+        .densityGate = kGoaBlock4Gate,
+        .reg = {.anchor = 57, .spanLow = -3, .spanHigh = 31},
+        .loop = kSeqLoop,
+        .arp = {.walks = kArpWalks, .gateTicks = 18},
+        .expression = {.spread = 8},
+        .gestures = kGestures,
+        .drift = {.sweepBars = 8},
+        .volume = 75, // (tuning)
+        .yield = {.part = kLeadPart, .inDrops = YieldMode::None, .outside = YieldMode::Eighths},
+    },
+    {
+        .role = Role::Bass,
+        .flavour = Flavour::Loop,
+        .name = "ACID",
+        .pool = kGoaAcidPatterns,
+        .band = {0, 2},
+        .densityGate = macroPoints(12), // (tuning)
+        // Anchor A3 (57): two octaves above BASS (A1=33), keeping 005 Sweet Mono Bass's -12 sub osc clear of the
+        // rolling bass, sharing ARP's anchor (A3) below its upper octaves and sitting under LEAD (A5). Outside arplead.
+        .reg = {.anchor = 57, .spanLow = -5, .spanHigh = 12},
+        .loop = kGoaAcidLoop,
+        .expression = {.spread = 6, .ornaments = {.rateFloor = 0, .rateCeiling = 60, .ratchet = {1, 0, 0}}},
+        .gestures = kGestures,
+        .drift = {.sweepBars = 8},
+        // 65 % of the preset's volume knob so ACID sits under Arp and Lead in the mix (tuning).
+        .volume = 65,
+    },
+    {.role = Role::FX, .name = "FX", .lanes = kFxLanes, .gestures = kGestures},
+};
+static_assert(kGoaParts[kBassPart].role == Role::Bass);
+static_assert(kGoaParts[kDronePart].role == Role::Pad);
+static_assert(kGoaParts[kLeadPart].role == Role::Lead && kGoaParts[kLeadPart].flavour == Flavour::Loop);
+static_assert(kGoaParts[kArpPart].role == Role::Lead && kGoaParts[kArpPart].flavour == Flavour::Loop);
+static_assert(kGoaParts[kAcidPart].role == Role::Bass && kGoaParts[kAcidPart].flavour == Flavour::Loop);
+
+/// Phrygian Dominant weighted 2:1 over Phrygian; no Harmonic Minor (grilling #458, tuning).
+constexpr Scale kGoaScales[] = {Scale::PhrygianDominant, Scale::PhrygianDominant, Scale::Phrygian};
+
+/// Short Builds: 8 bars (weight 2) or 16 bars (weight 1) (tuning).
+constexpr WeightedBars kGoaBuildBars[] = {{8, 2}, {16, 1}};
+
+constexpr PartsAndLanes kAcidOnly{.parts = partBit(kAcidPart)};
+constexpr PartsAndLanes kGoaAllButKickAndBass{
+    .parts = partBit(kArpPart) | partBit(kLeadPart) | partBit(kDronePart) | partBit(kAcidPart),
+    .lanes = laneBit(Lane::Clap) | laneBit(Lane::ClosedHat) | laneBit(Lane::OpenHat) | laneBit(Lane::Ride)
+             | laneBit(Lane::Perc1) | laneBit(Lane::Perc2)};
+constexpr DropOutEntry kGoaDropOuts[] = {
+    {.mask = kArpOnly, .bars = 8, .weight = 3},   {.mask = kGoaAllButKickAndBass, .bars = 8, .weight = 2},
+    {.mask = kArpOnly, .bars = 16, .weight = 1},  {.mask = kLeadOnly, .bars = 8, .weight = 2},
+    {.mask = kLeadOnly, .bars = 16, .weight = 1}, {.mask = kAcidOnly, .bars = 8, .weight = 2},
+}; // (tuning)
+
+/// Goa's Break variants (drumless; weights tuning): Drone+Arp (+Lead when gated in) as written, Drone+Lead (Density +4
+/// so gate 29 opens), or Drone+Arp+Acid.
+constexpr Variant kGoaBreakVariants[] = {
+    {.name = "arp", .oledName = "ARP", .weight = 3},
+    {.name = "lead", .oledName = "LEAD", .weight = 2, .apply = leadBreak<4, 0>},
+    {.name = "acid",
+     .oledName = "ACID",
+     .weight = 1,
+     .apply =
+         [](ResolvedGenre& resolved) {
+	         resolved.genre.arc.breakKeeps = {.parts = partBit(kDronePart) | partBit(kArpPart) | partBit(kAcidPart)};
+         }},
+};
+
+/// Goa's Lead variants (weights and gates tuning): weighted toward Goa's table default (drops, gate 29) so the parent's
+/// weights don't roll it away; `intro` uses kGoaBlock4Gate (18.5) so Lead enters on the bar-24 block boundary.
+constexpr Variant kGoaLeadVariants[] = {
+    {.name = "drops", .oledName = "DROPS", .weight = 3},
+    {.name = "grooves",
+     .oledName = "GROOVES",
+     .weight = 1,
+     .apply = [](ResolvedGenre& resolved) { resolved.parts[kLeadPart].densityGate = macroPoints(24); }}, // (tuning)
+    {.name = "intro",
+     .oledName = "INTRO",
+     .weight = 1,
+     .apply = [](ResolvedGenre& resolved) { resolved.parts[kLeadPart].densityGate = kGoaBlock4Gate; }}, // (tuning)
+};
+
+/// Goa's HATS variants over kGoaDrumLanes so switching hats never restores Classic's ungated Clap (weights tuning).
+constexpr Variant kGoaHatVariants[] = {
+    {.name = "closed", .oledName = "CLOSED", .weight = 3},
+    {.name = "open",
+     .oledName = "OPEN",
+     .weight = 3,
+     .apply = [](ResolvedGenre& resolved) { resolved.parts[kDrumsPart].lanes = kGoaOpenLanes; }},
+    {.name = "ride",
+     .oledName = "RIDE",
+     .weight = 1,
+     .apply = [](ResolvedGenre& resolved) { resolved.parts[kDrumsPart].lanes = kGoaRideLanes; }},
+};
+
+constexpr VariantSet kGoaVariantSets[] = {
+    {.name = "figure", .oledName = "FIGURE", .variants = kFigureVariants, .live = true},
+    {.name = "break", .oledName = "BREAK", .variants = kGoaBreakVariants},
+    {.name = "arplead", .oledName = "ARP+LEAD", .variants = kArpLeadVariants, .live = true},
+    {.name = "lead", .oledName = "LEAD", .variants = kGoaLeadVariants},
+    {.name = "accents", .oledName = "ACCENTS", .variants = kAccentVariants, .live = true},
+    {.name = "hats",
+     .oledName = "HATS",
+     .variants = kGoaHatVariants,
+     .live = true,
+     .changeAt = ChangeAt::Drop,
+     .changeChance = 300}, // (tuning)
+};
+
+constexpr Genre kPsytranceGoa = [] {
+	Genre genre = subgenreOf(kPsytranceParent);
+	genre.name = "psytrance-goa";
+	genre.oledName = "GOA TRANCE";
+	genre.shortName = "GOA";
+	genre.version = 1;
+	genre.facts = {.tempoLowBpm = 138, .tempoHighBpm = 148, .scales = kGoaScales};
+	genre.parts = kGoaParts;
+	genre.dropOuts = kGoaDropOuts;
+	genre.palette = &psytranceGoaPalette;
+	genre.arc.outroPhrases = 2;
+	genre.arc.groovePhrases = {3, 5}; // (tuning)
+	genre.arc.buildBars = kGoaBuildBars;
+	genre.arc.grooveToBuild = 700;             // (tuning)
+	genre.arc.dropDecayPhrases = 2;            // spec §9.3's named exception beside Classic (#458)
+	genre.arc.dropLiftEnergy = macroPoints(4); // (tuning)
+	genre.arc.offsets[static_cast<int32_t>(SectionKind::Build)] = {0, macroPoints(8), 0, macroPoints(8)}; // (tuning)
+	genre.arc.breakKeeps = {.parts = partBit(kDronePart) | partBit(kArpPart) | partBit(kLeadPart)};
+	genre.arc.buildCutBars = 2; // (tuning)
+	genre.arc.roll = {.lane = Lane::Snare, .top = RollStage::Sixteenth};
+	genre.variantSets = kGoaVariantSets;
+	return genre;
+}();
+static_assert(genreValid(kPsytranceGoa),
+              "the genre data holds every rule genreValid() lists (genre_data_spec names one)");
+
 } // namespace
 
 const Genre psytranceClassic = kPsytranceClassic;
+const Genre psytranceGoa = kPsytranceGoa;
 
 } // namespace deluge::generative::genres
