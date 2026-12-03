@@ -38,7 +38,7 @@ describe chord_walk("The Chord-graph walk", $ {
 		// Phrygian Dominant: I, ♭II, iv and ♭vii are major or minor; iii°, v° and ♭VI+ are guarded.
 		expect(chordGuarded(Scale::PhrygianDominant, kI, ChordGuard{})).to_be_false();
 		expect(chordGuarded(Scale::PhrygianDominant, kII, ChordGuard{})).to_be_false();
-		expect(chordGuarded(Scale::PhrygianDominant, 2, ChordGuard{})).to_be_true();
+		expect(chordGuarded(Scale::PhrygianDominant, kIII, ChordGuard{})).to_be_true();
 		expect(chordGuarded(Scale::PhrygianDominant, kIV, ChordGuard{})).to_be_false();
 		expect(chordGuarded(Scale::PhrygianDominant, kV, ChordGuard{})).to_be_true();
 		expect(chordGuarded(Scale::PhrygianDominant, kVI, ChordGuard{})).to_be_true();
