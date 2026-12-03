@@ -21,9 +21,13 @@
 namespace deluge::generative {
 
 namespace {
+// Append-only: steering-log capture images store a piece's genre as its index here (PieceInfo::genre, steering_log.h).
+// Inserting mid-array shifts later genres' indices and makes SteeringLog::readImage() reject (and capture_files unlink)
+// existing marked pieces on the card, or misload same-version genres. New genres — including subgenres — go at the end;
+// genreRow()/subgenreAt() still group subgenres under their parent in the GENRE menu.
 const Genre* const kGenres[] = {&genres::technoAcid,    &genres::technoMelodic, &genres::technoDub,
                                 &genres::technoDetroit, &genres::ambient,       &genres::psytranceClassic,
-                                &genres::psytranceGoa,  &genres::dub,           &genres::house};
+                                &genres::dub,           &genres::house,         &genres::psytranceGoa};
 static_assert(sizeof(kGenres) / sizeof(kGenres[0]) <= kMaxGenres);
 } // namespace
 

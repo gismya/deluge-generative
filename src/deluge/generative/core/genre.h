@@ -1099,7 +1099,7 @@ constexpr bool technoRosterValid(const Genre& genre) {
 	       && genre.parts.back().role == Role::FX;
 }
 
-/// The most built-in genres: v1's eight plus Goa trance (#458) and room for Psytrance's two future subgenres (#410)
+/// The most built-in genres: v1's eight plus Goa trance (#458), Psytrance's two future subgenres (#410), and one spare
 /// (spec §4.5, ADR 0006). Parents don't count: they are never played.
 constexpr int32_t kMaxGenres = 12;
 

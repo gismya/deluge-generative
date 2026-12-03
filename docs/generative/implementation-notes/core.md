@@ -35,6 +35,11 @@ otherwise.
   `kMaxParts = 7` grew `PhraseHistory` by 20 B and moved `lastSwungTick_` back after `sink_`).
 - `Purpose` (`core/draw.h`) and `CommandKind` (`core/steering.h`) are append-only: a purpose's value is part of every
   draw key, and logs store command kinds.
+- Trap: `kGenres` (`core/genre.cpp`) is append-only too: steering-log capture images store a piece's genre as its
+  `allGenres()` index (`PieceInfo::genre`, `core/steering_log.h`). Inserting a genre mid-array shifts later genres'
+  indices so `SteeringLog::readImage()` rejects (and `capture_files` unlinks) existing marked pieces on the card, or
+  misloads same-version genres. New genres — including subgenres — go at the end; `genreRow()` and `subgenreAt()` still
+  group subgenres under their parent in the GENRE menu (`genre_data_spec` pins every index).
 - The steering log (`core/steering_log.*`, spec §17.2) holds pieces in one buffer: a `PieceInfo`, header records
   (picks, snapshot blocks), then packed records (`encodeCommand()`). The core only calls `append()`; the Perform driver
   opens a piece at its step 0's decision (`openPiece()`, outside H1's timer), ends it in `finish()` and at a
@@ -202,7 +207,8 @@ otherwise.
   passes the gate. Leave it out of `buildKeeps` if it should come in on the Drop (Psytrance's Lead).
 - A gated part leaves a Drop phrase early when the Drop's lift decays under its gate (Psytrance's Lead left after bar
   10 at a 1-phrase decay). A longer `dropDecayPhrases` keeps it in, but `genre_data_spec` checks the decay fits the
-  shortest Groove at Motion 50; Psytrance is its named exception (spec §9.3), and `psytrance_spec` shows the cut-off.
+  shortest Groove at Motion 50; Classic Psytrance and Goa trance are its named exceptions (spec §9.3, exempted by name,
+  not by parent), and `psytrance_spec` shows the cut-off.
 - A Chord graph holds at most `kMaxChordMoves` (16, 8 before Ambient's round 2 took 12) moves (`harmonyValid()`).
   It bounds only data: the walk loops over the moves once a chord change, and nothing is sized by it.
 - A Respond source whose patterns plan nothing in the half its target makes against shows no effect at all: a spec

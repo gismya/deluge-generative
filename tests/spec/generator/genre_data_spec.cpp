@@ -904,12 +904,29 @@ describe genre_data("Every built-in genre", $ {
 		}
 	});
 
-	it("fits its Drop decay in its shortest Groove at Motion 50, but for Psytrance's named exception", _ {
+	it("keeps every built-in genre at its append-only allGenres() index (capture images store the index)", _ {
+		// Steering-log capture images store a piece's genre as its allGenres() index (PieceInfo::genre,
+		// steering_log.h). Never insert mid-array; append new genres (including subgenres) at the end.
+		const std::span<const Genre* const> genres = allGenres();
+		expect(genres.size()).to_equal(size_t{9});
+		expect(genres[0] == &genres::technoAcid).to_be_true();
+		expect(genres[1] == &genres::technoMelodic).to_be_true();
+		expect(genres[2] == &genres::technoDub).to_be_true();
+		expect(genres[3] == &genres::technoDetroit).to_be_true();
+		expect(genres[4] == &genres::ambient).to_be_true();
+		expect(genres[5] == &genres::psytranceClassic).to_be_true();
+		expect(genres[6] == &genres::dub).to_be_true();
+		expect(genres[7] == &genres::house).to_be_true();
+		expect(genres[8] == &genres::psytranceGoa).to_be_true();
+	});
+
+	it("fits its Drop decay in its shortest Groove at Motion 50, but for Classic Psytrance's and Goa trance's named exceptions", _ {
 		for (const Genre* genre : allGenres()) {
-			// Spec §9.3's named exception (#349, listening round 2 S2, #458): Psytrance's 16-bar phrases with 8-bar
-			// Builds and a multi-phrase Drop decay run past the shortest Groove at Motion 50; in a Groove shorter than
-			// the decay the lift stops at the next Section.
-			if (genre->parent == genres::psytranceClassic.parent) {
+			// Spec §9.3's named exceptions (#349 listening round 2 S2 for Classic, #458 for Goa): 16-bar phrases with
+			// 8-bar Builds and a multi-phrase Drop decay run past the shortest Groove at Motion 50; in a Groove shorter
+			// than the decay the lift stops at the next Section. Exempted by name so future Psytrance subgenres (#410)
+			// are still checked unless explicitly named.
+			if (genre == &genres::psytranceClassic || genre == &genres::psytranceGoa) {
 				continue;
 			}
 			// The first phrase line where phrases × the Groove multiple at Motion 50 reaches the shortest base, less
