@@ -38,7 +38,7 @@ std::vector<std::pair<int32_t, Command>> pressesFor(uint32_t piece) {
 	};
 }
 
-/// What FILL held in a steered run: the pieces where it held a Rest, and a Swap.
+/// What FILL held in a steered run: the pieces where it held a Rest or another non-Swap fill (a Roll), and a Swap.
 struct Held {
 	uint32_t rests = 0;
 	uint32_t swaps = 0;
