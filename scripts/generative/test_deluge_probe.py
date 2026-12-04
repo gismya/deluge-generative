@@ -118,6 +118,36 @@ def run(link, *lines):
     return failed, total, out
 
 
+class DelugePorts(unittest.TestCase):
+    """#573: a foreign port named like the Deluge never takes the sysex."""
+
+    MAC = ("Deluge Port 1", "Deluge Port 2", "Deluge Port 3")
+
+    def test_foreign_output_is_ignored(self):
+        di, do, ignored = dp.deluge_ports(list(self.MAC), [*self.MAC, "Deluge Engine"])
+        self.assertEqual((di[-1], do[-1], do[0]), (2, 2, 0))
+        self.assertEqual(ignored, ["Deluge Engine"])
+
+    def test_foreign_ports_both_sides_before_and_after(self):
+        ins = ["IAC Driver Bus 1", "Deluge Engine In", *self.MAC]
+        outs = [*self.MAC, "Deluge Engine Out", "IAC Driver Bus 1"]
+        di, do, ignored = dp.deluge_ports(ins, outs)
+        self.assertEqual(
+            (ins[di[-1]], outs[do[-1]], outs[do[0]]),
+            ("Deluge Port 3", "Deluge Port 3", "Deluge Port 1"),
+        )
+        self.assertEqual(ignored, ["Deluge Engine In", "Deluge Engine Out"])
+
+    def test_only_unpaired_names_finds_none(self):
+        di, do, ignored = dp.deluge_ports(["Deluge In"], ["Deluge Out"])
+        self.assertEqual((di, do), ([], []))
+        self.assertEqual(ignored, ["Deluge In", "Deluge Out"])
+
+    def test_case_insensitive(self):
+        di, do, _ = dp.deluge_ports(["DELUGE MIDI 3"], ["DELUGE MIDI 3"])
+        self.assertEqual((di, do), ([0], [0]))
+
+
 class StartState(unittest.TestCase):
     def test_a_build_in_start_state_passes(self):
         link = FakeDeluge()
