@@ -504,7 +504,8 @@ struct WeightedBars {
 
 /// Default handover overlap lengths (spec §5.6, #542): 1 or 2 bars, weighted 1:2 (2 bars twice as often).
 inline constexpr WeightedBars kDefaultOverlapBars[] = {{1, 1}, {2, 2}};
-/// Default per-mille chance that a Groove handover from a yielding part to the part it yields to overlaps (one in two).
+/// Default per-mille chance that a Groove handover from a yielding part to the part it yields to overlaps (one in two;
+/// tuning).
 inline constexpr int16_t kDefaultOverlapChance = 500;
 
 /// A part yielding to another (spec §5.6, #497; Psytrance's Arp under its Lead). It holds on each step where `part`

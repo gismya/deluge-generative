@@ -447,6 +447,7 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 			}
 		}
 		expect(startBar).to_be_greater_than(0);
+		expect(leavingPart).to_equal(static_cast<uint8_t>(kArpPart)); // only the yielding part leaves into an overlap
 		const int32_t startStep = startBar * kStepsPerBar;
 		const int32_t endStep = (startBar + 2) * kStepsPerBar;
 		const int32_t holdEnd = endStep + kStepsPerBeat;
