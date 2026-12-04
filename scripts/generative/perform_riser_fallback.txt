@@ -127,6 +127,11 @@ encoder 2 1
 wait 50
 encoder 2 1
 wait 50
+# 19 coarse steps: from Acid techno's lowest start tempo (125) 17 reached only 249.98 (#575); 19 pass 250 from 125-135.
+encoder 2 1
+wait 50
+encoder 2 1
+wait 50
 button TEMPO_ENC up
 expect event /^gen_tempo_popup Tempo: (2[5-9]\d|3\d\d)/ within=5
 pad 17 5 down
