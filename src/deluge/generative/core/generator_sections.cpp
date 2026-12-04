@@ -370,18 +370,13 @@ GEN_STEP_CODE bool OverlapState::advance(const Genre& genre, uint32_t seed, cons
 		    || grooveMode != YieldMode::Rest || yield.overlapChance <= 0 || yield.overlapBars.empty()) {
 			continue;
 		}
+		// Only the yielding part leaving overlaps (#542, owner-checks round 1): it fades under the part it yields to.
+		// The part yielded to leaving under the yielding one clashed, so that handover stays clean.
 		const bool aOn = (naturalSilent & a) == 0;
 		const bool bOn = (naturalSilent & b) == 0;
 		const bool aWas = (wasOn & a) != 0;
 		const bool bWas = (wasOn & b) != 0;
-		int32_t leaving = -1;
-		if (aWas && !bWas && bOn && !aOn) {
-			leaving = p;
-		}
-		else if (bWas && !aWas && aOn && !bOn) {
-			leaving = target;
-		}
-		if (leaving < 0) {
+		if (!(aWas && !bWas && bOn && !aOn)) {
 			continue;
 		}
 		const DrawKey key = onPhrase(partKey(seed, static_cast<uint8_t>(p), Lane::None, 0, Purpose::HandoverOverlap),
@@ -389,7 +384,6 @@ GEN_STEP_CODE bool OverlapState::advance(const Genre& genre, uint32_t seed, cons
 		                             fieldWord(static_cast<uint32_t>(arc.barInPhrase()), kOverlapWhether));
 		if (drawChance(key, yield.overlapChance)) {
 			yielding_ = static_cast<int8_t>(p);
-			leaving_ = static_cast<int8_t>(leaving);
 			key_ = key;
 			drawHit = true;
 		}
@@ -405,7 +399,7 @@ GEN_STEP_CODE bool OverlapState::advance(const Genre& genre, uint32_t seed, cons
 GEN_STEP_CODE void OverlapState::begin(const Genre& genre, const Arc& arc, int32_t stepIndex, int32_t motion,
                                        const Arc::Move& waiting) {
 	const std::span<const WeightedBars> bars = genre.parts[yielding_].yield.overlapBars;
-	const int32_t leavingPart = leaving_;
+	const int32_t leavingPart = yielding_;
 	const Arc::Ahead ahead = arc.ahead(motion, waiting);
 	const int32_t room = ahead.start;
 	const int32_t picked = drawWeightedIf(withField(key_, kOverlapLength), bars,

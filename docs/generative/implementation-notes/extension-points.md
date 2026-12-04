@@ -122,7 +122,10 @@ otherwise.
   a mask never moves a keyed draw; Rotate Answers still move the line a beat.
 - **Handover overlap (#542).** `OverlapState` (`core/generator.h`, code in `generator_sections.cpp`) runs in a third
   pass of `updateSilent()`: the Arc's own `silent_` and yields are worked out with the overlap suspended, then
-  `advance()` detects a handover on the natural mask and draws, then the overlap clears the leaving part's bits. Trap:
+  `advance()` detects a handover on the natural mask and draws, then the overlap clears the leaving part's bits. Only
+  the yielding part leaving overlaps (owner-checks round 1); the part yielded to leaving never draws. A yield rest
+  cuts no held note, only a closing gate does, so a spec of the gate cut needs the yielding part's gate to close on
+  the line its target enters (`handover_overlap_spec`). Trap:
   any order where the yield reads the overlapping part as playing makes the pair flip-flop every bar (the prototype
   hit it). `ArcPlanner::advance()` steps its own copy on the same natural mask, so the plan matches. `begin()` takes
   the Arc's waiting move, so a length never runs past a Section line the Arc already knows of; a force landing later
