@@ -93,6 +93,12 @@ PASS and FAIL line starts with the host's time, as does the `HUNG at` line: the 
 and the input after it. While the marker exists, the Deluge is off limits to every agent: the session
 refuses, and nothing else touches the device.
 
+A hang at the very start (nothing answers, even right after a power cycle) can be the host, not the Deluge: another
+app's MIDI port named like "Deluge" (e.g. an output `Deluge Engine`) once took every request and every `loadfw`
+([#573](https://github.com/gismya/deluge-generative/issues/573)). The tools now use only ports named like "Deluge" that
+are both an input and an output, and say `ignored MIDI port ...` for the others; check the `using ... / ...` and
+`# MIDI output N: ...` lines name `Deluge Port 3` before you report a hang as the device's.
+
 **When the user is away** (an overnight or unattended run):
 
 1. Run the same scripts in delugemu: the session prints the command, e.g.

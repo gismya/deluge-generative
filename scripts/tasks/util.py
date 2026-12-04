@@ -253,13 +253,48 @@ def get_dbt_version():
     return open(get_git_root() / "toolchain" / "REQUIRED_VERSION").readline().rstrip()
 
 
+def other_direction_port_names(midi):
+    """The port names of the other direction (outputs for a MidiIn, inputs for a MidiOut), or None if unknown."""
+    try:
+        import rtmidi
+    except ImportError:
+        return None
+    try:
+        other = (
+            rtmidi.MidiIn() if isinstance(midi, rtmidi.MidiOut) else rtmidi.MidiOut()
+        )
+        return [str(p) for p in other.get_ports()]
+    except rtmidi.RtMidiError:
+        return None
+
+
+def deluge_port_indices(names, other_names):
+    """Indices of the Deluge's ports among names.
+
+    A port named like "Deluge" counts when a port of the same name exists in the other direction: another app can
+    publish a virtual port with "Deluge" in its name (e.g. an output "Deluge Engine"), and taking the last such port
+    sent everything there. Where no name pairs (other_names unknown, or a host that names inputs and outputs
+    differently), every port named like "Deluge" counts, as before.
+    """
+    deluge = [i for i, p in enumerate(names) if "DELUGE" in p.upper()]
+    if other_names is None:
+        return deluge
+    paired = [i for i in deluge if names[i] in other_names]
+    if not paired:
+        return deluge
+    for i in deluge:
+        if i not in paired:
+            note(
+                f"# ignored MIDI port {i}: {names[i]} (no port of that name in the other direction)"
+            )
+    return paired
+
+
 def ensure_midi_port(type, midi, port, default_port_index=-1):
     # We default to last port, since port 3 is reserved for sysex
     if port is None:
-        deluge_ports = []
-        for i, p in enumerate(midi.get_ports()):
-            if "DELUGE" in str(p).upper():
-                deluge_ports.append(i)
+        names = [str(p) for p in midi.get_ports()]
+        deluge_ports = deluge_port_indices(names, other_direction_port_names(midi))
 
         if len(deluge_ports) > 0:
             port = deluge_ports[default_port_index]

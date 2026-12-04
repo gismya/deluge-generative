@@ -145,8 +145,26 @@ def oled_ascii(img):
 # ---- Links: whole sysex messages in and out ----
 
 
+def deluge_ports(ins, outs):
+    """The Deluge's MIDI ports among the host's: (input indices, output indices, ignored names).
+
+    A Deluge port is one whose name contains "deluge" and that is both an input and an output under the same name
+    ("Deluge Port 1".."Deluge Port 3" on macOS). Another app can publish a port with "Deluge" in its name (a virtual
+    output "Deluge Engine", #573); taking the last such output sent every request there, which looked like a hang.
+    The ignored names are the ones named like the Deluge that don't pair, so the caller can say so.
+    """
+    deluge_in = {p for p in ins if "deluge" in p.lower()}
+    deluge_out = {p for p in outs if "deluge" in p.lower()}
+    paired = deluge_in & deluge_out
+    di = [i for i, p in enumerate(ins) if p in paired]
+    do = [i for i, p in enumerate(outs) if p in paired]
+    ignored = sorted((deluge_in | deluge_out) - paired)
+    return di, do, ignored
+
+
 class RtMidiLink:
-    """The last CoreMIDI port named like "Deluge" (port 3 is the one the dbt tools use for sysex).
+    """The last CoreMIDI port named like "Deluge" that is both an input and an output (deluge_ports; port 3 is the one
+    the dbt tools use for sysex).
 
     Real-time MIDI (clock, Start, Continue, Stop, song position) goes out on the first Deluge port instead (Port 1):
     the firmware builds upstream USB port 3 with clock input off (upstreamUSBMIDICable3 in midi_device_manager.cpp)
@@ -162,10 +180,16 @@ class RtMidiLink:
         if not quiet:
             print("MIDI in :", ins)
             print("MIDI out:", outs)
-        di = [i for i, p in enumerate(ins) if "deluge" in p.lower()]
-        do = [i for i, p in enumerate(outs) if "deluge" in p.lower()]
+        di, do, ignored = deluge_ports(ins, outs)
+        for name in ignored:
+            print(
+                f'ignored MIDI port "{name}": named like the Deluge, but not both an input and an output',
+                file=sys.stderr,
+            )
         if not di or not do:
-            raise LookupError("No Deluge MIDI port. Nothing sent.")
+            raise LookupError(
+                'No Deluge MIDI port (one named like "Deluge" that is both an input and an output). Nothing sent.'
+            )
         self.mi.ignore_types(sysex=False, timing=True, active_sense=True)
         self.mi.open_port(di[-1])
         self.mo.open_port(do[-1])
