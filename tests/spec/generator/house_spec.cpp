@@ -231,7 +231,7 @@ describe house("House", $ {
 		expect(std::string(houseGenre.name)).to_equal(std::string("house"));
 		expect(std::string(houseGenre.oledName)).to_equal(std::string("HOUSE"));
 		expect(houseGenre.parent == nullptr).to_be_true();
-		expect(houseGenre.version).to_equal(10);
+		expect(houseGenre.version).to_equal(11);
 		expect(findGenre("house") == &houseGenre).to_be_true();
 		expect(partCount(houseGenre)).to_equal(6);
 		const std::vector<std::tuple<Role, Flavour, std::string>> roster = {
@@ -1014,9 +1014,10 @@ describe house("House", $ {
 			    {"stab", "STAB", "syncopated", "offbeat", "clave"},
 			    {"break", "BREAK", "stabpad", "pads", "piano", "bassline", "lead"}});
 			// The filter Build 5 to the three roll Builds' 4, the riff 3 to 1 over the offbeat lines (feel-1), the vamp 2
-			// to 1 over the loop (feel-2 G4). variants-2: the owner's "often", "sometimes" and "rarely" as 3, 2 and 1.
+			// to 1 over the loop (feel-2 G4). variants-2: the owner's "often", "sometimes" and "rarely" as 3, 2 and 1,
+			// with deep, tribal and piano lowered to 1 in owner-checks round 1.
 			expect(weights).to_equal(std::vector<std::vector<int32_t>>{
-			    {1, 6, 1, 1}, {2, 1, 1, 5}, {9, 1, 1, 1}, {1, 2}, {3, 2, 2, 2}, {3, 1, 2}, {2, 1, 2, 1, 1}});
+			    {1, 6, 1, 1}, {2, 1, 1, 5}, {9, 1, 1, 1}, {1, 2}, {3, 1, 2, 1}, {3, 1, 2}, {2, 1, 1, 1, 1}});
 			// The Build is read ahead of its line, the Bass pools differ in size, a live set may not move the chord
 			// lines (ADR 0008), and the Arc reads the Break ahead.
 			expect(live).to_equal(std::vector<bool>{true, false, false, false, true, true, false});
