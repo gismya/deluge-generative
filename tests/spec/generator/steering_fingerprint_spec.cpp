@@ -1,8 +1,8 @@
 // What each signed-off genre plays under steering (spec §12.5, §13.4, §8.7, §9.6, §13.2): a stream fingerprint of
 // pieces with a mute, a solo, a SHIFT + mute, a held fill (the genre's held entry, a Rest in Techno and Psytrance, a
-// Swap in Dub and none in Ambient, and a fresh pick, checked), a force and End, each pressed and released. The goldens
-// play without steering, so this pins how the silencers combine with a mute, a solo, a held fill, a force and End. A
-// retune that moves a stream moves its fingerprint here too: update it with the genre's golden (spec §21.2).
+// Swap in Dub and House and none in Ambient, and a fresh pick, checked), a force and End, each pressed and released.
+// The goldens play without steering, so this pins how the silencers combine with a mute, a solo, a held fill, a force
+// and End. A retune that moves a stream moves its fingerprint here too: update it with the genre's golden (spec §21.2).
 
 #include "harness.h"
 #include "stream_fingerprint.h"
@@ -38,7 +38,7 @@ std::vector<std::pair<int32_t, Command>> pressesFor(uint32_t piece) {
 	};
 }
 
-/// What FILL held in a steered run: the pieces where it held a Rest, and a Swap.
+/// What FILL held in a steered run: the pieces where it held a Rest or another non-Swap fill (a Roll), and a Swap.
 struct Held {
 	uint32_t rests = 0;
 	uint32_t swaps = 0;
@@ -84,6 +84,8 @@ const Pinned kPinned[] = {
     {&genres::ambient, 0x533ee09029678769ULL, 64649, {0, 0}},
     // Psytrance's held entry is its 2-beat Rest on Kick and Bass, and it has no Swap.
     {&genres::psytranceClassic, 0xb8f682dc5b394ba9ULL, 111294, {kPieces, 0}},
+    // House's held entry is its 2-beat Swap on Clap and Snare, and its fresh pick draws a Rest or Roll in every piece.
+    {&genres::house, 0xa81f840edbc84ad4ULL, 118787, {kPieces, kPieces}},
 };
 
 std::string hex(uint64_t value) {
