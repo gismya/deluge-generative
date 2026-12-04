@@ -55,7 +55,7 @@ describe goa("Goa trance", $ {
 		expect(std::string(goaGenre.name)).to_equal(std::string("psytrance-goa"));
 		expect(std::string(goaGenre.oledName)).to_equal(std::string("GOA TRANCE"));
 		expect(std::string(goaGenre.shortName)).to_equal(std::string("GOA"));
-		expect(goaGenre.version).to_equal(1);
+		expect(goaGenre.version).to_equal(2);
 		expect(findGenre("psytrance-goa") == &goaGenre).to_be_true();
 		expect(goaGenre.parent != nullptr).to_be_true();
 		expect(goaGenre.parent == genres::psytranceClassic.parent).to_be_true();

@@ -605,7 +605,7 @@ constexpr Genre kPsytranceClassic = [] {
 	genre.name = "psytrance-classic";
 	genre.oledName = "CLASSIC PSY";
 	genre.shortName = "CLASSIC";
-	genre.version = 11; // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
+	genre.version = 12; // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
 	return genre;
 }();
 static_assert(genreValid(kPsytranceClassic),
@@ -850,7 +850,7 @@ constexpr Genre kPsytranceGoa = [] {
 	genre.name = "psytrance-goa";
 	genre.oledName = "GOA TRANCE";
 	genre.shortName = "GOA";
-	genre.version = 1;
+	genre.version = 2;
 	genre.facts = {.tempoLowBpm = 138, .tempoHighBpm = 148, .scales = kGoaScales};
 	genre.parts = kGoaParts;
 	genre.dropOuts = kGoaDropOuts;

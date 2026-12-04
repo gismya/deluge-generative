@@ -504,16 +504,18 @@ struct WeightedBars {
 
 /// Default handover overlap lengths (spec §5.6, #542): 1 or 2 bars, weighted 1:2 (2 bars twice as often).
 inline constexpr WeightedBars kDefaultOverlapBars[] = {{1, 1}, {2, 2}};
-/// Default per-mille chance that a Groove handover between a yielding pair overlaps (about one handover in three).
-inline constexpr int16_t kDefaultOverlapChance = 333;
+/// Default per-mille chance that a Groove handover from a yielding part to the part it yields to overlaps (one in two;
+/// tuning).
+inline constexpr int16_t kDefaultOverlapChance = 500;
 
 /// A part yielding to another (spec §5.6, #497; Psytrance's Arp under its Lead). It holds on each step where `part`
 /// sounds by the Arc's rules (its gate open, kept by the Section, no drop-out; mutes never count), never in a Build:
 /// `inDrops` in a Groove that started on a Drop, `outside` everywhere else. A patterned pitched part only, yielding
 /// to another part (yieldValid()). part -1: it never yields (every genre before #497).
-/// When the stage passes between this part and `part` on a Groove bar line (not a Section line), `overlapChance`
-/// per-mille of handovers keep the leaving part playing under the incoming one for a length drawn from `overlapBars`
-/// (never crossing a Section line) while its filter closes (#542).
+/// When the stage passes from this part to `part` on a Groove bar line (not a Section line), `overlapChance`
+/// per-mille of handovers keep this part playing under `part` for a length drawn from `overlapBars` (never crossing a
+/// Section line) while its filter closes (#542). The reverse handover, `part` leaving as this part comes back, never
+/// overlaps: the part yielded to is the foreground, and it lingering under the yielding part clashed by ear.
 struct YieldSpec {
 	int8_t part = -1;
 	YieldMode inDrops = YieldMode::None;

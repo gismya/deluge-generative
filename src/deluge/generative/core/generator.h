@@ -202,10 +202,11 @@ private:
 	          const DrawKey& key);
 };
 
-/// Handover overlap state (spec §5.6, #542): when the stage passes on a Groove bar line between a yielding part and
-/// the part it yields to, the leaving part plays on under the incoming one for 1–2 bars while its filter closes, then
-/// holds closed for a beat while its tail fades before snapping back. Generator::updateSilent() and ArcPlanner both
-/// step it on the natural (pre-overlap) silence mask so the override never feeds back into the Arc's own state.
+/// Handover overlap state (spec §5.6, #542): when the stage passes on a Groove bar line from a yielding part to the
+/// part it yields to (never the reverse), the yielding part plays on under the incoming one for 1–2 bars while its
+/// filter closes, then holds closed for a beat while its tail fades before snapping back. Generator::updateSilent() and
+/// ArcPlanner both step it on the natural (pre-overlap) silence mask so the override never feeds back into the Arc's
+/// own state.
 struct OverlapState {
 	int32_t start = 0;        ///< Step where the active overlap began.
 	int32_t end = 0;          ///< Step where the active overlap ends (exclusive).
@@ -227,8 +228,7 @@ struct OverlapState {
 
 private:
 	DrawKey key_;          ///< The hit draw's key, for its length draw.
-	int8_t yielding_ = -1; ///< The yielding part of the pair whose handover drew an overlap.
-	int8_t leaving_ = -1;  ///< The part leaving the stage in it.
+	int8_t yielding_ = -1; ///< The yielding part whose handover drew an overlap: the part leaving the stage.
 };
 
 /// Whether any of `spec`'s lanes passes `test`, called with the lane's index and its Lane.

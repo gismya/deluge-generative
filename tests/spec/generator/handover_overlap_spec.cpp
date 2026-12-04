@@ -1,7 +1,7 @@
-// Handover overlaps between a yielding part and its target (spec §5.6, #542): generic over any part with a YieldSpec,
-// not Psytrance-specific (Goa #458 inherits it). Covers the 1-in-3 draw rate, 1:2 length weighting, configurability,
-// Section-line guards, deep Brightness close + 1-beat hold + reopen snap, steady volume, no flip-flop, and Compose /
-// ArcPlan parity.
+// Handover overlaps from a yielding part to its target (spec §5.6, #542): generic over any part with a YieldSpec,
+// not Psytrance-specific (Goa #458 inherits it). Covers the direction (only the yielding part leaving overlaps), the
+// 1-in-2 draw rate, 1:2 length weighting, configurability, Section-line guards, deep Brightness close + 1-beat hold +
+// reopen snap, steady volume, no flip-flop, and Compose / ArcPlan parity.
 
 #include "compose_helpers.h"
 #include "core_walk.h"
@@ -39,24 +39,27 @@ constexpr DropOutEntry kLeadDropOut[] = {
 
 /// A minimal generic 3-part genre (Drums + Lead + Arp yielding to Lead) with frequent 4-bar Lead drop-outs in
 /// Grooves so handovers happen in both directions (Lead->Arp when the drop-out starts, Arp->Lead when it ends).
+/// Only Arp->Lead, the yielding Arp leaving, may overlap.
 struct TestGenre {
 	PartSpec parts[3];
 	Genre genre;
 
 	explicit TestGenre(YieldSpec yield, int16_t dropOutChance = 1000, uint8_t leadGate = 0, uint8_t groovePhrases = 4,
-	                   std::span<const Pattern> leadPool = kEveryEighth, uint16_t leadNoteTicks = 16) {
+	                   uint8_t arpGate = 0, std::span<const Pattern> arpPool = kEveryEighth,
+	                   uint16_t arpNoteTicks = 16) {
 		parts[kDrumsPart] = {.role = Role::Drums, .flavour = Flavour::None, .name = "DRUMS", .lanes = kKickOnly};
 		parts[kLeadPart] = {.role = Role::Lead,
 		                    .flavour = Flavour::Loop,
 		                    .name = "LEAD",
-		                    .pool = leadPool,
+		                    .pool = kEveryEighth,
 		                    .densityGate = static_cast<int16_t>(macroPoints(leadGate)),
-		                    .loop = {.degrees = kRootOnly, .gateTicks = leadNoteTicks}};
+		                    .loop = {.degrees = kRootOnly, .gateTicks = 16}};
 		parts[kArpPart] = {.role = Role::Lead,
 		                   .flavour = Flavour::Loop,
 		                   .name = "ARP",
-		                   .pool = kEveryEighth,
-		                   .loop = {.degrees = kRootOnly},
+		                   .pool = arpPool,
+		                   .densityGate = static_cast<int16_t>(macroPoints(arpGate)),
+		                   .loop = {.degrees = kRootOnly, .gateTicks = arpNoteTicks},
 		                   .yield = yield};
 		genre = Genre{
 		    .name = "test-overlap",
@@ -114,9 +117,12 @@ std::vector<BarActivity> activityOf(const Walked& walked) {
 	return out;
 }
 
-/// Counts handovers (with and without overlap) and overlap lengths inside Grooves (off Section lines).
+/// Counts handovers (with and without overlap) and overlap lengths inside Grooves (off Section lines). Lead->Arp: the
+/// Lead leaves as the Arp comes back; Arp->Lead: the yielding Arp leaves as the Lead comes in.
 struct OverlapStats {
 	int32_t handovers = 0;
+	int32_t leadToArpHandovers = 0;
+	int32_t arpToLeadHandovers = 0;
 	int32_t overlaps = 0;
 	int32_t leadToArp = 0;
 	int32_t arpToLead = 0;
@@ -152,6 +158,7 @@ OverlapStats measure(const Genre& genre, uint32_t seeds, int32_t bars, bool skip
 				continue;
 			}
 			stats.handovers++;
+			(lToA ? stats.leadToArpHandovers : stats.arpToLeadHandovers)++;
 			if (cur.lead && cur.arp) {
 				int32_t len = 0;
 				while (b + len < bars && act[static_cast<size_t>(b + len)].lead
@@ -195,16 +202,16 @@ std::vector<int32_t> brightnessCurve(const std::vector<Event>& events, uint8_t p
 
 // clang-format off
 describe handover_overlap("Handover overlap between a yielding pair (spec §5.6, #542)", $ {
-	it("draws overlaps on about 1 handover in 3, weighted 1:2 for 1 vs 2 bars, in both directions on any yielding pair", _ {
+	it("overlaps about 1 in 2 handovers from the yielding part, never the reverse, weighted 1:2 for 1 vs 2 bars", _ {
 		const TestGenre g({.part = kLeadPart, .inDrops = YieldMode::Rest, .outside = YieldMode::Rest});
 		const OverlapStats stats = measure(g.genre, 40, 128);
-		expect(stats.handovers).to_be_greater_than(300);
-		// ~333 per-mille (1 in 3).
-		expect(stats.overlaps * 100).to_be_greater_than(stats.handovers * 25);
-		expect(stats.overlaps * 100).to_be_less_than(stats.handovers * 42);
-		// Both Lead->Arp and Arp->Lead overlap.
-		expect(stats.leadToArp).to_be_greater_than(20);
-		expect(stats.arpToLead).to_be_greater_than(20);
+		expect(stats.leadToArpHandovers).to_be_greater_than(150);
+		expect(stats.arpToLeadHandovers).to_be_greater_than(150);
+		// The Lead leaving under the Arp it is yielded by never overlaps (it clashed by ear, owner-checks round 1).
+		expect(stats.leadToArp).to_equal(0);
+		// The yielding Arp leaving under the Lead: ~500 per-mille (1 in 2).
+		expect(stats.arpToLead * 100).to_be_greater_than(stats.arpToLeadHandovers * 42);
+		expect(stats.arpToLead * 100).to_be_less_than(stats.arpToLeadHandovers * 58);
 		// Only 1- and 2-bar overlaps, weighted 1:2 (2 bars ~67%).
 		expect(stats.lengths.size()).to_equal(size_t{2});
 		const int32_t one = stats.lengths.at(1);
@@ -230,7 +237,8 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 		                           .overlapChance = 1000,
 		                           .overlapBars = kOneOnly});
 		const OverlapStats s1 = measure(alwaysOne.genre, 8, 96);
-		expect(s1.overlaps).to_equal(s1.handovers);
+		expect(s1.overlaps).to_be_greater_than(0);
+		expect(s1.overlaps).to_equal(s1.arpToLeadHandovers);
 		expect(s1.lengths.size()).to_equal(size_t{1});
 		expect(s1.lengths.at(1)).to_equal(s1.overlaps);
 
@@ -241,14 +249,16 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 		                           .overlapChance = 1000,
 		                           .overlapBars = kTwoOnly});
 		const OverlapStats s2 = measure(alwaysTwo.genre, 8, 96);
-		expect(s2.overlaps).to_equal(s2.handovers);
+		expect(s2.overlaps).to_be_greater_than(0);
+		expect(s2.overlaps).to_equal(s2.arpToLeadHandovers);
 		expect(s2.lengths.size()).to_equal(size_t{1});
 		expect(s2.lengths.at(2)).to_equal(s2.overlaps);
 	});
 
-	it("overlaps even when the leaving part exits because its Density gate closed (Drop decay handover)", _ {
+	it("never overlaps when the part yielded to leaves, even by its Density gate (Drop decay handover)", _ {
 		// Lead gated at 31 with Drop lift +12 over 2 phrases: Lead enters on the Drop, plays 1 phrase, then its gate
 		// closes inside the Groove handing the stage back to Arp. No drop-outs so the gate close is the only handover.
+		// At chance 1000 the Lead still leaves cleanly: only the yielding part leaving overlaps.
 		static constexpr WeightedBars kTwoOnly[] = {{2, 1}};
 		const TestGenre g({.part = kLeadPart,
 		                   .inDrops = YieldMode::Rest,
@@ -256,6 +266,7 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 		                   .overlapChance = 1000,
 		                   .overlapBars = kTwoOnly},
 		                  0, 31, 3);
+		int32_t gateHandovers = 0;
 		int32_t gateOverlaps = 0;
 		for (uint32_t seed = 1; seed <= 6; seed++) {
 			Recipe recipe = newRecipe(g.genre, seed);
@@ -264,16 +275,17 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 			const Walked walked = walk(recipe, seed, 96 * kStepsPerBar, {}, false);
 			const std::vector<BarActivity> act = activityOf(walked);
 			for (int32_t b = 1; b < 95; b++) {
-				if (act[static_cast<size_t>(b)].section == SectionKind::Groove
-				    && !act[static_cast<size_t>(b)].sectionStart && act[static_cast<size_t>(b - 1)].lead
-				    && !act[static_cast<size_t>(b - 1)].arp && act[static_cast<size_t>(b)].lead
-				    && act[static_cast<size_t>(b)].arp && act[static_cast<size_t>(b + 1)].lead
-				    && act[static_cast<size_t>(b + 1)].arp) {
-					gateOverlaps++;
+				const BarActivity& before = act[static_cast<size_t>(b - 1)];
+				const BarActivity& cur = act[static_cast<size_t>(b)];
+				if (cur.section != SectionKind::Groove || cur.sectionStart || !before.lead || before.arp || !cur.arp) {
+					continue;
 				}
+				gateHandovers++;
+				gateOverlaps += cur.lead ? 1 : 0;
 			}
 		}
-		expect(gateOverlaps).to_be_greater_than(0);
+		expect(gateHandovers).to_be_greater_than(0);
+		expect(gateOverlaps).to_equal(0);
 	});
 
 	it("never overlaps on a Section line and cuts an active overlap immediately if a forced Section lands", _ {
@@ -288,28 +300,27 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 		expect(stats.onSectionLine).to_equal(0);
 		expect(stats.crossedSection).to_equal(0);
 
-		// A force queued once an overlap runs lands on the next phrase line, inside it: the overlap ends on that line,
-		// the leaving Lead (not kept in the Break) plays no more and its Brightness snaps back there. Here the Lead
-		// leaves by its gate (as the gate-close test below), for good, and an overlap of 12 bars spans the phrase line
-		// after the handover.
+		// A force queued once an overlap runs lands on the next phrase line, inside it: the overlap ends on that line and
+		// the leaving Arp's Brightness snaps back there (the Break keeps the Arp, so it plays on, open). Lead drop-outs
+		// at a lower chance let the Lead stay once it comes back, and an overlap of 12 bars spans the phrase line after
+		// the handover.
 		static constexpr WeightedBars kTwelve[] = {{12, 1}};
-		const TestGenre gated({.part = kLeadPart,
-		                       .inDrops = YieldMode::Rest,
-		                       .outside = YieldMode::Rest,
-		                       .overlapChance = 1000,
-		                       .overlapBars = kTwelve},
-		                      0, 31, 3);
+		const TestGenre long12({.part = kLeadPart,
+		                        .inDrops = YieldMode::Rest,
+		                        .outside = YieldMode::Rest,
+		                        .overlapChance = 1000,
+		                        .overlapBars = kTwelve},
+		                       400);
 		int32_t forced = 0;
-		for (uint32_t seed = 1; seed <= 6; seed++) {
-			Recipe recipe = newRecipe(gated.genre, seed);
-			recipe.macros.set(Macro::Density, macroPoints(25));
+		for (uint32_t seed = 1; seed <= 16; seed++) {
+			Recipe recipe = newRecipe(long12.genre, seed);
 			recipe.macros.set(Macro::Motion, macroPoints(25));
 			const std::vector<BarActivity> act = activityOf(walk(recipe, seed, 96 * kStepsPerBar, {}, false));
 			int32_t start = -1;
 			for (int32_t b = 1; b + 1 < 96 && start < 0; b++) {
 				const BarActivity& before = act[static_cast<size_t>(b - 1)];
 				const BarActivity& first = act[static_cast<size_t>(b)];
-				if (first.section == SectionKind::Groove && !first.sectionStart && before.lead && !before.arp
+				if (first.section == SectionKind::Groove && !first.sectionStart && before.arp && !before.lead
 				    && first.lead && first.arp) {
 					start = b;
 				}
@@ -317,7 +328,7 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 			if (start < 0) {
 				continue;
 			}
-			const int32_t lineBar = (start / gated.genre.phraseBars + 1) * gated.genre.phraseBars;
+			const int32_t lineBar = (start / long12.genre.phraseBars + 1) * long12.genre.phraseBars;
 			if (lineBar >= start + 12 || !act[static_cast<size_t>(lineBar - 1)].lead
 			    || !act[static_cast<size_t>(lineBar - 1)].arp) {
 				continue; // the overlap must still run on the bar before the line
@@ -330,29 +341,31 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 			const int32_t line = stepTick(lineBar * kStepsPerBar);
 			bool breakOnLine = false;
 			bool snapped = false;
-			int32_t leadAfter = 0;
+			bool closedAfter = false;
 			for (const Event& e : steered.events) {
 				breakOnLine =
 				    breakOnLine || (e.kind == EventKind::Section && e.section == SectionKind::Break && e.tick == line);
-				if (e.part != kLeadPart || e.tick < line || e.tick >= line + 8 * kBarTicks) {
+				if (e.part != kArpPart || e.kind != EventKind::Control || e.control != SoundControl::Brightness
+				    || e.tick < line || e.tick >= line + 8 * kBarTicks) {
 					continue;
 				}
-				leadAfter += e.kind == EventKind::NoteOn ? 1 : 0;
-				snapped = snapped
-				          || (e.kind == EventKind::Control && e.control == SoundControl::Brightness && e.tick == line
-				              && e.snap && e.controlOffset() >= -kControlFull);
+				snapped = snapped || (e.tick == line && e.snap && e.controlOffset() >= -kControlFull);
+				closedAfter = closedAfter || (e.tick > line && e.controlOffset() < -kControlFull);
 			}
 			expect(breakOnLine).to_be_true();
-			expect(leadAfter).to_equal(0);
 			expect(snapped).to_be_true();
+			expect(closedAfter).to_be_false();
 		}
 		expect(forced).to_be_greater_than(0);
 	});
 
 	it("keeps a leaving part's notes past its closing gate through the overlap, and cuts them where it ends", _ {
-		// The Lead plays one note a bar, on its last 16th, a step and 6 ticks long (a Loop note's longest), so it lasts
-		// over the bar line, and leaves by its gate (as the gate-close test above). The note entering the overlap's
-		// first bar plays on; the gate cuts the one entering the bar after the overlap on its line (spec §5.6).
+		// The Arp plays one note a bar, on its last 16th, a step and 6 ticks long (a Loop note's longest), so it lasts
+		// over the bar line. Gated at 33 with the Drop lift, it plays only in a Drop's first phrase, where the Lead's
+		// drop-outs leave it room, and its gate closes on the phrase line (2 points of hysteresis under 33), where a
+		// Lead drop-out ends too: the Arp leaves by its gate as the Lead comes in (a yield rest alone cuts no note).
+		// The note entering the overlap's first bar plays on; the gate cuts the one entering the bar after the overlap
+		// on its line (spec §5.6).
 		static constexpr Pattern kLastSixteenth[] = {{"...............X", "................", 0}};
 		static constexpr WeightedBars kTwoOnly[] = {{2, 1}};
 		const TestGenre g({.part = kLeadPart,
@@ -360,7 +373,7 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 		                   .outside = YieldMode::Rest,
 		                   .overlapChance = 1000,
 		                   .overlapBars = kTwoOnly},
-		                  0, 31, 3, kLastSixteenth, 30);
+		                  1000, 0, 3, 33, kLastSixteenth, 30);
 		int32_t kept = 0;
 		int32_t cut = 0;
 		for (uint32_t seed = 1; seed <= 8; seed++) {
@@ -368,36 +381,36 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 			recipe.macros.set(Macro::Density, macroPoints(25));
 			recipe.macros.set(Macro::Motion, macroPoints(25));
 			const Result res = play({.recipe = recipe, .seed = seed}, 96);
-			std::map<int32_t, int32_t> leadOffAfterOn; // note-on tick -> its note-off tick
-			std::map<int32_t, int32_t> arpBars;        // bar -> Arp note-ons
+			std::map<int32_t, int32_t> arpOffAfterOn; // note-on tick -> its note-off tick
+			std::map<int32_t, int32_t> leadBars;      // bar -> Lead note-ons
 			std::map<uint8_t, int32_t> open;
 			for (const Event& e : res.events) {
-				if (e.kind == EventKind::NoteOn && e.part == kArpPart) {
-					arpBars[e.tick / kBarTicks]++;
+				if (e.kind == EventKind::NoteOn && e.part == kLeadPart) {
+					leadBars[e.tick / kBarTicks]++;
 				}
-				if (e.part != kLeadPart) {
+				if (e.part != kArpPart) {
 					continue;
 				}
 				if (e.kind == EventKind::NoteOn) {
 					open[e.pitch] = e.tick;
 				}
 				else if (e.kind == EventKind::NoteOff && open.contains(e.pitch)) {
-					leadOffAfterOn[open[e.pitch]] = e.tick;
+					arpOffAfterOn[open[e.pitch]] = e.tick;
 					open.erase(e.pitch);
 				}
 			}
-			auto leadOnIn = [&](int32_t bar) {
-				const auto found = leadOffAfterOn.lower_bound(bar * kBarTicks);
-				return found != leadOffAfterOn.end() && found->first < (bar + 1) * kBarTicks ? found : leadOffAfterOn.end();
+			auto arpOnIn = [&](int32_t bar) {
+				const auto found = arpOffAfterOn.lower_bound(bar * kBarTicks);
+				return found != arpOffAfterOn.end() && found->first < (bar + 1) * kBarTicks ? found : arpOffAfterOn.end();
 			};
 			for (int32_t b = 2; b + 2 < 96; b++) {
-				// A handover overlap: the Lead's notes in b-1, b and b+1 with the Arp only from b, none from the Lead in
+				// A handover overlap: the Arp's notes in b-1, b and b+1 with the Lead only from b, none from the Arp in
 				// b+2 (its 2 bars are over), and the notes entering b and b+2 both start a bar before.
-				const auto before = leadOnIn(b - 1);
-				const auto last = leadOnIn(b + 1);
-				if (arpBars.contains(b - 1) || !arpBars.contains(b) || before == leadOffAfterOn.end()
-				    || leadOnIn(b) == leadOffAfterOn.end() || last == leadOffAfterOn.end()
-				    || leadOnIn(b + 2) != leadOffAfterOn.end()) {
+				const auto before = arpOnIn(b - 1);
+				const auto last = arpOnIn(b + 1);
+				if (leadBars.contains(b - 1) || !leadBars.contains(b) || before == arpOffAfterOn.end()
+				    || arpOnIn(b) == arpOffAfterOn.end() || last == arpOffAfterOn.end()
+				    || arpOnIn(b + 2) != arpOffAfterOn.end()) {
 					continue;
 				}
 				kept += before->second > b * kBarTicks ? 1 : 0;
@@ -434,6 +447,7 @@ describe handover_overlap("Handover overlap between a yielding pair (spec §5.6,
 			}
 		}
 		expect(startBar).to_be_greater_than(0);
+		expect(leavingPart).to_equal(static_cast<uint8_t>(kArpPart)); // only the yielding part leaves into an overlap
 		const int32_t startStep = startBar * kStepsPerBar;
 		const int32_t endStep = (startBar + 2) * kStepsPerBar;
 		const int32_t holdEnd = endStep + kStepsPerBeat;
