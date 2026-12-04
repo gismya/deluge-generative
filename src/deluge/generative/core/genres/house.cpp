@@ -550,7 +550,8 @@ constexpr Variant kChordVariants[] = {
 };
 
 // The variants-2 round's sets (#133): the drum style, the stab's rhythm and the breakdown. The owner marked each
-// variant "often", "sometimes" or "rarely", weighted 3, 2 and 1.
+// variant "often", "sometimes" or "rarely", weighted 3, 2 and 1, then lowered deep, tribal and piano in
+// owner-checks round 1.
 
 // clang-format off
 /// DEEP and TRIBAL's closed hat: the &s, a ghosted a now and then, so the shaker carries the 16ths. The closed hat
@@ -647,14 +648,14 @@ static_assert(sameShape(kThinClosedHat, kClosedHat) && sameShape(kDeepOpenHat, k
 static_assert(sameShape(kOffbeatStab, kStab) && sameShape(kClaveStab, kStab));
 
 /// variants-2 DRUMS, the drum style: classic (the genre as written), deep (the shaker over a thin hat), jackin (open
-/// hats on every &, ratchets) or tribal (the shaker and congas at home), 3:2:2:2. Live, and at each Drop a 300‰
-/// chance of another (the owner marked "turns tribal at the Drop" often): it swaps only the Drums' lanes, each pool as
-/// many entries in the same tiers as the lane's own.
+/// hats on every &, ratchets) or tribal (the shaker and congas at home), 3:1:2:1 (owner-checks round 1 lowered deep
+/// and tribal from 2 to 1). Live, and at each Drop a 300‰ chance of another (the owner marked "turns tribal at the
+/// Drop" often): it swaps only the Drums' lanes, each pool as many entries in the same tiers as the lane's own.
 constexpr Variant kDrumVariants[] = {
     {.name = "classic", .oledName = "CLASSIC", .weight = 3},
     {.name = "deep",
      .oledName = "DEEP",
-     .weight = 2,
+     .weight = 1,
      .apply = [](ResolvedGenre& resolved) { resolved.parts[kDrumsPart].lanes = kDeepLanes; }},
     {.name = "jackin",
      .oledName = "JACKIN",
@@ -662,7 +663,7 @@ constexpr Variant kDrumVariants[] = {
      .apply = [](ResolvedGenre& resolved) { resolved.parts[kDrumsPart].lanes = kJackinLanes; }},
     {.name = "tribal",
      .oledName = "TRIBAL",
-     .weight = 2,
+     .weight = 1,
      .apply = [](ResolvedGenre& resolved) { resolved.parts[kDrumsPart].lanes = kTribalLanes; }},
 };
 
@@ -681,8 +682,8 @@ constexpr Variant kStabVariants[] = {
 };
 
 /// variants-2 BREAK, what plays in the breakdown: the Stab and the Strings over the closed hat (the genre as written),
-/// the Strings alone over it, the Stab alone, the Bass over the hats, or the Strings and the Lead, 2:1:2:1:1. Not
-/// live: the Arc reads the Break ahead.
+/// the Strings alone over it, the Stab alone, the Bass over the hats, or the Strings and the Lead, 2:1:1:1:1
+/// (owner-checks round 1 lowered piano from 2 to 1). Not live: the Arc reads the Break ahead.
 constexpr Variant kBreakVariants[] = {
     {.name = "stabpad", .oledName = "STAB+PAD", .weight = 2},
     {.name = "pads",
@@ -694,7 +695,7 @@ constexpr Variant kBreakVariants[] = {
          }},
     {.name = "piano",
      .oledName = "PIANO",
-     .weight = 2,
+     .weight = 1,
      .apply = [](ResolvedGenre& resolved) { resolved.genre.arc.breakKeeps = {.parts = partBit(kStabPart)}; }},
     {.name = "bassline",
      .oledName = "BASSLINE",
@@ -735,7 +736,7 @@ constexpr VariantSet kVariantSets[] = {
 constexpr Genre kHouse{
     .name = "house",
     .oledName = "HOUSE",
-    .version = 10, // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
+    .version = 11, // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
     .facts = {.tempoLowBpm = 120, .tempoHighBpm = 126, .scales = kScales, .swingLow = 10, .swingHigh = 14},
     .phraseBars = 8,
     .parts = kParts,
