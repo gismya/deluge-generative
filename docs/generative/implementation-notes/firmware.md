@@ -231,3 +231,15 @@ otherwise.
   `view.activeModControllableModelStack` stays unbound (guarded in `bindKnobs()`, `onSong()` in
   `perform_view_performance.cpp`, and `followedSongParam()` in `perform_midi.cpp`) while `midiMacroPart_` keeps F8
   Part bias working.
+- MIDI-out sound-control CCs (#586, spec §10.8, §11.1): `MidiCcMap` (`core/midi_routing.h`) stores each control's CC
+  XOR'd with its default (74, 72, 76, 91, 1, 75), so zero-filled `.sdram_bss` (`midiRouting`) holds the exact defaults
+  before `load()` runs and old `MIDI OUT.XML` files without `<cc>` load cleanly. `PartOutput::midiSendsCcs` (fits in
+  existing padding, `sizeof(PartOutput)` unchanged) is true for pitched MIDI parts and Drums, false for FX.
+  `SoundControls` holds `MidiSet` per playing part plus `outgoingMidi_` for outgoing transition Throws (skipped if the
+  incoming roster owns the same channel). `apply()` updates `pending` and sets `dirtyMask` without sending;
+  `flushMidiCcs()` sends changed 7-bit values via `midiEngine.sendCC()` (coalesced once per control per step), called
+  before `NoteOn` on `event.tick >= 0` in `OutputSink::play()` and at end-of-tick in `PerformAdapter::tick()` when
+  `driver_.clock() >= 0`. `begin()` seeds `pending = 64`, `dirtyMask = 0x3F`, `lastSent = kMidiCcUnsent` so step 0
+  sends every mapped CC once at its step-0 value before step 0's notes. On leave, `PerformAdapter::leave()` snapshots
+  `routedMidiCcChannels()` into `leaveMidiCcChannels_` and `dropSong()` sends each mapped CC = 64 once per channel
+  before CC 123 (All Notes Off).

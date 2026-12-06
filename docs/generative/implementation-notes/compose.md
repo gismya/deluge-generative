@@ -183,11 +183,17 @@ otherwise.
   nodes for the old clip after the cut. A cut clip uses `setInstrument(..., favourClip = old)` (dispatching `MIDI_OUT`
   to `setNonAudioInstrument()` and `SYNTH`/`KIT` to `setAudioInstrument()` with params cloned, no automation) and
   `SoundControls::moveToClip()` (homes kept); a new track is `buildPartOutput()` from the re-roll's picks (card reads
-  inside the replay, yielding through the job's `Chunks`) and `rebindPart()`. MIDI parts (#583) pass snapshotted routes
-  in `ComposeJob` (`midiRouting.routing().routesFor()`) and `PieceStart::midiRoutes` in `CaptureJob`; `ComposeSong`
-  skips `node()`/`base()`/`newTrack()`/`startSettingTrack()`/`settingEdit()`/`settingPath()` on `isMidi()` parts, and
-  `end()` guards `performInitialPatching()` on `OutputType::SYNTH`. `midi_out_songs_emu.py` verifies saved Compose and
-  Capture MIDI XMLs off its card clone (`golden_song.capture_song_summary()` keys `<midi>` by `(tag, channel, suffix)`).
+  inside the replay, yielding through the job's `Chunks`) and `rebindPart()`. MIDI parts (#583, #586) pass snapshotted
+  routes in `ComposeJob` (`midiRouting.routing().routesFor()`) and `PieceStart::midiRoutes` in `CaptureJob`;
+  `ComposeSong` skips `newTrack()`/`startSettingTrack()`/`settingEdit()`/`settingPath()` on `isMidi()` parts, and
+  `end()` guards `performInitialPatching()` on `OutputType::SYNTH`. For pitched MIDI tracks (`OutputType::MIDI_OUT`,
+  which own a stock `MIDIParamCollection`), `ComposeSong::node()` and `base()` write mapped controls from
+  `midiRouting.routing().ccs` (`ownsControl()` resolves duplicate CC assignments so only the first control in
+  `SoundControl` order writes to a `MIDIParam`) via `midiCcToAutoParam()` (`(cc - 64) << 25`, round-tripping through
+  stock `MIDIParamCollection::autoparamValueToCC()` + 64, including CC 1 mod wheel); Kit MIDI clips have no stock
+  `MIDIParamCollection`, so they write no `<midiParams>`. `midi_out_songs_emu.py` verifies saved Compose and
+  Capture MIDI XMLs off its card clone (`golden_song.capture_song_summary()` keys `<midi>` by `(tag, channel, suffix)`
+  and `check_midi_clip_cc_automation()` checks `<midiParams>`).
 - SetHome: the driver calls `ClipBuilder::endPart(hold)`, `paramEdit()`, `resumePart(restate)`, so the node after the
   home moves is written from the new home (`SoundControls::moveHome()`). A track started after a cut or split starts
   at `partStart_`, not tick 0 (a #145 split bug this fixed).
