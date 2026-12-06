@@ -131,6 +131,20 @@ bool MidiRoutingStore::setRow(int32_t row, MidiRoute route) {
 	return true;
 }
 
+bool MidiRoutingStore::setCc(SoundControl control, MidiCc cc) {
+	const auto idx = static_cast<int32_t>(control);
+	if (idx < 0 || idx >= kNumSoundControls) {
+		return false;
+	}
+	const MidiCc normalized = cc.mapped() ? cc : MidiCc::off();
+	if (routing_.ccs.cc(control) == normalized) {
+		return false;
+	}
+	routing_.ccs.set(control, normalized);
+	dirty_ = true;
+	return true;
+}
+
 void MidiRoutingStore::scheduleSaveIfDirty() {
 	if (!dirty_ || saveScheduled_) {
 		return;
@@ -169,6 +183,18 @@ void MidiRoutingStore::setRowForTest(int32_t row, MidiRoute route) {
 	ensureLoaded();
 	loaded_ = true; // a test route set while the card was busy isn't replaced by a later read of the file
 	routing_.setRow(row, route);
+}
+
+void MidiRoutingStore::setCcForTest(SoundControl control, MidiCc cc) {
+	ensureLoaded();
+	loaded_ = true;
+	routing_.ccs.set(control, cc);
+}
+
+void MidiRoutingStore::resetCcsForTest() {
+	ensureLoaded();
+	loaded_ = true;
+	routing_.ccs.resetDefaults();
 }
 
 void MidiRoutingStore::clearForTest() {

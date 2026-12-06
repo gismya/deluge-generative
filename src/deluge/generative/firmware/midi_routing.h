@@ -44,6 +44,9 @@ public:
 	/// Updates one row in memory; marks dirty and returns true only when the route actually changed.
 	bool setRow(int32_t row, MidiRoute route);
 
+	/// Updates one sound control's CC mapping in memory; marks dirty and returns true only when it actually changed.
+	bool setCc(SoundControl control, MidiCc cc);
+
 	/// Schedules the deferred card write if dirty and not already scheduled. Runs only after MIDI OUT closes and no
 	/// card job holds the card.
 	void scheduleSaveIfDirty();
@@ -54,7 +57,11 @@ public:
 #if ENABLE_SYSEX_TEST
 	/// Test port: sets one row in memory without dirtying the card file.
 	void setRowForTest(int32_t row, MidiRoute route);
-	/// Test port: clears every row to OFF in memory without dirtying the card file.
+	/// Test port: sets one sound control's CC in memory without dirtying the card file.
+	void setCcForTest(SoundControl control, MidiCc cc);
+	/// Test port: resets all six sound-control CCs to defaults in memory without dirtying the card file.
+	void resetCcsForTest();
+	/// Test port: clears every row to OFF and resets CCs to defaults in memory without dirtying the card file.
 	void clearForTest();
 	/// Test port (`reset settings`): forgets in-memory overrides so the next read reloads from the card.
 	void resetForTest();

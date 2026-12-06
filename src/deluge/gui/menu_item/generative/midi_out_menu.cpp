@@ -21,18 +21,25 @@
 #include "generative/firmware/midi_routing.h"
 #include "gui/l10n/l10n.h"
 #include "gui/menu_item/generative/row_value.h"
+#include "gui/menu_item/integer.h"
 #include "gui/menu_item/selection.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
 #include "hid/display/display.h"
+#include "hid/display/oled.h"
 #include "io/midi/test_port.h"
 #include <array>
 
 namespace deluge::gui::menu_item::generative {
 
+using deluge::generative::formatMidiCcNumber;
+using deluge::generative::kNumSoundControls;
+using deluge::generative::MidiCc;
+using deluge::generative::midiCcControlName;
 using deluge::generative::MidiRoute;
 using deluge::generative::MidiRouting;
 using deluge::generative::midiRoutingRowName;
+using deluge::generative::SoundControl;
 using deluge::generative::firmware::midiRouting;
 
 namespace {
@@ -48,6 +55,11 @@ constexpr std::array<l10n::String, MidiRouting::kRows> kRowStrings = {
     l10n::String::STRING_FOR_MIDI_ROW_DRUMS_2,  l10n::String::STRING_FOR_MIDI_ROW_BASS_2,
     l10n::String::STRING_FOR_MIDI_ROW_CHORDS_2, l10n::String::STRING_FOR_MIDI_ROW_PAD_2,
     l10n::String::STRING_FOR_MIDI_ROW_LEAD_2,   l10n::String::STRING_FOR_MIDI_ROW_FX_2,
+};
+
+constexpr std::array<l10n::String, kNumSoundControls> kCcStrings = {
+    l10n::String::STRING_FOR_BRIGHTNESS, l10n::String::STRING_FOR_DECAY,  l10n::String::STRING_FOR_DRIVE,
+    l10n::String::STRING_FOR_SPACE,      l10n::String::STRING_FOR_WOBBLE, l10n::String::STRING_FOR_THIN,
 };
 
 /// One row of MIDI OUT ▸: a stock Selection of OFF and channels 1 to 16.
@@ -93,6 +105,86 @@ private:
 	int32_t row_;
 };
 
+/// One row of MIDI OUT ▸ CCS: OFF (-1) or CC number 0..119.
+class MidiCcRow final : public Integer {
+public:
+	explicit MidiCcRow(SoundControl control) : Integer(kCcStrings[static_cast<int32_t>(control)]), control_(control) {}
+
+	[[nodiscard]] int32_t getMinValue() const override { return -1; }
+	[[nodiscard]] int32_t getMaxValue() const override { return MidiCc::kMaxNumber; }
+
+	void readCurrentValue() override { setValue(midiRouting.routing().ccs.cc(control_).menuValue()); }
+
+	void writeCurrentValue() override {
+		const MidiCc cc = MidiCc::fromMenuValue(getValue());
+		if (midiRouting.setCc(control_, cc)) {
+			TEST_EVENT("gen_midi_out_cc_row %s %d", midiCcControlName(control_), static_cast<int>(cc.menuValue()));
+		}
+	}
+
+	void drawValue() override {
+		if (getValue() < 0) {
+			display->setScrollingText(l10n::get(l10n::String::STRING_FOR_OFF));
+		}
+		else {
+			Integer::drawValue();
+		}
+	}
+
+	void drawInteger(int32_t textWidth, int32_t textHeight, int32_t yPixel) override {
+		if (getValue() < 0) {
+			hid::display::OLED::main.drawStringCentred(l10n::get(l10n::String::STRING_FOR_OFF),
+			                                           yPixel + OLED_MAIN_TOPMOST_PIXEL, textWidth, textHeight);
+		}
+		else {
+			Integer::drawInteger(textWidth, textHeight, yPixel);
+		}
+	}
+
+	void endSession() override {
+		Integer::endSession();
+		midiRouting.scheduleSaveIfDirty();
+	}
+
+	int32_t getSubmenuItemTypeRenderLength() override {
+		char buf[4];
+		return valueRenderLength(shown(buf));
+	}
+	void renderSubmenuItemTypeForOled(int32_t yPixel) override {
+		char buf[4];
+		drawRowValue(shown(buf), yPixel);
+	}
+
+private:
+	[[nodiscard]] const char* shown(char (&buf)[4]) const {
+		const MidiCc cc = midiRouting.routing().ccs.cc(control_);
+		if (!cc.mapped()) {
+			return l10n::get(l10n::String::STRING_FOR_OFF);
+		}
+		formatMidiCcNumber(cc.ccNumber(), buf);
+		return buf;
+	}
+
+	SoundControl control_;
+};
+
+class MidiCcSubmenu final : public Submenu {
+public:
+	using Submenu::Submenu;
+
+	void beginSession(MenuItem* navigatedBackwardFrom) override {
+		Submenu::beginSession(navigatedBackwardFrom);
+		if (navigatedBackwardFrom == nullptr) {
+			TEST_EVENT("gen_midi_out_ccs_menu opened");
+		}
+	}
+
+	void endSession() override {
+		Submenu::endSession();
+		midiRouting.scheduleSaveIfDirty();
+	}
+};
+
 class MidiOutSubmenu final : public Submenu {
 public:
 	using Submenu::Submenu;
@@ -122,6 +214,17 @@ public:
 	}
 };
 
+static_assert(kNumSoundControls == 6, "six sound controls listed below");
+PLACE_SDRAM_BSS MidiCcRow midiCcRows[kNumSoundControls] = {
+    MidiCcRow{SoundControl::Brightness}, MidiCcRow{SoundControl::Decay},  MidiCcRow{SoundControl::Drive},
+    MidiCcRow{SoundControl::Space},      MidiCcRow{SoundControl::Wobble}, MidiCcRow{SoundControl::Thin},
+};
+
+PLACE_SDRAM_BSS MidiCcSubmenu midiCcsSubmenu{
+    l10n::String::STRING_FOR_MIDI_OUT_CCS,
+    {&midiCcRows[0], &midiCcRows[1], &midiCcRows[2], &midiCcRows[3], &midiCcRows[4], &midiCcRows[5]},
+};
+
 static_assert(MidiRouting::kRows == 12, "twelve rows listed below");
 PLACE_SDRAM_BSS MidiRouteRow midiRows[MidiRouting::kRows] = {
     MidiRouteRow{0}, MidiRouteRow{1}, MidiRouteRow{2}, MidiRouteRow{3}, MidiRouteRow{4},  MidiRouteRow{5},
@@ -131,7 +234,7 @@ PLACE_SDRAM_BSS MidiRouteRow midiRows[MidiRouting::kRows] = {
 PLACE_SDRAM_BSS MidiOutSubmenu midiOutSubmenu{
     l10n::String::STRING_FOR_MIDI_OUT,
     {&midiRows[0], &midiRows[1], &midiRows[2], &midiRows[3], &midiRows[4], &midiRows[5], &midiRows[6], &midiRows[7],
-     &midiRows[8], &midiRows[9], &midiRows[10], &midiRows[11]},
+     &midiRows[8], &midiRows[9], &midiRows[10], &midiRows[11], &midiCcsSubmenu},
 };
 
 } // namespace
@@ -143,10 +246,15 @@ bool isMidiOutMenuOpen() {
 		return false;
 	}
 	const MenuItem* current = soundEditor.getCurrentMenuItem();
-	if (current == &midiOutSubmenu) {
+	if (current == &midiOutSubmenu || current == &midiCcsSubmenu) {
 		return true;
 	}
 	for (const MidiRouteRow& row : midiRows) {
+		if (current == &row) {
+			return true;
+		}
+	}
+	for (const MidiCcRow& row : midiCcRows) {
 		if (current == &row) {
 			return true;
 		}

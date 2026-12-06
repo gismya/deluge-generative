@@ -16,7 +16,8 @@
  */
 
 // The MIDI OUT ▸ submenu (spec §10.8, §13.6, §14.1): twelve stock list rows (DRUMS..FX, DRUMS 2..FX 2), each OFF or
-// channel 1–16. Shared by the GENERATIVE context menu and the Perform menu.
+// channel 1–16, followed by the CCS ▸ submenu mapping each of the six sound controls to OFF or CC 0–119. Shared by the
+// GENERATIVE context menu and the Perform menu.
 
 #pragma once
 
@@ -27,7 +28,7 @@ namespace deluge::gui::menu_item::generative {
 /// The MIDI OUT ▸ submenu.
 extern Submenu& midiOutMenu;
 
-/// True while MIDI OUT or one of its twelve row editors is the open SoundEditor screen.
+/// True while MIDI OUT, CCS, or any of their row editors is the open SoundEditor screen.
 [[nodiscard]] bool isMidiOutMenuOpen();
 
 } // namespace deluge::gui::menu_item::generative

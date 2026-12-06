@@ -112,8 +112,11 @@ enum class Kind : uint8_t {
 	ReportSample, ///< Seam S8, "report sample"
 	ReportMidiOut,
 	SetMidiOut, ///< "midi_out <row> <off|1..16>" or "midi_out clear" (index = kClearMidiOut)
+	ReportMidiOutCc,
+	SetMidiOutCc, ///< "midi_out cc <control> <off|0..119>" or "midi_out cc reset" (index = kResetMidiOutCc)
 };
 constexpr uint8_t kClearMidiOut = 0xFF;
+constexpr uint8_t kResetMidiOutCc = 0xFF;
 
 /// Seam S8: the kinds the audio routine takes under "hold sample_clock" (takeClockedEntries()), at the start of a
 /// render window. The buttons task takes the rest, and these too while the hold is off.
@@ -128,9 +131,10 @@ constexpr bool songFile(Kind kind) {
 	       || kind == Kind::NextRecipeSound || kind == Kind::LoadPreset;
 }
 
-/// A "report midi_out" or "midi_out" line: the first after boot reads GENERATIVE/MIDI OUT.XML.
+/// A "report midi_out[_cc]" or "midi_out ..." line: the first after boot reads GENERATIVE/MIDI OUT.XML.
 constexpr bool readsMidiRouting(Kind kind) {
-	return kind == Kind::ReportMidiOut || kind == Kind::SetMidiOut;
+	return kind == Kind::ReportMidiOut || kind == Kind::SetMidiOut || kind == Kind::ReportMidiOutCc
+	       || kind == Kind::SetMidiOutCc;
 }
 
 /// The fields of a "next recipe" line (Entry::index of a NextRecipe entry). A Macro's field is kNextMacro plus the
@@ -832,12 +836,40 @@ bool parseLine(char* line, Entry* entry, const char** path) {
 			*entry = {Kind::ReportMidiOut, 0, 0};
 			return true;
 		}
+		if (t.count == 2 && strcmp(t.token[1], "midi_out_cc") == 0) {
+			*entry = {Kind::ReportMidiOutCc, 0, 0};
+			return true;
+		}
 		return false;
 	}
 
 	if (strcmp(kind, "midi_out") == 0) {
 		if (t.count == 2 && strcmp(t.token[1], "clear") == 0) {
 			*entry = {Kind::SetMidiOut, kClearMidiOut, 0};
+			return true;
+		}
+		if (t.count >= 3 && strcmp(t.token[1], "cc") == 0) {
+			if (t.count == 3 && strcmp(t.token[2], "reset") == 0) {
+				*entry = {Kind::SetMidiOutCc, kResetMidiOutCc, 0};
+				return true;
+			}
+			if (t.count != 4) {
+				return false;
+			}
+			const int32_t ctrl = deluge::generative::findMidiCcControl(t.token[2]);
+			if (ctrl < 0) {
+				return false;
+			}
+			if (strcasecmp(t.token[3], "off") == 0) {
+				*entry = {Kind::SetMidiOutCc, static_cast<uint8_t>(ctrl), -1};
+				return true;
+			}
+			int32_t cc;
+			if (!parseInt(t.token[3], deluge::generative::MidiCc::kMinNumber, deluge::generative::MidiCc::kMaxNumber,
+			              &cc)) {
+				return false;
+			}
+			*entry = {Kind::SetMidiOutCc, static_cast<uint8_t>(ctrl), cc};
 			return true;
 		}
 		if (t.count != 3) {
@@ -1419,6 +1451,43 @@ void setMidiOut(uint8_t row, int32_t channel) {
 	reportMidiOut();
 }
 
+/// "report midi_out_cc": ensures the card file is loaded once after boot and emits
+/// `gen_midi_out_cc brightness=<n|off> decay=... drive=... space=... wobble=... thin=...`.
+void reportMidiOutCc() {
+	using namespace deluge::generative;
+	firmware::midiRouting.ensureLoaded();
+	const MidiCcMap& ccs = firmware::midiRouting.routing().ccs;
+	char buf[120];
+	size_t used = 0;
+	for (int32_t c = 0; c < kNumSoundControls; c++) {
+		const auto control = static_cast<SoundControl>(c);
+		const MidiCc cc = ccs.cc(control);
+		char num[4];
+		const char* value = "off";
+		if (cc.mapped()) {
+			formatMidiCcNumber(cc.ccNumber(), num);
+			value = num;
+		}
+		int n = snprintf(buf + used, sizeof(buf) - used, "%s%s=%s", used == 0 ? "" : " ", midiCcControlName(control),
+		                 value);
+		if (n > 0 && static_cast<size_t>(n) < sizeof(buf) - used) {
+			used += static_cast<size_t>(n);
+		}
+	}
+	event("gen_midi_out_cc %s", buf);
+}
+
+void setMidiOutCc(uint8_t control, int32_t ccValue) {
+	using namespace deluge::generative;
+	if (control == kResetMidiOutCc) {
+		firmware::midiRouting.resetCcsForTest();
+	}
+	else {
+		firmware::midiRouting.setCcForTest(static_cast<SoundControl>(control), MidiCc::fromMenuValue(ccValue));
+	}
+	reportMidiOutCc();
+}
+
 /// "pick genre <name>": focuses the genre's row in the GENRE ▸ menu or the parent's submenu the sound editor shows
 /// (pickGenreForTest()), so a script picks a genre by name, whatever rows other genres add. In GENRE ▸ a subgenre's
 /// row is its parent's: open it with SELECT, then pick the genre again. Sends gen_genre_pick <name> row=<label now
@@ -1666,6 +1735,14 @@ std::optional<HidEvent> takeHidEvent() {
 
 		case Kind::SetMidiOut:
 			setMidiOut(entry.index, entry.amount);
+			break;
+
+		case Kind::ReportMidiOutCc:
+			reportMidiOutCc();
+			break;
+
+		case Kind::SetMidiOutCc:
+			setMidiOutCc(entry.index, entry.amount);
 			break;
 
 		case Kind::Encoder:
