@@ -217,9 +217,10 @@ otherwise.
   rows, a sample path aside. Every FX Kit with a sample Riser longer than a pack short Riser loads the fallback,
   whatever the piece's Builds: a load that depended on the piece would differ between Perform and Capture's song.
   `perform_riser_fallback.txt` checks it in delugemu (the 8 s Riser on its card).
-- MIDI parts in Perform (#582, spec §10.8): `buildPerformSong()` takes `PartMidiRoutes` (snapshotted once per roster
-  build via `midiRouting.routing().routesFor()`), and `buildPartOutput()` takes `MidiRoute` explicitly (single-part
-  rebuilds pass the roster's `PartOutput::midiRoute`, never the live setting; Compose/Capture pass all-OFF until #583).
+- MIDI parts in Perform, Compose and Capture (#582, #583, spec §10.8): `buildPerformSong()` takes `PartMidiRoutes`
+  (snapshotted once per roster build via `midiRouting.routing().routesFor()`, or read from `PieceStart::midiRoutes` in
+  `CaptureJob`), and `buildPartOutput()` takes `MidiRoute` explicitly (single-part rebuilds pass the roster's
+  `PartOutput::midiRoute`, never the live setting).
   A MIDI Kit is still `OutputType::KIT`, so every audio-only assumption guards on `PartOutput::isMidi()`
   (`SoundControls::makeSet`, `SidechainPump`, `SettingsTracker`, `log_header.cpp`, `fadeOutPart`, `SoundSwaps`).
   In `link()`, skip `ensureUniqueInstrumentName()` for `MIDI_OUT` (`MIDIInstrument::matchesPreset()` compares only

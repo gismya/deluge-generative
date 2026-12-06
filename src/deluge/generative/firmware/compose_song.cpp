@@ -143,6 +143,10 @@ ComposeSong::Segment* ComposeSong::segmentAt(uint8_t part, int32_t tick) {
 	return i >= 0 ? &segments_[i] : nullptr;
 }
 
+bool ComposeSong::midiPart(int32_t part) const {
+	return part >= 0 && part < partCount(*genre_) && roster_->parts[part].isMidi();
+}
+
 int32_t ComposeSong::startOf(uint8_t target) const {
 	if (target >= kMaxParts || newest_[target] < 0) {
 		return songStart_;
@@ -152,7 +156,7 @@ int32_t ComposeSong::startOf(uint8_t target) const {
 
 void ComposeSong::begin(const Recipe& /*recipe*/) {
 	// buildPerformSong() has set the tempo, swing, key and scale from the Recipe (spec §15.5), the key first, before
-	// any row. Synth clips are in scale mode, Kit clips aren't (spec §15.4).
+	// any row. Synth and pitched MIDI clips are in scale mode, Kit clips aren't (spec §15.4).
 	for (int32_t p = 0; p < partCount(*genre_); p++) {
 		PartOutput& part = roster_->parts[p];
 		if (part.clip != nullptr) {
@@ -240,7 +244,7 @@ void ComposeSong::note(const compose::Note& note) {
 }
 
 void ComposeSong::node(const compose::Automated& automated, const compose::Node& node) {
-	if (error_ != Error::NONE) {
+	if (error_ != Error::NONE || midiPart(automated.part)) {
 		return;
 	}
 	// The part's lanes end at each cut (ClipBuilder::cutPart()), so a node is for the clip it is bound to now.
@@ -254,6 +258,9 @@ void ComposeSong::node(const compose::Automated& automated, const compose::Node&
 }
 
 void ComposeSong::base(const compose::Automated& automated, int16_t value) {
+	if (midiPart(automated.part)) {
+		return;
+	}
 	soundControls.writeBase(automated.part, automated.lane, automated.control, automated.extra, value);
 }
 
@@ -366,12 +373,13 @@ void ComposeSong::cutClip(uint8_t part, int32_t tick) {
 		fail(Error::INSUFFICIENT_RAM);
 		return;
 	}
-	// The next clip on the same track: the Output's params as they are, without the old clip's automation.
+	// The next clip on the same track: for audio Outputs, the Output's params as they are without the old clip's
+	// automation; for MIDI_OUT, setInstrument() dispatches to setNonAudioInstrument() (spec §10.8, §17.6).
 	auto* clip = new (memory) InstrumentClip(song_);
 	clip->loopLength = song_->getBarLength();
 	clip->activeIfNoSolo = true;
 	auto* instrument = static_cast<Instrument*>(old.output);
-	Error error = clip->setAudioInstrument(instrument, song_, false, nullptr, old.clip);
+	Error error = clip->setInstrument(instrument, song_, nullptr, old.clip);
 	if (error == Error::NONE) {
 		error = song_->sessionClips.insertClipAtIndex(clip, song_->sessionClips.getNumElements());
 	}
@@ -403,7 +411,7 @@ void ComposeSong::soundPick(uint8_t /*part*/, uint8_t /*token*/, int32_t slot, c
 }
 
 void ComposeSong::newTrack(uint8_t part, uint8_t /*token*/, int32_t tick) {
-	if (error_ != Error::NONE || chunks_ == nullptr) {
+	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || midiPart(part)) {
 		return;
 	}
 	if (segmentCount_ == kSegmentRoom) {
@@ -550,7 +558,8 @@ void ComposeSong::remember(const Command& edit) {
 }
 
 void ComposeSong::startSettingTrack(uint8_t part, int32_t tick) {
-	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || tick <= startOf(part)) {
+	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || tick <= startOf(part)
+	    || midiPart(part)) {
 		return;
 	}
 	if (segmentCount_ == kSegmentRoom) {
@@ -588,6 +597,9 @@ void ComposeSong::settingEdit(const Command& edit, int32_t tick) {
 		return;
 	}
 	if (edit.target != kSongParams) {
+		if (midiPart(edit.target)) {
+			return;
+		}
 		startSettingTrack(edit.target, tick);
 		if (error_ != Error::NONE) {
 			return;
@@ -604,6 +616,9 @@ void ComposeSong::settingEdit(const Command& edit, int32_t tick) {
 void ComposeSong::settingPath(uint8_t part, Lane lane, uint16_t setting, const char* path, int32_t length,
                               int32_t tick) {
 	if (error_ != Error::NONE || part == kSongParams) {
+		return;
+	}
+	if (midiPart(part)) {
 		return;
 	}
 	startSettingTrack(part, tick);

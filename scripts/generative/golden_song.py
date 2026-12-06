@@ -31,6 +31,11 @@ SONG_LANES = ("KICK", "SNARE", "CLAP", "RIM", "CLOSED HAT", "OPEN HAT", "RIDE", 
               "RISER", "FALL", "IMPACT", "SIREN")  # fmt: skip
 GOLDEN_LANES = ("Kick", "Snare", "Clap", "Rim", "HatC", "HatO", "Ride", "Crash", "Tom", "Perc1", "Perc2", "Riser",
                 "Fall", "Impact", "Siren")  # fmt: skip
+NUM_DRUM_LANES = 11  # generative/core/types.h kNumDrumLanes
+# The Kit parts' names: every genre's Drums and FX parts (Role::Drums, Role::Fx) are named so.
+KIT_PARTS = ("DRUMS", "FX")
+# Fixed MIDI notes per lane (spec §10.8, generative/core/midi_routing.h midiLaneNote()), in SONG_LANES order.
+MIDI_LANE_NOTES = (36, 38, 39, 37, 42, 46, 51, 49, 47, 63, 64, 60, 62, 64, 65)
 PITCH_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 NOTE_BYTES = 14  # noteDataWithSplitProb: position 4, length 4, velocity, lift, probability, iterance 2, fill
 # What Compose writes after the velocity on every note (ComposeSong::addNote(), spec §15.4): lift 64
@@ -163,56 +168,140 @@ def recipe_sounds(recipe_xml):
     return sounds, root
 
 
-def song_notes(song_xml, parts, sounds):
+def _midi_kit_lanes(part, instrument, ui_channel):
+    """Validates a MIDI Kit's <soundSources> (all <midiOutput> on `ui_channel` with §10.8's fixed notes) and returns
+    its lane names in golden order."""
+    sources = instrument.find("soundSources")
+    children = [] if sources is None else list(sources)
+    is_fx = part == "FX"
+    expected_notes = (
+        MIDI_LANE_NOTES[NUM_DRUM_LANES:] if is_fx else MIDI_LANE_NOTES[:NUM_DRUM_LANES]
+    )
+    expected_lanes = (
+        GOLDEN_LANES[NUM_DRUM_LANES:] if is_fx else GOLDEN_LANES[:NUM_DRUM_LANES]
+    )
+    stock_ch = str(ui_channel - 1)
+    if len(children) != len(expected_notes) or any(
+        c.tag != "midiOutput" for c in children
+    ):
+        raise GoldenError(
+            f"{part}'s MIDI Kit expected {len(expected_notes)} <midiOutput> rows, got "
+            f"{len(children)} ({', '.join(c.tag for c in children[:4])})"
+        )
+    for idx, (row, want_note) in enumerate(zip(children, expected_notes)):
+        if row.get("channel") != stock_ch or row.get("note") != str(want_note):
+            raise GoldenError(
+                f"{part}'s MIDI Kit row {idx} has channel={row.get('channel')!r} note={row.get('note')!r}, "
+                f"expected channel={stock_ch!r} note={str(want_note)!r}"
+            )
+    return list(expected_lanes)
+
+
+def song_notes(song_xml, parts, sounds, midi_routes=None):
     """The notes of a Compose song, (tick, length, part, key, velocity), the part and key named as the golden names
-    them. `parts` is the genre's roster (the golden's parts line); `sounds` the synth parts' presets (recipe_sounds()).
+    them. `parts` is the genre's roster (the golden's parts line); `sounds` the synth parts' presets (recipe_sounds());
+    `midi_routes` an optional {part_name: ui_channel} map for parts routed to MIDI (spec §10.8).
     A Compose song's instruments are its parts' in roster order (a part that never sounds has none): a Kit is named
-    after its part, a synth after its preset."""
+    after its part, a synth after its preset, and a pitched MIDI part is a <midi> on its 0-based channel."""
     root = ET.fromstring(song_xml)
     instruments = root.find("instruments")
     clips = root.find("sessionClips")
     if root.tag != "song" or instruments is None or clips is None:
         raise GoldenError("not a song: no <song> with <instruments> and <sessionClips>")
+    routes = midi_routes or {}
     found = list(instruments)
     owners = []  # (part, instrument) in roster order
     for part in parts:
-        if found and (
-            (found[0].tag == "kit" and found[0].get("presetName") == part)
-            or (
-                found[0].tag == "sound"
-                and found[0].get("presetName") == sounds.get(part)
-            )
+        if not found:
+            break
+        inst = found[0]
+        if part in routes:
+            stock_ch = str(routes[part] - 1)
+            if (inst.tag == "kit" and inst.get("presetName") == part) or (
+                inst.tag == "midi" and inst.get("channel") == stock_ch
+            ):
+                owners.append((part, found.pop(0)))
+        elif (inst.tag == "kit" and inst.get("presetName") == part) or (
+            inst.tag == "sound" and inst.get("presetName") == sounds.get(part)
         ):
             owners.append((part, found.pop(0)))
     if found:
-        names = ", ".join(f"{i.tag} {i.get('presetName')}" for i in found)
+        names = ", ".join(
+            f"{i.tag} {i.get('presetName') or ('ch=' + str(i.get('channel')))}"
+            for i in found
+        )
         raise GoldenError(
             f"instruments no part of {', '.join(parts)} owns, in roster order: {names}"
         )
     notes = []
     for part, instrument in owners:
         kind = "instrumentClip"
-        clip = next(
-            (
-                c
-                for c in clips
-                if c.tag == kind
-                and c.get("instrumentPresetName") == instrument.get("presetName")
-            ),
-            None,
-        )
-        if clip is None:
-            raise GoldenError(f"no clip for {part} ({instrument.get('presetName')})")
-        drums = [s.get("name") for s in instrument.findall("soundSources/sound")]
+        if instrument.tag == "midi":
+            ch = instrument.get("channel")
+            suffix = instrument.get("suffix") or "-1"
+            clip = next(
+                (
+                    c
+                    for c in clips
+                    if c.tag == kind
+                    and c.get("midiChannel") == ch
+                    and (c.get("midiChannelSuffix") or "-1") == suffix
+                ),
+                None,
+            )
+            if clip is None:
+                raise GoldenError(
+                    f"no clip for {part} (midi channel={ch} suffix={suffix})"
+                )
+            if clip.get("inKeyMode") != "1":
+                raise GoldenError(
+                    f"{part}'s MIDI clip has inKeyMode={clip.get('inKeyMode')!r}, expected '1'"
+                )
+            if clip.find("midiParams") is not None:
+                raise GoldenError(f"{part}'s MIDI clip unexpectedly has <midiParams>")
+            drums = []
+        else:
+            clip = next(
+                (
+                    c
+                    for c in clips
+                    if c.tag == kind
+                    and c.get("instrumentPresetName") == instrument.get("presetName")
+                ),
+                None,
+            )
+            if clip is None:
+                raise GoldenError(
+                    f"no clip for {part} ({instrument.get('presetName')})"
+                )
+            if instrument.tag == "kit" and part in routes:
+                if clip.get("inKeyMode") not in (None, "0"):
+                    raise GoldenError(
+                        f"{part}'s MIDI Kit clip has inKeyMode={clip.get('inKeyMode')!r}, expected '0'"
+                    )
+                drums = _midi_kit_lanes(part, instrument, routes[part])
+            else:
+                drums = [
+                    s.get("name") for s in instrument.findall("soundSources/sound")
+                ]
+        midi_kit = instrument.tag == "kit" and part in routes
         for row in clip.findall("noteRows/noteRow"):
             data = row.get("noteDataWithSplitProb")
             if data is None:
                 continue  # a Kit row with no notes; a song with notes in another format fails below
             if row.get("drumIndex") is not None:
-                name = drums[int(row.get("drumIndex"))]
-                if name not in SONG_LANES:
-                    raise GoldenError(f"{part}'s Kit row {name!r} is no lane's")
-                key = GOLDEN_LANES[SONG_LANES.index(name)]
+                idx = int(row.get("drumIndex"))
+                if midi_kit:
+                    if idx < 0 or idx >= len(drums):
+                        raise GoldenError(
+                            f"{part}'s MIDI Kit drumIndex {idx} out of range"
+                        )
+                    key = drums[idx]
+                else:
+                    name = drums[idx]
+                    if name not in SONG_LANES:
+                        raise GoldenError(f"{part}'s Kit row {name!r} is no lane's")
+                    key = GOLDEN_LANES[SONG_LANES.index(name)]
             else:
                 key = note_name(int(row.get("y")))
             notes += [
@@ -277,14 +366,18 @@ def recipe_problems(root, golden):
     return problems
 
 
-def compare(golden_text, song_xml, recipe_xml):
+def compare(golden_text, song_xml, recipe_xml, midi_routes=None):
     """(problems, song_lines, golden_lines): the Recipe file's differences from the golden's case, then both note
     dumps. The check passes when there are no problems and the dumps are equal."""
     golden = Golden(golden_text)
     sounds, recipe_root = recipe_sounds(recipe_xml)
     problems = recipe_problems(recipe_root, golden)
     cut = golden.last_tick
-    song = dump(song_notes(song_xml, golden.parts, sounds), cut, golden.parts)
+    song = dump(
+        song_notes(song_xml, golden.parts, sounds, midi_routes=midi_routes),
+        cut,
+        golden.parts,
+    )
     expected = dump(golden.notes, cut, golden.parts)
     return problems, song, expected
 
@@ -295,10 +388,10 @@ CLIP_INSTANCE_BYTES = 12  # pos 4, length 4, clipCode 4
 def capture_song_summary(song_xml):
     """Validates a Capture song's XML and returns (tracks, clip_instances, notes).
 
-    Checks that the file is a <song> with <instruments> and <sessionClips>, every instrument has a unique
-    (tag, presetName, presetFolder) so clips match their Outputs on reload, at least one instrument has valid
-    clipInstances, and every noteRow's noteDataWithSplitProb decodes cleanly via read_note_data() with at least one
-    note in all. Raises GoldenError if not."""
+    Checks that the file is a <song> with <instruments> and <sessionClips>, every instrument is unique so clips match
+    their Outputs on reload (a <midi> track by (channel, suffix), any other by (tag, presetName, presetFolder)), at
+    least one instrument has valid clipInstances, and every noteRow's noteDataWithSplitProb decodes cleanly via
+    read_note_data() with at least one note in all. Raises GoldenError if not."""
     root = ET.fromstring(song_xml)
     instruments = root.find("instruments")
     clips = root.find("sessionClips")
@@ -309,39 +402,269 @@ def capture_song_summary(song_xml):
     instances = 0
     for inst in instruments:
         tracks += 1
-        key = (
-            inst.tag,
-            (inst.get("presetName") or "").lower(),
-            (inst.get("presetFolder") or "").lower(),
-        )
-        if key in seen:
-            raise GoldenError(
-                f"duplicate instrument {inst.tag} {inst.get('presetName')!r} in {inst.get('presetFolder')!r}"
+        if inst.tag == "midi":
+            key = (inst.tag, inst.get("channel") or "", inst.get("suffix") or "-1")
+            if key in seen:
+                raise GoldenError(
+                    f"duplicate instrument midi channel={inst.get('channel')!r} suffix={inst.get('suffix')!r}"
+                )
+        else:
+            key = (
+                inst.tag,
+                (inst.get("presetName") or "").lower(),
+                (inst.get("presetFolder") or "").lower(),
             )
+            if key in seen:
+                raise GoldenError(
+                    f"duplicate instrument {inst.tag} {inst.get('presetName')!r} in {inst.get('presetFolder')!r}"
+                )
         seen.add(key)
-        raw = inst.get("clipInstances")
-        if raw is None:
-            continue
-        if not raw.startswith("0x"):
-            raise GoldenError(f"clipInstances without 0x: {raw[:20]}")
-        data = bytes.fromhex(raw[2:])
-        if len(data) % CLIP_INSTANCE_BYTES:
-            raise GoldenError(
-                f"clipInstances of {len(data)} bytes, not whole {CLIP_INSTANCE_BYTES}-byte entries"
-            )
-        instances += len(data) // CLIP_INSTANCE_BYTES
+        instances += _clip_instance_count(inst)
     if instances == 0:
         raise GoldenError("Capture song has no clipInstances")
-    notes = 0
-    for clip in clips:
-        for row in clip.findall("noteRows/noteRow"):
-            if row.get("noteData") or row.get("noteDataWithLift"):
-                raise GoldenError(
-                    "Capture clip has notes in an older format than noteDataWithSplitProb"
-                )
-            data = row.get("noteDataWithSplitProb")
-            if data is not None:
-                notes += len(read_note_data(data))
+    notes = sum(_clip_note_count(clip) for clip in clips)
     if notes == 0:
         raise GoldenError("Capture song has no notes")
     return tracks, instances, notes
+
+
+def _clip_instance_count(inst):
+    """Number of arranger clipInstances on an <instruments> child, validating hex framing."""
+    raw = inst.get("clipInstances")
+    if not raw:
+        return 0
+    if not raw.startswith("0x"):
+        raise GoldenError(f"clipInstances without 0x: {raw[:20]}")
+    data = bytes.fromhex(raw[2:])
+    if len(data) % CLIP_INSTANCE_BYTES:
+        raise GoldenError(
+            f"clipInstances of {len(data)} bytes, not whole {CLIP_INSTANCE_BYTES}-byte entries"
+        )
+    return len(data) // CLIP_INSTANCE_BYTES
+
+
+def _clip_note_count(clip):
+    """Total notes across a clip's <noteRows>, validating every note's Compose tail."""
+    total = 0
+    for row in clip.findall("noteRows/noteRow"):
+        if row.get("noteData") or row.get("noteDataWithLift"):
+            raise GoldenError(
+                "clip has notes in an older format than noteDataWithSplitProb"
+            )
+        data = row.get("noteDataWithSplitProb")
+        if data is not None:
+            total += len(read_note_data(data))
+    return total
+
+
+def unrouted_synth_sounds(song_xml, parts, midi_routes):
+    """Maps each unrouted synth part in `parts` to its saved <sound presetName=...> in roster order.
+
+    Used when comparing a Compose song without a separate Recipe file: Kit parts match by part name, routed MIDI parts
+    match by channel or Kit name, and remaining <sound> elements in roster order supply the unrouted synths' preset
+    names."""
+    root = ET.fromstring(song_xml)
+    instruments = root.find("instruments")
+    if root.tag != "song" or instruments is None:
+        raise GoldenError("not a song: no <song> with <instruments>")
+    found = list(instruments)
+    routes = midi_routes or {}
+    sounds = {}
+    idx = 0
+    for part in parts:
+        if idx >= len(found):
+            break
+        inst = found[idx]
+        if part in routes:
+            stock_ch = str(routes[part] - 1)
+            if (inst.tag == "kit" and inst.get("presetName") == part) or (
+                inst.tag == "midi" and inst.get("channel") == stock_ch
+            ):
+                idx += 1
+        elif inst.tag == "kit" and inst.get("presetName") == part:
+            idx += 1
+        elif inst.tag == "sound" and part not in KIT_PARTS:
+            # A Kit part with no <kit> here was freed as silent: the <sound> is the next synth part's.
+            sounds[part] = inst.get("presetName")
+            idx += 1
+    return sounds
+
+
+def check_midi_compose_song(song_xml, golden_text, midi_routes):
+    """Validates a Compose song with MIDI routing against a harness golden.
+
+    Checks capture_song_summary(), confirms every routed MIDI instrument has valid clipInstances, extracts all notes
+    via song_notes(..., midi_routes=midi_routes) (checking MIDI Kit rows/notes, MIDI channels/suffixes, inKeyMode, and
+    absence of <midiParams>), and requires the dumped note stream to match the golden note-for-note. Returns the number
+    of matched notes."""
+    capture_song_summary(song_xml)
+    golden = Golden(golden_text)
+    sounds = unrouted_synth_sounds(song_xml, golden.parts, midi_routes)
+    notes = song_notes(song_xml, golden.parts, sounds, midi_routes=midi_routes)
+    root = ET.fromstring(song_xml)
+    for inst in root.find("instruments"):
+        is_midi = inst.tag == "midi" or (
+            inst.tag == "kit" and inst.get("presetName") in midi_routes
+        )
+        if is_midi and _clip_instance_count(inst) == 0:
+            raise GoldenError(
+                f"MIDI instrument {inst.tag} (ch={inst.get('channel')}, name={inst.get('presetName')}) "
+                "has no clipInstances"
+            )
+    song_lines = dump(notes, golden.last_tick, golden.parts)
+    expected_lines = dump(golden.notes, golden.last_tick, golden.parts)
+    if song_lines != expected_lines:
+        raise GoldenError(
+            f"MIDI Compose notes differ from {golden.genre} golden "
+            f"({len(song_lines) // 2} notes in song vs {len(expected_lines) // 2} in golden)"
+        )
+    return len(song_lines) // 2
+
+
+def check_shared_channel_tracks(song_xml, ui_channel, expected_count):
+    """Checks that `song_xml` has `expected_count` distinct <midi> tracks on `ui_channel` (1..16), each with a unique
+    suffix, at least one arranger clipInstance, and at least one matching <instrumentClip> with notes and no
+    <midiParams>. Returns [(suffix, clip_count, instance_count)] in instrument order."""
+    capture_song_summary(song_xml)
+    root = ET.fromstring(song_xml)
+    instruments = root.find("instruments")
+    clips = root.find("sessionClips")
+    stock_ch = str(ui_channel - 1)
+    midi_tracks = [
+        inst
+        for inst in instruments
+        if inst.tag == "midi" and inst.get("channel") == stock_ch
+    ]
+    if len(midi_tracks) != expected_count:
+        raise GoldenError(
+            f"expected {expected_count} <midi> tracks on channel {ui_channel} (stock {stock_ch}), "
+            f"got {len(midi_tracks)}"
+        )
+    seen_suffixes = set()
+    summary = []
+    for inst in midi_tracks:
+        suffix = inst.get("suffix") or "-1"
+        if suffix in seen_suffixes:
+            raise GoldenError(
+                f"duplicate <midi> suffix {suffix!r} on channel {ui_channel}"
+            )
+        seen_suffixes.add(suffix)
+        inst_count = _clip_instance_count(inst)
+        if inst_count == 0:
+            raise GoldenError(
+                f"<midi channel={stock_ch!r} suffix={suffix!r}> has no clipInstances"
+            )
+        track_clips = [
+            c
+            for c in clips
+            if c.tag == "instrumentClip"
+            and c.get("midiChannel") == stock_ch
+            and (c.get("midiChannelSuffix") or "-1") == suffix
+        ]
+        if not track_clips:
+            raise GoldenError(
+                f"<midi channel={stock_ch!r} suffix={suffix!r}> has no matching <instrumentClip>"
+            )
+        for clip in track_clips:
+            if clip.get("inKeyMode") != "1":
+                raise GoldenError(
+                    f"<midi channel={stock_ch!r} suffix={suffix!r}> clip has inKeyMode={clip.get('inKeyMode')!r}"
+                )
+            if clip.find("midiParams") is not None:
+                raise GoldenError(
+                    f"<midi channel={stock_ch!r} suffix={suffix!r}> clip unexpectedly has <midiParams>"
+                )
+        if sum(_clip_note_count(c) for c in track_clips) == 0:
+            raise GoldenError(
+                f"<midi channel={stock_ch!r} suffix={suffix!r}> clips have no notes"
+            )
+        summary.append((suffix, len(track_clips), inst_count))
+    return summary
+
+
+def check_midi_capture_song(
+    song_xml, ui_channel, min_clips=2, forbidden_channels=(), midi_kit_routes=None
+):
+    """Checks a saved Capture song whose pitched MIDI part was routed to `ui_channel` (1..16) in the piece header and
+    cut by a key change (spec §10.8, §17.6): exactly one <midi> track on `ui_channel`, no <midi> track on any
+    `forbidden_channels` (e.g. a post-leave route), at least `min_clips` matching <instrumentClip>s (each with notes)
+    and arranger clipInstances on that track, no <midiParams>, and every routed MIDI Kit in `midi_kit_routes` present
+    with its fixed MIDI rows, clipInstances and a clip with notes, none in key mode. Returns (clip_count, instance_count, note_count)."""
+    capture_song_summary(song_xml)
+    root = ET.fromstring(song_xml)
+    instruments = root.find("instruments")
+    clips = root.find("sessionClips")
+    stock_ch = str(ui_channel - 1)
+    bad = {str(ch - 1) for ch in forbidden_channels}
+    for inst in instruments:
+        if inst.tag == "midi" and inst.get("channel") in bad:
+            raise GoldenError(
+                f"Capture song unexpectedly has <midi channel={inst.get('channel')!r}> from forbidden channels"
+            )
+    for part_name, kit_ch in (midi_kit_routes or {}).items():
+        kit = next(
+            (
+                inst
+                for inst in instruments
+                if inst.tag == "kit" and inst.get("presetName") == part_name
+            ),
+            None,
+        )
+        if kit is None:
+            raise GoldenError(f"Capture song missing MIDI Kit {part_name!r}")
+        _midi_kit_lanes(part_name, kit, kit_ch)
+        if _clip_instance_count(kit) == 0:
+            raise GoldenError(f"Capture MIDI Kit {part_name!r} has no clipInstances")
+        kit_clips = [
+            c
+            for c in clips
+            if c.tag == "instrumentClip" and c.get("instrumentPresetName") == part_name
+        ]
+        if not any(_clip_note_count(c) for c in kit_clips):
+            raise GoldenError(f"Capture MIDI Kit {part_name!r} has no clip with notes")
+        for c in kit_clips:
+            if c.get("inKeyMode") not in (None, "0"):
+                raise GoldenError(
+                    f"Capture MIDI Kit {part_name!r} clip has inKeyMode={c.get('inKeyMode')!r}, expected '0'"
+                )
+    midi_tracks = [
+        inst
+        for inst in instruments
+        if inst.tag == "midi" and inst.get("channel") == stock_ch
+    ]
+    if len(midi_tracks) != 1:
+        raise GoldenError(
+            f"expected 1 <midi> track on header channel {ui_channel} (stock {stock_ch}), got {len(midi_tracks)}"
+        )
+    track = midi_tracks[0]
+    suffix = track.get("suffix") or "-1"
+    inst_count = _clip_instance_count(track)
+    track_clips = [
+        c
+        for c in clips
+        if c.tag == "instrumentClip"
+        and c.get("midiChannel") == stock_ch
+        and (c.get("midiChannelSuffix") or "-1") == suffix
+    ]
+    if len(track_clips) < min_clips or inst_count < min_clips:
+        raise GoldenError(
+            f"expected at least {min_clips} cut clips and clipInstances on <midi channel={stock_ch!r}>, "
+            f"got {len(track_clips)} clips and {inst_count} clipInstances"
+        )
+    total_notes = 0
+    sounding_clips = 0
+    for clip in track_clips:
+        if clip.find("midiParams") is not None:
+            raise GoldenError(
+                f"Capture <midi channel={stock_ch!r}> clip unexpectedly has <midiParams>"
+            )
+        clip_notes = _clip_note_count(clip)
+        if clip_notes > 0:
+            sounding_clips += 1
+            total_notes += clip_notes
+    if sounding_clips < min_clips:
+        raise GoldenError(
+            f"expected at least {min_clips} cut clips with notes on <midi channel={stock_ch!r}>, "
+            f"got {sounding_clips}"
+        )
+    return len(track_clips), inst_count, total_notes

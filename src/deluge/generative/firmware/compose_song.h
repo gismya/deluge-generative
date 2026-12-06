@@ -152,6 +152,9 @@ private:
 	/// it had none, so the clip plays its old value before `tick`.
 	bool writeEdit(AutoParam& param, ParamManager& manager, int32_t collection, int32_t slot, int32_t start,
 	               int32_t tick, int32_t from, int32_t value);
+	/// Whether `part` is one of the genre's parts and routed to MIDI (§10.8): it gets no automation, no Output
+	/// settings and no setting tracks.
+	[[nodiscard]] bool midiPart(int32_t part) const;
 	/// Where `target`'s clip starts now: a part's newest segment, or the song's start for the song's params.
 	[[nodiscard]] int32_t startOf(uint8_t target) const;
 	void remember(const Command& edit);

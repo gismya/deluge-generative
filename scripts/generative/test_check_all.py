@@ -93,6 +93,7 @@ class Plan(unittest.TestCase):
             "covers.py": "import os\n",
             # an icount check of its own (ICOUNT_CHECKS), picked by its covers line as a probe script is
             "preset_emu.py": "# covers: src/c.cpp\nimport gen_emu\n",
+            "midi_out_songs_emu.py": "# covers: src/d.cpp\nimport golden_song\n",
         }
         scripts["test_port_smoke.txt"] = "start_state\ninclude perform_open.txt\n"
         for name, text in scripts.items():
@@ -235,9 +236,13 @@ class Plan(unittest.TestCase):
 
     def test_full_and_no_merge_base_run_the_icount_checks(self):
         self.assertEqual(
-            self.icount(self.plan(["docs/x.md"], full=True)), ["preset_emu.py"]
+            self.icount(self.plan(["docs/x.md"], full=True)),
+            ["preset_emu.py", "midi_out_songs_emu.py"],
         )
-        self.assertEqual(self.icount(self.plan(None)), ["preset_emu.py"])
+        self.assertEqual(
+            self.icount(self.plan(None)),
+            ["preset_emu.py", "midi_out_songs_emu.py"],
+        )
 
     def test_full_runs_everything_whatever_changed(self):
         plan = self.plan(["docs/x.md"], full=True)
