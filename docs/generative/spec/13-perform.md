@@ -160,6 +160,7 @@ Stock look, opened by SELECT push (SHIFT+SELECT stays stock). Rows with a value 
 - RESTART ▸: AS IT IS, the restart X+PLAY makes, and AS IT BEGAN, from the piece's start state ([§13.2](#132-transport-start-and-end)). The menu closes, so its popup, the working animation and the queue show on the Perform page.
 - CAPTURE ▸: the pieces in the steering log, newest first (`2 MELODIC TECHNO`, MARKED or `-`), a press toggling one's mark; NOTHING PLAYED before any piece ([§17.4](17-capture.md#174-marking)). The menu stays open.
 - BROWSER PREVIEW: Off, When stopped or Always ([§13.3](#133-perform-settings)), at once
+- MIDI OUT ▸: the MIDI routing's twelve rows ([§10.8](10-sounds.md#108-midi-outputs)), each OFF or a channel. A change applies from the next roster build (a genre change, Regenerate or LOAD, or the next entry), not to the parts playing.
 
 Under the menu the playback and the gold knobs stay Perform's (F16), with their rings and blinking F7 and F8 LEDs. A pad press closes it. SHIFT + a main pad opens the sound editor there instead, as from Perform ([§13.7](#137-sound-editor-midi-and-external-tempo)).
 

@@ -39,7 +39,7 @@ Not in the stream, because the core never needs them:
 
 ### 2.3 The output seam
 
-The Generator writes each part to an **output**. In v1 an output is an internal Synth (`SoundInstrument`) or Kit. MIDI/CV out must be addable later as another output kind without touching roles or the core.
+The Generator writes each part to an **output**. An output is an internal Synth (`SoundInstrument`) or Kit, or for a part the player routes to MIDI a stock MIDI track or a Kit of MIDI rows ([§10.8](10-sounds.md#108-midi-outputs)). The core never knows which: roles and the event stream are the same. CV out must be addable later as another output kind the same way.
 
 ### 2.4 Code and data layout
 

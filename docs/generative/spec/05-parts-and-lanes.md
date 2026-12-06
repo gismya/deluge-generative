@@ -67,7 +67,7 @@ Drums and FX have no flavour.
 ### 5.3 Outputs
 
 - Each part maps to exactly one Output for its lifetime. No part spans two Outputs, and no two parts share one.
-- Drums map to one **Kit** with one row per lane. FX map to a Kit of their own. Bass, Chords, Pad and Lead map to one Synth each.
+- Drums map to one **Kit** with one row per lane. FX map to a Kit of their own. Bass, Chords, Pad and Lead map to one Synth each. A part the player routes to MIDI maps to a stock MIDI track, or a Kit of MIDI rows, instead ([§10.8](10-sounds.md#108-midi-outputs)).
 - Every Kit clip carries one NoteRow per lane, in the fixed lane order of [§5.4](#54-lanes), even when the lane is silent.
 
 ### 5.4 Lanes

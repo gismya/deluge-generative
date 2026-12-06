@@ -24,12 +24,13 @@ Part of the [Generative mode spec](../spec.md). Section numbers are shared acros
 - The core still cuts sounding notes at every Section line and re-strikes those still holding on its first step ([§12.5](12-runtime.md#125-mute-gate-and-note-offs)), so a Capture split ([§17.5](17-capture.md#175-song-shape)) never cuts a note, except a Sustain's that holds across Section lines ([§5.2](05-parts-and-lanes.md#52-flavours)): the split ends it there and the next song strikes it again.
 - A part that never sounds in the whole song (below its Density gate throughout) gets **no clip** and no track. A part that sounds for only some of it gets rests.
 - Every Drums or FX clip has a row for every lane the part has, in the fixed lane order, even when silent.
+- A part routed to MIDI ([§10.8](10-sounds.md#108-midi-outputs)) is a stock MIDI track: its clips hold its notes as a Synth's or Kit's would, its Kit rows are MIDI rows, and it gets no sound-control automation ([§15.6](#156-automation)).
 
 ### 15.4 Notes
 
 - Fixed notes: probability 100, no iterance, no fill flags, exactly as Perform plays them. Variety comes from the Arc. The player can add firmware chance afterwards.
 - Notes go at exact tick positions, so Lean, swing differences and Ornaments show as nudged notes, and the player can edit ratchets as notes.
-- Synth clips are in scale mode. Kit clips aren't.
+- Synth clips and a pitched MIDI part's clips are in scale mode. Kit clips aren't.
 
 ### 15.5 Song settings
 
