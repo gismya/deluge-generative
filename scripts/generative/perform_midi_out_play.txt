@@ -2,6 +2,7 @@
 # Routes Drums and Bass to MIDI channels, checks notes, balanced note-offs, no card loads for routed parts,
 # all-routed zero audio voices, mid-piece route change applied on transition only with no CC 123 on drain,
 # and AS IT BEGAN keeping the roster's routes.
+# needs: card fixtures/generative_pack
 # covers: src/deluge/generative/core/midi_routing.*
 # covers: src/deluge/generative/core/types.h
 # covers: src/deluge/generative/core/lane_names.h
@@ -39,18 +40,21 @@ midi_out bass 2
 expect event gen_midi_out drums=10 bass=2 within=5
 
 next recipe genre techno-acid
+next recipe entropy 1
 next recipe seed 1
 next recipe key 0
 next recipe scale 1
 next recipe tempo 13500
+next recipe variant drums running
 include perform_open.txt
 mark
 include perform_confirm.txt
 expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
-# Routed parts load no sound from the card; unrouted parts (DRONE, FX) still load normally.
+# Routed parts load no sound from the card; unrouted parts (DRONE, FX) load cleanly from the pack with no missing sounds.
 expect no_event /^gen_sound (DRUMS|ACID) / since=mark within=1
 expect event /^gen_sound DRONE / since=mark within=5
+expect no_event gen_sound_missing since=mark within=1
 
 # Start in Groove (SHIFT+PLAY) so both Drums and Bass play immediately.
 midi_clear
@@ -148,8 +152,13 @@ wait 30
 button BACK up
 expect ui=generative_perform within=5
 
-# ---- 3. Transition (Regenerate Cut) applies the mid-piece route change (bass -> ch 7) to incoming only; no CC 123 on drain ----
-# Start playing on the old roster (drums=10, bass=2) while live setting has drums=10, bass=7.
+# ---- 3. Transition (Regenerate Cut) applies the mid-piece route change (bass -> ch 7, pad -> ch 7) to incoming only;
+# no CC 123 on drain; leaving sends CC 123 once per routed channel (including shared ch 7) ----
+# Also route pad to ch 7 so two pitched MIDI tracks share channel 7 (testing unique channel suffixes and single CC 123).
+midi_out pad 7
+expect event gen_midi_out drums=10 bass=7 pad=7 within=5
+
+# Start playing on the old roster (drums=10, bass=2) while live setting has drums=10, bass=7, pad=7.
 midi_clear
 button SHIFT down
 wait 50
@@ -163,7 +172,7 @@ expect event gen_section GROOVE 0 within=10
 expect midi note_on ch=2 within=10
 expect no_midi ch=7 within=0.5
 
-# Confirm REGENERATE -> CUT so the incoming roster snapshots the live setting (drums=10, bass=7).
+# Confirm REGENERATE -> CUT so the incoming roster snapshots the live setting (drums=10, bass=7, pad=7).
 mark now
 include perform_transition_menu.txt
 encoder 3 1
@@ -179,6 +188,7 @@ wait 50
 button SELECT_ENC up
 expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=15
 expect event gen_midi_part part=1 ch=7 kit=0 since=mark within=15
+expect event gen_midi_part part=2 ch=7 kit=0 since=mark within=15
 expect event gen_transition start since=mark within=20
 expect event gen_outputs_freed since=mark within=25
 
@@ -195,7 +205,13 @@ expect midi_balanced ch=10 within=5
 expect midi_balanced ch=2 within=5
 expect midi_balanced ch=7 within=5
 
+# Leaving sends CC 123 once on ch 7 (shared by ACID and DRONE) and once on ch 10, never twice.
+midi_clear
+mark now
 include perform_leave.txt
+expect midi cc ch=7 cc=123 val=0 since=mark within=5
+expect midi cc ch=10 cc=123 val=0 within=5
+expect no_midi cc cc=123 within=0.5
 
 # ---- 4. Every part routed -> zero audio voices sound (gen_h16 voices=0) ----
 start_state
@@ -208,10 +224,12 @@ midi_out fx 6
 expect event gen_midi_out drums=10 bass=2 chords=3 pad=4 lead=5 fx=6 within=5
 
 next recipe genre techno-acid
+next recipe entropy 1
 next recipe seed 1
 next recipe key 0
 next recipe scale 1
 next recipe tempo 15000
+next recipe variant drums running
 include perform_open.txt
 mark
 include perform_confirm.txt
@@ -220,6 +238,7 @@ expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
 expect event gen_midi_part part=2 ch=4 kit=0 since=mark within=10
 expect event gen_midi_part part=3 ch=6 kit=1 since=mark within=10
 expect no_event /^gen_sound / since=mark within=1
+expect no_event gen_sound_missing since=mark within=1
 
 midi_clear
 mark now
@@ -247,4 +266,11 @@ expect midi_balanced ch=10 min=4 within=5
 expect midi_balanced ch=2 min=4 within=5
 expect midi_balanced ch=4 min=1 within=5
 expect midi_balanced ch=6 within=5
+midi_clear
+mark now
 include perform_leave.txt
+expect midi cc ch=2 cc=123 val=0 since=mark within=5
+expect midi cc ch=4 cc=123 val=0 within=5
+expect midi cc ch=6 cc=123 val=0 within=5
+expect midi cc ch=10 cc=123 val=0 within=5
+expect no_midi cc cc=123 within=0.5

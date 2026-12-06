@@ -2,6 +2,7 @@
 # persistence in GENERATIVE/MIDI OUT.XML across emulator restarts (including every row back to OFF), no write when
 # unchanged, and the test port's read/set commands.
 # needs: delugemu
+# needs: card fixtures/generative_pack
 # covers: src/deluge/generative/core/midi_routing.*
 # covers: src/deluge/generative/firmware/midi_routing.*
 # covers: src/deluge/gui/menu_item/generative/midi_out_menu.*

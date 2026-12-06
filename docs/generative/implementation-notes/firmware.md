@@ -158,7 +158,8 @@ otherwise.
 - `cardLog` lives in `.sdram_bss` (its three `FIL`s are 1.7 KB): zeroed at boot, never constant-initialised, so every
   member must read right as zero until `enter()` resets it (`taskAdded_`, not a `-1` task id).
 - A piece's file is its image: `PieceInfo` (the genre as its index in `allGenres()` and its version, the pointer
-  can't be stored; `kFormat = 4` since #555 raised `kMaxParts` from 6 to 7, after #448 part 3's `2` and #493's `3`), header
+  can't be stored; `kFormat = 5` since #582 added `PartMidiRoutes` to `PieceStart`, 1 byte a part, after #448 part 3's
+  `2`, #493's `3` and #555's `4`), header
   records, records. The task rewrites the info at each flush with `bytes` = what reached the card, always a step's end,
   which `readImage()` trusts after a power-off; past it the last step may be torn. `CardLog::enter()` holds back
   `kAdoptReserve` (4) slots when adopting marked files so a full folder still leaves room to log the new set.
@@ -216,3 +217,16 @@ otherwise.
   rows, a sample path aside. Every FX Kit with a sample Riser longer than a pack short Riser loads the fallback,
   whatever the piece's Builds: a load that depended on the piece would differ between Perform and Capture's song.
   `perform_riser_fallback.txt` checks it in delugemu (the 8 s Riser on its card).
+- MIDI parts in Perform (#582, spec §10.8): `buildPerformSong()` takes `PartMidiRoutes` (snapshotted once per roster
+  build via `midiRouting.routing().routesFor()`), and `buildPartOutput()` takes `MidiRoute` explicitly (single-part
+  rebuilds pass the roster's `PartOutput::midiRoute`, never the live setting; Compose/Capture pass all-OFF until #583).
+  A MIDI Kit is still `OutputType::KIT`, so every audio-only assumption guards on `PartOutput::isMidi()`
+  (`SoundControls::makeSet`, `SidechainPump`, `SettingsTracker`, `log_header.cpp`, `fadeOutPart`, `SoundSwaps`).
+  In `link()`, skip `ensureUniqueInstrumentName()` for `MIDI_OUT` (`MIDIInstrument::matchesPreset()` compares only
+  channel and suffix, so the name loop never ends) and use `setNonAudioInstrument()`. `OutputSink::allNotesOff()` sends
+  per-note note-offs only (walking `MIDIInstrument::arpeggiator.notes` + `reset()`, never stock
+  `MIDIInstrument::allNotesOff()`, which sends CC 123 and would cut an incoming part sharing the channel during drain);
+  only `PerformAdapter::dropSong()` sends CC 123 once per routed channel. While a MIDI part is focused,
+  `view.activeModControllableModelStack` stays unbound (guarded in `bindKnobs()`, `onSong()` in
+  `perform_view_performance.cpp`, and `followedSongParam()` in `perform_midi.cpp`) while `midiMacroPart_` keeps F8
+  Part bias working.

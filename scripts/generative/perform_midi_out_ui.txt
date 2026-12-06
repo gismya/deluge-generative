@@ -2,6 +2,7 @@
 # preset browser, lane browser, sound editor via CLIP pad and SHIFT+pad), PART page showing "MIDI CH n", dark CLIP
 # faders, unbound activeModControllableModelStack (F1-F7 turns and knob pushes do nothing, no MIDI CCs), and F8 still
 # setting Part bias.
+# needs: card fixtures/generative_pack
 # covers: src/deluge/generative/core/midi_routing.*
 # covers: src/deluge/generative/firmware/midi_routing.*
 # covers: src/deluge/generative/firmware/perform_song.*
@@ -10,6 +11,7 @@
 # covers: src/deluge/generative/perform/sound_swap_lifecycle.h
 # covers: src/deluge/generative/firmware/perform_midi.cpp
 # covers: src/deluge/generative/firmware/entry_leave.cpp
+# covers: src/deluge/generative/firmware/transitions.cpp
 # covers: src/deluge/generative/perform/oled_page.*
 # covers: src/deluge/generative/perform/clip_page.*
 # covers: src/deluge/generative/perform/queue_text.*
@@ -34,12 +36,15 @@ midi_out bass 2
 expect event gen_midi_out drums=10 bass=2 within=5
 
 next recipe genre techno-acid
+next recipe entropy 1
 next recipe seed 1
 include perform_open.txt
 mark
 include perform_confirm.txt
 expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
+# With the Generative pack installed, a mixed routed (DRUMS, ACID) / unrouted (DRONE, FX) roster has zero missing sounds.
+expect no_event gen_sound_missing since=mark within=1
 
 # ---- 1. Focus pitched MIDI part ACID (part 1, y=6): PART page shows "ACID MIDI CH 2" and CLIP faders are dark ----
 mark
@@ -58,6 +63,7 @@ button CLIP_VIEW up
 expect event gen_page CLIP since=mark within=5
 expect event gen_partpage ACID MIDI CH 2|T1/1 since=mark within=5
 expect event gen_faders part=1 at_home - - - - - - since=mark within=5
+screenshot midi_out_part_melodic
 
 # ---- 2. Refused on pitched MIDI part: re-roll, previous sound, preset browser, SOUND EDITOR pad & SHIFT+pad ----
 # NEW SOUND pad (col 1, row 1 -> x=1, y=6): refused with MidiOut (result=7)
@@ -65,6 +71,7 @@ pad 1 6 down
 wait 50
 pad 1 6 up
 expect event gen_press sound part=1 previous=0 result=7 working=0 within=5
+screenshot midi_out_refused_popup
 
 # SHIFT + NEW SOUND (previous sound): refused with MidiOut (result=7)
 button SHIFT down
@@ -168,6 +175,7 @@ button CLIP_VIEW up
 expect event gen_page CLIP since=mark within=5
 expect event gen_partpage DRUMS MIDI CH 10|T1/1 since=mark within=5
 expect event gen_faders part=0 at_home - - - - - - since=mark within=5
+screenshot midi_out_part_kit
 
 # KIT button (lane browser): refused with MidiOut (result=7)
 button KIT down
@@ -212,5 +220,6 @@ wait 50
 button BACK up
 expect ui=generative_perform within=5
 expect event gen_editor closed within=5
+screenshot midi_out_part_unrouted
 
 include perform_leave.txt
