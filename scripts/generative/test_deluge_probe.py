@@ -1802,5 +1802,493 @@ class SessionCommandLine(unittest.TestCase):
         self.assertIn("--events: expected one argument", result.stderr)
 
 
+class MidiStreamParserTests(unittest.TestCase):
+    """Parsing raw DIN MIDI bytes into sysex frames and timestamped channel voice messages (#585)."""
+
+    def test_channel_voice_messages_and_running_status(self):
+        p = dp.MidiStreamParser()
+        # Note On ch 2 note 36 vel 100, running-status Note On note 38 vel 80,
+        # running-status Note On note 36 vel 0 (treated as note_off), explicit Note Off note 38 vel 64,
+        # CC ch 1 cc 123 val 0, Program Change ch 16 program 5, Channel Aftertouch ch 3 val 40,
+        # Poly Pressure ch 4 note 60 val 70, Pitch Bend ch 5 lsb=0x00 msb=0x40 (8192).
+        p.feed(
+            bytes(
+                [
+                    0x91,
+                    36,
+                    100,
+                    38,
+                    80,
+                    36,
+                    0,
+                    0x81,
+                    38,
+                    64,
+                    0xB0,
+                    123,
+                    0,
+                    0xCF,
+                    5,
+                    0xD2,
+                    40,
+                    0xA3,
+                    60,
+                    70,
+                    0xE4,
+                    0x00,
+                    0x40,
+                ]
+            ),
+            now=12.5,
+        )
+        self.assertEqual(p.sysex, [])
+        self.assertEqual(p.broken_sysex, 0)
+        self.assertEqual(
+            [m.format() for m in p.midi],
+            [
+                "note_on ch=2 note=36 vel=100",
+                "note_on ch=2 note=38 vel=80",
+                "note_off ch=2 note=36 vel=0",
+                "note_off ch=2 note=38 vel=64",
+                "cc ch=1 cc=123 val=0",
+                "program ch=16 program=5",
+                "aftertouch ch=3 val=40",
+                "poly_pressure ch=4 note=60 val=70",
+                "pitch_bend ch=5 val=8192",
+            ],
+        )
+        self.assertTrue(all(m.time == 12.5 for m in p.midi))
+
+    def test_realtime_bytes_inside_sysex_and_channel_messages_are_transparent(self):
+        p = dp.MidiStreamParser()
+        p.feed(
+            bytes(
+                [
+                    0x91,
+                    0xF8,
+                    36,
+                    0xFE,
+                    100,
+                    0xF0,
+                    0x7D,
+                    0xF8,
+                    0x01,
+                    0xFA,
+                    0x02,
+                    0xF7,
+                    0x81,
+                    36,
+                    0xF8,
+                    64,
+                ]
+            ),
+            now=1.0,
+        )
+        self.assertEqual(p.sysex, [[0xF0, 0x7D, 0x01, 0x02, 0xF7]])
+        self.assertEqual(p.broken_sysex, 0)
+        self.assertEqual(
+            [m.format() for m in p.midi],
+            ["note_on ch=2 note=36 vel=100", "note_off ch=2 note=36 vel=64"],
+        )
+
+    def test_sysex_and_system_common_clear_running_status(self):
+        p = dp.MidiStreamParser()
+        # Running status 0x91, then sysex clears it so stray 0x24 0x64 are dropped;
+        # then 0x91 again, then Song Position Pointer (0xF2 + 2 bytes) clears it so stray 0x26 0x50 are dropped.
+        p.feed(
+            bytes(
+                [
+                    0x91,
+                    36,
+                    100,
+                    0xF0,
+                    0x7D,
+                    0xF7,
+                    36,
+                    100,
+                    0x91,
+                    38,
+                    90,
+                    0xF2,
+                    0x01,
+                    0x02,
+                    38,
+                    90,
+                    0xF3,
+                    0x05,
+                    38,
+                    90,
+                ]
+            ),
+            now=2.0,
+        )
+        self.assertEqual(p.sysex, [[0xF0, 0x7D, 0xF7]])
+        self.assertEqual(p.broken_sysex, 0)
+        self.assertEqual(
+            [m.format() for m in p.midi],
+            ["note_on ch=2 note=36 vel=100", "note_on ch=2 note=38 vel=90"],
+        )
+
+    def test_channel_status_mid_sysex_breaks_the_sysex_and_keeps_the_note(self):
+        p = dp.MidiStreamParser()
+        # An unguarded DIN sysex interrupted by a note-on (what din.cpp used to let happen):
+        # the incomplete sysex is dropped and counted as broken, and the interrupting note is parsed cleanly.
+        p.feed(
+            bytes([0xF0, 0x00, 0x21, 0x91, 36, 100, 0x7B, 0xF7, 0xF0, 0x7D, 0xF7]),
+            now=3.0,
+        )
+        self.assertEqual(p.broken_sysex, 1)
+        self.assertEqual(p.sysex, [[0xF0, 0x7D, 0xF7]])
+        self.assertEqual([m.format() for m in p.midi], ["note_on ch=2 note=36 vel=100"])
+
+    def test_split_across_feeds_keeps_sysex_and_running_status(self):
+        p = dp.MidiStreamParser()
+        p.feed(bytes([0x91, 36]), now=1.0)
+        self.assertEqual(p.midi, [])
+        p.feed(bytes([100, 38]), now=1.1)
+        self.assertEqual([m.format() for m in p.midi], ["note_on ch=2 note=36 vel=100"])
+        self.assertEqual(p.midi[0].time, 1.1)
+        p.feed(bytes([80, 0xF0, 0x7D]), now=1.2)
+        self.assertEqual(p.sysex, [])
+        p.feed(bytes([0x01, 0xF7]), now=1.3)
+        self.assertEqual(p.sysex, [[0xF0, 0x7D, 0x01, 0xF7]])
+        self.assertEqual(
+            [m.format() for m in p.midi],
+            ["note_on ch=2 note=36 vel=100", "note_on ch=2 note=38 vel=80"],
+        )
+
+
+class UdpLinkMidiCaptureTests(unittest.TestCase):
+    """UdpLink captures channel voice messages alongside sysex over real loopback UDP."""
+
+    def test_receive_returns_sysex_and_captures_interleaved_notes(self):
+        link = dp.UdpLink("0:0")
+        sender = None
+        try:
+            port = link.sock.getsockname()[1]
+            import socket as sock_mod
+
+            sender = sock_mod.socket(sock_mod.AF_INET, sock_mod.SOCK_DGRAM)
+            # Send a note-on, a sysex with a clock byte inside, and a note-off in one datagram
+            sender.sendto(
+                bytes([0x91, 36, 100, 0xF0, 0x7D, 0xF8, 0x03, 0xF7, 0x81, 36, 64]),
+                ("127.0.0.1", port),
+            )
+            msg = link.receive(1.0)
+            self.assertEqual(msg, [0xF0, 0x7D, 0x03, 0xF7])
+            self.assertEqual(link.broken_sysex, 0)
+            self.assertEqual(
+                [m.format() for m in link.midi],
+                ["note_on ch=2 note=36 vel=100", "note_off ch=2 note=36 vel=64"],
+            )
+        finally:
+            if sender is not None:
+                sender.close()
+            link.close()
+
+    def test_receive_one_byte_per_datagram_as_delugemu_sends(self):
+        link = dp.UdpLink("0:0")
+        sender = None
+        try:
+            port = link.sock.getsockname()[1]
+            import socket as sock_mod
+
+            sender = sock_mod.socket(sock_mod.AF_INET, sock_mod.SOCK_DGRAM)
+            stream = bytes(
+                [
+                    0x91,
+                    36,
+                    100,
+                    48,
+                    80,
+                    0xF0,
+                    0x00,
+                    0x21,
+                    0xF8,
+                    0x7B,
+                    0xF7,
+                    0x81,
+                    36,
+                    64,
+                ]
+            )
+            for b in stream:
+                sender.sendto(bytes([b]), ("127.0.0.1", port))
+            msg = link.receive(1.0)
+            link.drain()
+            self.assertEqual(msg, [0xF0, 0x00, 0x21, 0x7B, 0xF7])
+            self.assertEqual(link.broken_sysex, 0)
+            self.assertEqual(
+                [m.format() for m in link.midi],
+                [
+                    "note_on ch=2 note=36 vel=100",
+                    "note_on ch=2 note=48 vel=80",
+                    "note_off ch=2 note=36 vel=64",
+                ],
+            )
+        finally:
+            if sender is not None:
+                sender.close()
+            link.close()
+
+
+class RtMidiLinkMidiCaptureTests(unittest.TestCase):
+    """RtMidiLink opens Port 1's input when distinct from Port 3 and captures channel messages into .midi."""
+
+    def test_captures_port1_channel_messages_alongside_port3_sysex(self):
+        created_in = []
+        created_out = []
+
+        class FakeMidiIn:
+            def __init__(self):
+                self.opened = None
+                self.closed = False
+                self.queue = []
+                created_in.append(self)
+
+            def get_ports(self):
+                return ["Deluge Port 1", "Deluge Port 2", "Deluge Port 3"]
+
+            def ignore_types(self, **kwargs):
+                pass
+
+            def open_port(self, idx):
+                self.opened = idx
+
+            def close_port(self):
+                self.closed = True
+
+            def get_message(self):
+                return (self.queue.pop(0), 0.0) if self.queue else None
+
+        class FakeMidiOut:
+            def __init__(self):
+                self.opened = None
+                self.closed = False
+                created_out.append(self)
+
+            def get_ports(self):
+                return ["Deluge Port 1", "Deluge Port 2", "Deluge Port 3"]
+
+            def open_port(self, idx):
+                self.opened = idx
+
+            def close_port(self):
+                self.closed = True
+
+            def send_message(self, msg):
+                pass
+
+        fake_rtmidi = mock.MagicMock(MidiIn=FakeMidiIn, MidiOut=FakeMidiOut)
+        with mock.patch.dict(sys.modules, {"rtmidi": fake_rtmidi}):
+            link = dp.RtMidiLink(quiet=True)
+            try:
+                # Port 3 (idx 2) is self.mi; Port 1 (idx 0) is self.midi_in
+                self.assertEqual(link.mi.opened, 2)
+                self.assertEqual(link.midi_in.opened, 0)
+                link.midi_in.queue.append([0x91, 36, 100])
+                link.midi_in.queue.append([0x81, 36, 64])
+                link.mi.queue.append([0xF0, 0x7D, 0xF7])
+                self.assertEqual(link.receive(0.1), [0xF0, 0x7D, 0xF7])
+                self.assertEqual(
+                    [m.format() for m in link.midi],
+                    ["note_on ch=2 note=36 vel=100", "note_off ch=2 note=36 vel=64"],
+                )
+            finally:
+                link.close()
+                self.assertTrue(link.midi_in.closed)
+
+
+class FakeMidiDeluge(FakeDeluge):
+    """FakeDeluge that also emits MIDI channel voice messages on specific injects (like UdpLink.midi)."""
+
+    def __init__(self, midi_on=None, **kwargs):
+        super().__init__(**kwargs)
+        self.midi_on = midi_on or {}
+        self.midi = []
+        self.broken_sysex = 0
+
+    def send(self, msg):
+        super().send(msg)
+        if msg[:5] == dp.HDR and msg[5] == 0x02 and msg[6] == dp.INJECT:
+            body = bytes(msg[8:-1]).decode("ascii")
+            for raw in self.midi_on.get(body, ()):
+                parsed = dp.parse_channel_message(raw, 1.0)
+                if parsed is not None:
+                    self.midi.append(parsed)
+
+
+class ExpectMidiTests(unittest.TestCase):
+    """Probe-script commands for captured outgoing MIDI (#585)."""
+
+    def test_expect_midi_matches_note_on_note_off_and_cc_in_order(self):
+        link = FakeMidiDeluge(
+            midi_on={
+                "button PLAY down": [
+                    [0x91, 36, 100],
+                    [0x91, 36, 0],  # note-on vel 0 counts as note_off
+                    [0xB1, 123, 0],
+                ]
+            }
+        )
+        failed, total, out = run(
+            link,
+            "start_state",
+            "midi_clear",
+            "button PLAY down",
+            "expect midi note_on ch=2 note=36 vel=100 within=0.2",
+            "expect midi note_off ch=2 note=36 within=0.2",
+            "expect midi cc ch=2 cc=123 val=0 within=0.2",
+        )
+        self.assertEqual((failed, total), (0, 4), "\n".join(out))
+
+    def test_expect_midi_fails_and_prints_recent_messages(self):
+        link = FakeMidiDeluge(midi_on={"button PLAY down": [[0x92, 60, 80]]})
+        failed, total, out = run(
+            link,
+            "start_state",
+            "button PLAY down",
+            "expect midi note_on ch=2 note=36 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(
+            any("got note_on ch=3 note=60 vel=80" in line for line in out),
+            "\n".join(out),
+        )
+
+    def test_midi_clear_drops_earlier_messages_from_expects_and_balance(self):
+        link = FakeMidiDeluge(
+            midi_on={
+                "button PLAY down": [[0x91, 36, 100]],  # unbalanced before clear
+                "button PLAY up": [[0x91, 48, 90], [0x81, 48, 64]],
+            }
+        )
+        failed, total, out = run(
+            link,
+            "start_state",
+            "button PLAY down",
+            "midi_clear",
+            "button PLAY up",
+            "expect no_midi note_on ch=2 note=36 within=0.1",
+            "expect midi note_on ch=2 note=48 within=0.2",
+            "expect midi_balanced ch=2 min=1 within=0.2",
+        )
+        self.assertEqual((failed, total), (0, 4), "\n".join(out))
+
+    def test_expect_no_midi_ignores_other_channels_and_kinds_and_catches_matches(self):
+        link = FakeMidiDeluge(
+            midi_on={
+                "button PLAY down": [[0x92, 60, 80], [0x91, 36, 100]],
+                "button PLAY up": [[0xB1, 74, 50]],
+            }
+        )
+        failed, total, out = run(
+            link,
+            "start_state",
+            "button PLAY down",
+            "expect no_midi cc ch=2 within=0.1",
+            "expect no_midi ch=4 within=0.1",
+            "button PLAY up",
+            "expect no_midi cc ch=2 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 4), "\n".join(out))
+        self.assertTrue(
+            any("got cc ch=2 cc=74 val=50" in line for line in out), "\n".join(out)
+        )
+
+    def test_expect_midi_balanced_detects_stuck_notes_extra_offs_and_min_count(self):
+        # Stuck note on ch=2
+        link = FakeMidiDeluge(
+            midi_on={
+                "button PLAY down": [[0x91, 36, 100], [0x91, 38, 90], [0x81, 38, 64]]
+            }
+        )
+        failed, total, out = run(
+            link,
+            "start_state",
+            "button PLAY down",
+            "expect midi_balanced ch=2 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(any("ch=2 note=36 +1" in line for line in out), "\n".join(out))
+
+        # Extra note_off
+        link2 = FakeMidiDeluge(midi_on={"button PLAY down": [[0x81, 36, 64]]})
+        failed, total, out = run(
+            link2,
+            "start_state",
+            "button PLAY down",
+            "expect midi_balanced ch=2 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(any("ch=2 note=36 -1" in line for line in out), "\n".join(out))
+
+        # Balanced with 0 notes fails when min=1
+        link3 = FakeMidiDeluge()
+        failed, total, out = run(
+            link3,
+            "start_state",
+            "expect midi_balanced ch=2 min=1 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(any("min=1" in line for line in out), "\n".join(out))
+
+    def test_mark_and_since_mark_work_for_midi_expects(self):
+        link = FakeMidiDeluge(
+            midi_on={
+                "button PLAY down": [[0x91, 36, 100], [0x91, 48, 90]],
+            }
+        )
+        failed, total, out = run(
+            link,
+            "start_state",
+            "mark now",
+            "button PLAY down",
+            # Match the second note first, then match the earlier one using since=mark
+            "expect midi note_on ch=2 note=48 within=0.2",
+            "expect midi note_on ch=2 note=36 since=mark within=0.2",
+            "expect no_midi note_on ch=2 note=36 since=mark within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 4), "\n".join(out))
+
+    def test_invalid_midi_expect_syntax_raises_value_error(self):
+        for bad in (
+            "midi_clear extra",
+            "expect midi bogus ch=2",
+            "expect midi note_on ch=0",
+            "expect midi note_on ch=17",
+            "expect midi cc note=36",
+            "expect midi note_on foo=1",
+            "expect midi_balanced note_on ch=2",
+            "expect midi_balanced min=-1",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                run(FakeMidiDeluge(), "start_state", bad)
+
+    def test_broken_sysex_since_start_state_fails_at_end_of_script(self):
+        link = FakeMidiDeluge()
+        link.broken_sysex = 2  # before start_state: ignored
+        failed, total, out = run(link, "start_state")
+        self.assertEqual((failed, total), (0, 1), "\n".join(out))
+
+        link2 = FakeMidiDeluge()
+        orig_send = link2.send
+
+        def corrupt_on_play(msg):
+            orig_send(msg)
+            if (
+                msg[:5] == dp.HDR
+                and msg[5] == 0x02
+                and msg[6] == dp.INJECT
+                and bytes(msg[8:-1]).decode("ascii") == "button PLAY down"
+            ):
+                link2.broken_sysex += 1
+
+        link2.send = corrupt_on_play
+        failed, total, out = run(link2, "start_state", "button PLAY down")
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(any("broken sysex" in line for line in out), "\n".join(out))
+
+
 if __name__ == "__main__":
     unittest.main()

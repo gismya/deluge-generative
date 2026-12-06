@@ -162,6 +162,144 @@ def deluge_ports(ins, outs):
     return di, do, ignored
 
 
+MIDI_CHANNEL_DATA_LEN = {
+    0x80: 2,
+    0x90: 2,
+    0xA0: 2,
+    0xB0: 2,
+    0xC0: 1,
+    0xD0: 1,
+    0xE0: 2,
+}
+MIDI_COMMON_DATA_LEN = {0xF1: 1, 0xF2: 2, 0xF3: 1, 0xF4: 0, 0xF5: 0, 0xF6: 0}
+
+
+class MidiMessage:
+    """One captured channel voice message (0x80-0xEF) with its receive timestamp."""
+
+    __slots__ = ("ch", "fields", "kind", "raw", "time")
+
+    def __init__(self, timestamp, kind, ch, fields, raw):
+        self.time = timestamp
+        self.kind = kind
+        self.ch = ch
+        self.fields = fields
+        self.raw = tuple(raw)
+
+    def format(self):
+        return f"{self.kind} " + " ".join(f"{k}={v}" for k, v in self.fields.items())
+
+    def __repr__(self):
+        return f"MidiMessage({self.time:.4f}, {self.format()!r})"
+
+
+def parse_channel_message(data, timestamp=None):
+    """Decodes one complete channel voice message (0x80-0xEF) into a MidiMessage, or None if not one."""
+    if not data:
+        return None
+    status = data[0]
+    kind_nibble = status & 0xF0
+    need = MIDI_CHANNEL_DATA_LEN.get(kind_nibble)
+    if need is None or len(data) < 1 + need:
+        return None
+    if timestamp is None:
+        timestamp = time.monotonic()
+    ch = (status & 0x0F) + 1
+    d1 = data[1] & 0x7F
+    d2 = (data[2] & 0x7F) if need == 2 else 0
+    if kind_nibble == 0x80:
+        kind, fields = "note_off", {"ch": ch, "note": d1, "vel": d2}
+    elif kind_nibble == 0x90:
+        kind = "note_off" if d2 == 0 else "note_on"
+        fields = {"ch": ch, "note": d1, "vel": d2}
+    elif kind_nibble == 0xA0:
+        kind, fields = "poly_pressure", {"ch": ch, "note": d1, "val": d2}
+    elif kind_nibble == 0xB0:
+        kind, fields = "cc", {"ch": ch, "cc": d1, "val": d2}
+    elif kind_nibble == 0xC0:
+        kind, fields = "program", {"ch": ch, "program": d1}
+    elif kind_nibble == 0xD0:
+        kind, fields = "aftertouch", {"ch": ch, "val": d1}
+    else:  # 0xE0 pitch bend
+        kind, fields = "pitch_bend", {"ch": ch, "val": (d2 << 7) | d1}
+    return MidiMessage(timestamp, kind, ch, fields, data[: 1 + need])
+
+
+class MidiStreamParser:
+    """Stateful MIDI 1.0 byte-stream parser separating sysex frames from channel voice messages.
+
+    Real-time bytes (>= 0xF8) are transparent anywhere in the stream (inside sysex or channel messages) and leave
+    running status untouched. A non-realtime status byte inside an unfinished sysex aborts that sysex (counted in
+    `broken_sysex`) and starts the new message, matching the MIDI 1.0 spec.
+    """
+
+    def __init__(self):
+        self.sysex = []
+        self.midi = []
+        self.broken_sysex = 0
+        self._in_sysex = False
+        self._sysex_buf = bytearray()
+        self._running_status = None
+        self._active_status = None
+        self._need = 0
+        self._data = []
+
+    def feed(self, data, now=None):
+        timestamp = time.monotonic() if now is None else now
+        for b in data:
+            if b >= 0xF8:
+                continue  # system real-time: transparent everywhere
+            if b >= 0x80:
+                if self._in_sysex:
+                    if b == 0xF7:
+                        self._sysex_buf.append(0xF7)
+                        self.sysex.append(list(self._sysex_buf))
+                        self._sysex_buf.clear()
+                        self._in_sysex = False
+                        continue
+                    # Any non-realtime status byte aborts an unfinished sysex.
+                    self.broken_sysex += 1
+                    self._sysex_buf.clear()
+                    self._in_sysex = False
+                self._active_status = None
+                self._need = 0
+                self._data.clear()
+                if b == 0xF0:
+                    self._running_status = None
+                    self._in_sysex = True
+                    self._sysex_buf = bytearray([0xF0])
+                elif b == 0xF7:
+                    self._running_status = None
+                elif b >= 0xF1:
+                    self._running_status = None
+                    self._active_status = b
+                    self._need = MIDI_COMMON_DATA_LEN.get(b, 0)
+                else:
+                    self._running_status = b
+                    self._active_status = b
+                    self._need = MIDI_CHANNEL_DATA_LEN[b & 0xF0]
+            else:
+                if self._in_sysex:
+                    self._sysex_buf.append(b)
+                    continue
+                if self._active_status is None and self._running_status is not None:
+                    self._active_status = self._running_status
+                    self._need = MIDI_CHANNEL_DATA_LEN[self._running_status & 0xF0]
+                if self._active_status is None or self._need == 0:
+                    continue
+                self._data.append(b)
+                if len(self._data) == self._need:
+                    if self._active_status < 0xF0:
+                        msg = parse_channel_message(
+                            [self._active_status, *self._data], timestamp
+                        )
+                        if msg is not None:
+                            self.midi.append(msg)
+                    self._data.clear()
+                    self._active_status = None
+                    self._need = 0
+
+
 class RtMidiLink:
     """The last CoreMIDI port named like "Deluge" that is both an input and an output (deluge_ports; port 3 is the one
     the dbt tools use for sysex).
@@ -169,13 +307,16 @@ class RtMidiLink:
     Real-time MIDI (clock, Start, Continue, Stop, song position) goes out on the first Deluge port instead (Port 1):
     the firmware builds upstream USB port 3 with clock input off (upstreamUSBMIDICable3 in midi_device_manager.cpp)
     and the MIDI DEVICES menu doesn't list it, so clock and transport sent to Port 3 are dropped. Port 1's CLOCK IN is
-    on by default.
+    on by default. Outgoing channel voice messages from the Deluge also arrive on Port 1, so we open its input too
+    when it differs from Port 3.
     """
 
     def __init__(self, quiet=False):
         import rtmidi
 
         self.mi, self.mo = rtmidi.MidiIn(), rtmidi.MidiOut()
+        self.midi = []
+        self.broken_sysex = 0
         ins, outs = self.mi.get_ports(), self.mo.get_ports()
         if not quiet:
             print("MIDI in :", ins)
@@ -193,6 +334,11 @@ class RtMidiLink:
         self.mi.ignore_types(sysex=False, timing=True, active_sense=True)
         self.mi.open_port(di[-1])
         self.mo.open_port(do[-1])
+        self.midi_in = None
+        if di[0] != di[-1]:
+            self.midi_in = rtmidi.MidiIn()
+            self.midi_in.ignore_types(sysex=True, timing=True, active_sense=True)
+            self.midi_in.open_port(di[0])
         self.clock_out = self.mo
         if do[0] != do[-1]:
             self.clock_out = rtmidi.MidiOut()
@@ -207,9 +353,26 @@ class RtMidiLink:
                 outs[do[0]],
             )
 
+    def _record_midi(self, data):
+        if data and 0x80 <= data[0] <= 0xEF:
+            msg = parse_channel_message(data)
+            if msg is not None:
+                self.midi.append(msg)
+
+    def drain(self):
+        """Drains pending channel voice messages from Port 1 without consuming sysex from Port 3."""
+        if self.midi_in is not None:
+            while True:
+                m = self.midi_in.get_message()
+                if not m:
+                    break
+                self._record_midi(m[0])
+
     def close(self):
         self.mi.close_port()
         self.mo.close_port()
+        if self.midi_in is not None:
+            self.midi_in.close_port()
         if self.clock_out is not self.mo:
             self.clock_out.close_port()
 
@@ -227,10 +390,12 @@ class RtMidiLink:
         """The next sysex message, or None after `timeout` seconds."""
         end = time.time() + timeout
         while True:
+            self.drain()
             m = self.mi.get_message()
             if m:
                 if m[0][:1] == [0xF0]:
                     return m[0]
+                self._record_midi(m[0])
                 continue
             if time.time() >= end:
                 return None
@@ -245,7 +410,15 @@ class UdpLink:
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("127.0.0.1", listen))
         self.addr = ("127.0.0.1", send)
-        self.buf = bytearray()
+        self.parser = MidiStreamParser()
+
+    @property
+    def midi(self):
+        return self.parser.midi
+
+    @property
+    def broken_sysex(self):
+        return self.parser.broken_sysex
 
     def send(self, msg):
         self.sock.sendto(bytes(msg), self.addr)
@@ -253,20 +426,24 @@ class UdpLink:
     def send_midi(self, msg):
         self.send(msg)  # delugemu's DIN port takes clock and transport
 
+    def drain(self):
+        """Reads any datagrams already waiting on the socket without blocking."""
+        self.sock.settimeout(0.0)
+        while True:
+            try:
+                data, _ = self.sock.recvfrom(65536)
+            except (BlockingIOError, TimeoutError):
+                return
+            self.parser.feed(data)
+
     def close(self):
         self.sock.close()
 
     def receive(self, timeout):
         end = time.time() + timeout
         while True:
-            start = self.buf.find(0xF0)
-            stop = self.buf.find(0xF7, start) if start >= 0 else -1
-            if stop >= 0:
-                msg = list(self.buf[start : stop + 1])
-                del self.buf[: stop + 1]
-                return msg
-            if start < 0:
-                self.buf.clear()
+            if self.parser.sysex:
+                return self.parser.sysex.pop(0)
             left = end - time.time()
             if left <= 0:
                 return None
@@ -275,8 +452,7 @@ class UdpLink:
                 data, _ = self.sock.recvfrom(65536)
             except TimeoutError:
                 return None
-            # Real-time bytes (clock and so on) may sit inside a sysex message on DIN.
-            self.buf += bytes(b for b in data if b < 0xF8)
+            self.parser.feed(data)
 
 
 # ---- Test port client ----
@@ -304,7 +480,18 @@ class TestPort:
         self.hardware_only_skipped = 0
         self.key = [] if key is None else [0x00] + pack_8to7(key.to_bytes(4, "little"))
         self.seq = 0
-        self.events, self.log = [], []
+        self.events, self.log, self.midi = [], [], []
+        self._link_midi_seen = 0
+
+    def drain_midi(self):
+        """Pulls any newly captured channel voice messages from the link into self.midi."""
+        drain = getattr(self.link, "drain", None)
+        if drain is not None:
+            drain()
+        link_midi = getattr(self.link, "midi", None)
+        if link_midi is not None and len(link_midi) > self._link_midi_seen:
+            self.midi.extend(link_midi[self._link_midi_seen :])
+            self._link_midi_seen = len(link_midi)
 
     def _next_seq(self):
         self.seq = (self.seq + 1) & 0x7F
@@ -325,14 +512,17 @@ class TestPort:
         end = time.time() + timeout
         while time.time() < end:
             msg = self.link.receive(end - time.time())
+            self.drain_midi()
             if msg is None:
                 break
             if not self._collect(msg) and match(msg):
                 return msg
+        self.drain_midi()
         return None
 
     def pump(self, seconds):
         self.receive_until(lambda m: False, seconds)
+        self.drain_midi()
 
     def poll(self, fetch, done, timeout, step=0.1, retry_no_reply=False):
         """Calls fetch() until done(result) or `timeout` seconds pass, pumping in between. Returns the last result.
@@ -653,6 +843,152 @@ def _match_label(i, searched_from, matched_where):
     if i < searched_from:
         return f" (before {matched_where}'s match)"
     return ""
+
+
+MIDI_KIND_FIELDS = {
+    "note_on": ("ch", "note", "vel"),
+    "note_off": ("ch", "note", "vel"),
+    "cc": ("ch", "cc", "val"),
+    "program": ("ch", "program"),
+    "aftertouch": ("ch", "val"),
+    "poly_pressure": ("ch", "note", "val"),
+    "pitch_bend": ("ch", "val"),
+}
+MIDI_FIELD_BOUNDS = {
+    "ch": (1, 16),
+    "note": (0, 127),
+    "vel": (0, 127),
+    "cc": (0, 127),
+    "val": (0, 16383),
+    "program": (0, 127),
+}
+
+
+def _parse_int_field(arg, where, bounds):
+    key, _, raw = arg.partition("=")
+    if key not in bounds:
+        raise ValueError(f"{where}: unknown midi field {key!r}")
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{where}: bad integer in {arg!r}") from None
+    lo, hi = bounds[key]
+    if value < lo or (hi is not None and value > hi):
+        raise ValueError(f"{where}: {arg!r} out of range ({lo}..{hi})")
+    return key, value
+
+
+def _parse_midi_filter(args, where):
+    """Parses [KIND] [KEY=VALUE ...] for expect midi / no_midi. Returns a predicate matching a MidiMessage."""
+    args = list(args)
+    kind = None
+    if args and "=" not in args[0]:
+        kind = args.pop(0)
+        if kind not in MIDI_KIND_FIELDS:
+            raise ValueError(f"{where}: unknown midi message kind {kind!r}")
+    allowed = MIDI_KIND_FIELDS[kind] if kind is not None else tuple(MIDI_FIELD_BOUNDS)
+    bounds = {k: MIDI_FIELD_BOUNDS[k] for k in allowed}
+    if kind in ("cc", "aftertouch", "poly_pressure") and "val" in bounds:
+        bounds["val"] = (0, 127)
+    filters = {}
+    for arg in args:
+        if "=" not in arg:
+            raise ValueError(f"{where}: bad midi filter {arg!r}")
+        key, value = _parse_int_field(arg, where, bounds)
+        filters[key] = value
+
+    def matches(msg):
+        if kind is not None and msg.kind != kind:
+            return False
+        for k, v in filters.items():
+            if msg.fields.get(k) != v:
+                return False
+        return True
+
+    return matches
+
+
+def _parse_midi_balanced(args, where):
+    """Parses [ch=N] [note=N] [min=N] for expect midi_balanced. Returns (ch, note, min_notes)."""
+    bounds = {"ch": (1, 16), "note": (0, 127), "min": (0, None)}
+    parsed = {}
+    for arg in args:
+        if "=" not in arg:
+            raise ValueError(f"{where}: bad midi_balanced option {arg!r}")
+        key, value = _parse_int_field(arg, where, bounds)
+        parsed[key] = value
+    return parsed.get("ch"), parsed.get("note"), parsed.get("min", 0)
+
+
+def _drain_midi(port):
+    """Drains pending MIDI from `port` if it supports MIDI capture, and returns its MIDI list (or an empty tuple)."""
+    drain = getattr(port, "drain_midi", None)
+    if drain is not None:
+        drain()
+    return getattr(port, "midi", ())
+
+
+def _broken_sysex(port):
+    return getattr(getattr(port, "link", None), "broken_sysex", 0)
+
+
+def _expect_midi(port, matches, since, timeout):
+    """The index after the first captured MIDI message past `since` that `matches`, or None if none arrives in time."""
+
+    def find():
+        midi = _drain_midi(port)
+        return next(
+            (i + 1 for i in range(since, len(midi)) if matches(midi[i])),
+            None,
+        )
+
+    return port.poll(find, lambda i: i is not None, timeout)
+
+
+def _midi_balance_state(port, since, ch, note):
+    """(note_ons, note_offs, unbalanced) over port.midi[since:] matching optional `ch` and `note`."""
+    midi = _drain_midi(port)
+    note_ons = 0
+    note_offs = 0
+    balance = collections.defaultdict(int)
+    for msg in midi[since:]:
+        if msg.kind not in ("note_on", "note_off"):
+            continue
+        if ch is not None and msg.ch != ch:
+            continue
+        msg_note = msg.fields["note"]
+        if note is not None and msg_note != note:
+            continue
+        if msg.kind == "note_on":
+            note_ons += 1
+            balance[(msg.ch, msg_note)] += 1
+        else:
+            note_offs += 1
+            balance[(msg.ch, msg_note)] -= 1
+    unbalanced = sorted((k, v) for k, v in balance.items() if v != 0)
+    return note_ons, note_offs, unbalanced
+
+
+def _expect_midi_balanced(port, since, ch, note, min_notes, timeout):
+    """Polls until every note_on matching `ch`/`note` since `since` has its note_off and at least `min_notes` came."""
+
+    def check():
+        return _midi_balance_state(port, since, ch, note)
+
+    def done(result):
+        note_ons, _, unbalanced = result
+        return note_ons >= min_notes and not unbalanced
+
+    note_ons, note_offs, unbalanced = port.poll(check, done, timeout)
+    return done((note_ons, note_offs, unbalanced)), note_ons, note_offs, unbalanced
+
+
+def _recent_midi(port, since):
+    """The last RECENT_EVENTS captured MIDI messages from `since` on, as "  got ..." lines."""
+    msgs = _drain_midi(port)[since:]
+    if not msgs:
+        return ["  got no midi message"]
+    return [f"  got {m.format()}" for m in msgs[-RECENT_EVENTS:]]
 
 
 def _expect_oled_changed(port, frame, timeout):
@@ -1118,6 +1454,21 @@ def run_script(port, lines, out=print, on_start_state=None):
                                                    it takes since=mark
       midi HEX...                                  sends one MIDI message from the host, e.g. "midi 90 3c 64", once
                                                    the firmware has run every queued event
+      midi_clear                                   waits for the queue, drains pending outgoing MIDI, and clears the
+                                                   window for expect midi, expect no_midi and expect midi_balanced
+      expect midi [KIND] [KEY=VALUE ...] [since=mark] [within=S]
+                                                   polls until a captured outgoing channel voice message arrives after
+                                                   the previous expect midi match (or since mark). KIND is one of
+                                                   note_on, note_off (0x8n or 0x9n vel=0), cc, program, aftertouch,
+                                                   poly_pressure, pitch_bend; KEYs are ch (1-16), note, vel, cc, val,
+                                                   program
+      expect no_midi [KIND] [KEY=VALUE ...] [since=mark] [within=S]
+                                                   passes if no matching outgoing MIDI message arrives for S seconds
+                                                   after the queue drains, counted the same way as expect no_event
+      expect midi_balanced [ch=N] [note=N] [min=N] [since=mark] [within=S]
+                                                   passes when every note_on on the filtered channel/note since
+                                                   start_state or the last midi_clear (or mark) has a matching note_off
+                                                   (net 0 per (ch, note)) and at least min note_ons arrived
       clock BPM | clock off                        starts (or stops) sending MIDI clock from the host in the
                                                    background, 24 a quarter note, until "clock off" or the end
       snapshot                                     keeps the current OLED frame
@@ -1128,7 +1479,7 @@ def run_script(port, lines, out=print, on_start_state=None):
     reason the script doesn't test. With none dropped, nothing is printed or counted.
     Expects time out after 5 s unless they end in within=SECONDS. A timeout needs the keyword: a bare trailing number
     is part of TEXT ("expect event gen_peek 2" matches line 2), and makes a KEY=VALUE or oled_changed expect a script
-    error. since=mark goes only with "event" and "no_event". Expects and snapshots first wait until the firmware has
+    error. since=mark goes with "event", "no_event", "midi", "no_midi" and "midi_balanced". Expects and snapshots first wait until the firmware has
     run every queued event, waits, encoder turns and song loads included: up to IDLE_TIMEOUT, or an expect's within=
     if longer (give the expect after a load one). within= counts from the expect line, that wait included, so a
     failing expect ends about S after it starts; "no_event" alone watches its whole S after the wait. When the wait
@@ -1254,11 +1605,15 @@ def _run_lines(
 ):
     counts = ScriptCounts() if counts is None else counts
     frame, events_seen = None, len(port.events)
-    # Test events the firmware dropped after each start_state, and its events_dropped at the last one.
+    midi_len = len(_drain_midi(port))
+    midi_from, midi_seen = midi_len, midi_len
+    # Test events the firmware dropped and broken DIN sysex frames after each start_state.
     dropped, dropped_from = 0, None
+    broken, broken_from = 0, None
     # Where the script's own events start (after its start_state), and the line of the last "expect event" match.
     script_events_from, matched_where = events_seen, None
     mark = None  # where "mark" left the search for "expect event ... since=mark"
+    midi_mark = None  # where "mark" left the search for "expect midi ... since=mark"
     # State values "keep" kept, for "expect KEY=kept"; "events": (TEXT, its pattern, events) "keep events" kept. The
     # pattern is kept too, so "expect events kept" reads the captures as "keep events" did.
     kept = {}
@@ -1329,6 +1684,8 @@ def _run_lines(
         elif word == "start_state":
             if dropped_from is not None:
                 dropped += _dropped_since(dropped_from, _events_dropped(port))
+            if broken_from is not None:
+                broken += max(0, _broken_sysex(port) - broken_from)
             ok, detail = to_start_state(
                 port,
                 warn=lambda text, where=where: out(
@@ -1337,7 +1694,10 @@ def _run_lines(
             )
             # What start_state caused isn't the script's, its drops included: so first its events are sent.
             dropped_from = _events_dropped(port)
+            midi_len = len(_drain_midi(port))
+            broken_from = _broken_sysex(port)
             events_seen = len(port.events)
+            midi_from, midi_seen, midi_mark = midi_len, midi_len, None
             script_events_from, matched_where, mark, kept = events_seen, None, None, {}
             captured = {}
             if on_start_state is not None:
@@ -1352,6 +1712,11 @@ def _run_lines(
         elif word == "midi":
             port.wait_idle()
             port.link.send_midi([int(b, 16) for b in rest.split()])
+        elif word == "midi_clear":
+            if rest:
+                raise ValueError(f"{where}: bad midi_clear {line!r}")
+            port.wait_idle()
+            midi_from = midi_seen = len(_drain_midi(port))
         elif word == "clock":
             port.wait_idle()
             if rest == "off":
@@ -1365,10 +1730,12 @@ def _run_lines(
                 # The state reply that says every queued event is sent comes after those events on the link
                 port.wait_sent()
                 mark = len(port.events)
+                midi_mark = len(_drain_midi(port))
             elif rest:
                 raise ValueError(f"{where}: bad mark {line!r}")
             else:
                 mark = events_seen
+                midi_mark = midi_seen
         elif word == "keep" and rest.split()[:1] == ["events"]:
             text = rest.partition(" ")[2].strip()
             if mark is None:
@@ -1408,9 +1775,15 @@ def _run_lines(
                 if args[:1] != ["event"]:
                     raise ValueError(f"{where}: bad expect {line!r}")
                 what, args = "event", args[1:]
-            if since_mark and what not in ("event", "no_event"):
+            if since_mark and what not in (
+                "event",
+                "no_event",
+                "midi",
+                "no_midi",
+                "midi_balanced",
+            ):
                 raise ValueError(
-                    f"{where}: since=mark only goes with expect event or no_event"
+                    f"{where}: since=mark only goes with expect event, no_event, midi, no_midi or midi_balanced"
                 )
             if since_mark and mark is None:
                 raise ValueError(f"{where}: since=mark with no mark since start_state")
@@ -1498,6 +1871,39 @@ def _run_lines(
                     ok = got == wanted
                     if not ok:
                         got_lines = _first_difference(text, wanted, got)
+            elif what == "midi":
+                matches = _parse_midi_filter(args, where)
+                since = midi_mark if since_mark else midi_seen
+                found = _expect_midi(port, matches, since, left)
+                ok = found is not None
+                if ok:
+                    midi_seen = max(midi_seen, found)
+                else:
+                    got_lines = _recent_midi(port, midi_from)
+            elif what == "no_midi":
+                matches = _parse_midi_filter(args, where)
+                since = midi_mark if since_mark else midi_seen
+                found = _expect_midi(port, matches, since, timeout)
+                ok = found is None
+                if not ok:
+                    got_lines = [f"  got {port.midi[found - 1].format()}"]
+            elif what == "midi_balanced":
+                ch, note, min_notes = _parse_midi_balanced(args, where)
+                since = midi_mark if since_mark else midi_from
+                ok, note_ons, note_offs, unbalanced = _expect_midi_balanced(
+                    port, since, ch, note, min_notes, left
+                )
+                if not ok:
+                    parts = [f"got {note_ons} note_on, {note_offs} note_off"]
+                    if unbalanced:
+                        items = ", ".join(
+                            f"ch={c} note={n} {d:+d}" for (c, n), d in unbalanced
+                        )
+                        parts.append(f"unbalanced: {items}")
+                    if note_ons < min_notes:
+                        parts.append(f"need min={min_notes}")
+                    extra = f" ({'; '.join(parts[1:])})" if len(parts) > 1 else ""
+                    got_lines = [f"  {parts[0]}{extra}"]
             elif "=" in what and not args:
                 key, _, expected = what.partition("=")
                 if expected == "kept":
@@ -1514,7 +1920,7 @@ def _run_lines(
             if (
                 not ok
                 and missing is None
-                and what != "no_event"
+                and what not in ("no_event", "no_midi")
                 and LAST_LOOK < waited
                 and timeout <= waited + LAST_LOOK
             ):
@@ -1546,6 +1952,16 @@ def _run_lines(
             f"FAIL end: {dropped} test events dropped since start_state: the firmware's event queue was full, so an"
             " expect may have failed, or an expect no_event passed, for want of its event (test_events_dropped"
             " marks the place in the log)"
+        )
+        counts.failed += 1
+        counts.total += 1
+    if broken_from is not None:
+        _drain_midi(port)
+        broken += max(0, _broken_sysex(port) - broken_from)
+    if broken > 0:
+        out(
+            f"FAIL end: {broken} broken sysex frames since start_state: a non-realtime status byte landed inside"
+            " a sysex frame on DIN"
         )
         counts.failed += 1
         counts.total += 1
