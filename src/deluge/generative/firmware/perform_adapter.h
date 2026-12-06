@@ -338,12 +338,15 @@ private:
 	void swapIn(Song* song, const Roster& roster);
 	/// Bitmask of stock MIDI channels (0..15) routed in the playing and outgoing rosters.
 	[[nodiscard]] uint16_t routedMidiChannels() const;
+	/// Bitmask of stock MIDI channels (0..15) routed to MIDI parts that send sound-control CCs (pitched + Drums).
+	[[nodiscard]] uint16_t routedMidiCcChannels() const;
 	/// Forgets Perform's song, roster and Generator, as the teardown starts.
 	void dropSong();
 	/// The teardown's task couldn't start: Perform's song is still whole and current, and Perform carries on.
 	void undoLeave() {
 		keepLog_ = false;
 		leaveMidiChannels_ = 0;
+		leaveMidiCcChannels_ = 0;
 		steering_.undoLeave();
 	}
 
@@ -389,6 +392,9 @@ private:
 	/// Routed MIDI channels (bitmask 0..15) snapshotted at leave() before playback stop may commit a queued
 	/// transition, so dropSong() sends All Notes Off (CC 123) once per routed channel (spec §10.8).
 	uint16_t leaveMidiChannels_ = 0;
+	/// Routed MIDI channels with sound controls (pitched + Drums) snapshotted at leave(), so dropSong() resets each
+	/// mapped CC to 64 once before CC 123 (spec §10.8).
+	uint16_t leaveMidiCcChannels_ = 0;
 #if ENABLE_SYSEX_TEST
 	/// H2 (spec §20): the next step at which the live ramps' cost is reported.
 	int32_t nextH2Report_ = 0;

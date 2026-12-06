@@ -96,6 +96,10 @@ void OutputSink::play(const Event& event) {
 		}
 		reportRiserTiming(event);
 #endif
+		// Flush coalesced MIDI sound-control CCs for this step before any NoteOn at tick >= 0 (spec §10.8).
+		if (event.tick >= 0) {
+			soundControls.flushMidiCcs();
+		}
 		note(roster, event, true);
 		break;
 	case EventKind::NoteOff:
