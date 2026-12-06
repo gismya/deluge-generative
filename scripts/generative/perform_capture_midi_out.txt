@@ -123,15 +123,16 @@ expect root_ui=arranger within=10
 expect playing=false
 
 midi_clear
+mark now
 button PLAY down
 wait 50
 button PLAY up
 expect playing=true within=5
-expect midi note_on ch=10 note=36 within=10
-expect midi note_on ch=2 within=10
-expect no_midi note_on ch=6 within=0.5
-expect no_midi cc ch=10 within=0.5
-expect no_midi cc ch=2 within=0.5
+expect midi note_on ch=10 note=36 since=mark within=10
+expect midi note_on ch=2 since=mark within=10
+expect midi cc ch=2 cc=74 since=mark within=10
+expect no_midi note_on ch=6 since=mark within=0.5
+expect no_midi cc ch=10 since=mark within=0.5
 button PLAY down
 wait 50
 button PLAY up

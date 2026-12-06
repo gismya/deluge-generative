@@ -28,6 +28,7 @@
 
 class AutoParam;
 class InstrumentClip;
+class MIDIParamCollection;
 class NoteRow;
 class ParamManager;
 class Song;
@@ -152,9 +153,12 @@ private:
 	/// it had none, so the clip plays its old value before `tick`.
 	bool writeEdit(AutoParam& param, ParamManager& manager, int32_t collection, int32_t slot, int32_t start,
 	               int32_t tick, int32_t from, int32_t value);
-	/// Whether `part` is one of the genre's parts and routed to MIDI (§10.8): it gets no automation, no Output
-	/// settings and no setting tracks.
+	/// Whether `part` is one of the genre's parts and routed to MIDI (§10.8): it gets no Output settings or setting
+	/// tracks, and pitched MIDI parts write mapped sound controls as stock MIDI clip CC automation (§15.6).
 	[[nodiscard]] bool midiPart(int32_t part) const;
+	/// The MIDIParamCollection and CC number (`ccOut`) to automate for `automated` on a pitched MIDI part, or nullptr
+	/// if per-lane, extra-lane, Kit MIDI, unmapped (OFF), or shadowed by an earlier control on the same CC.
+	[[nodiscard]] MIDIParamCollection* midiCollectionFor(const compose::Automated& automated, uint8_t& ccOut) const;
 	/// Where `target`'s clip starts now: a part's newest segment, or the song's start for the song's params.
 	[[nodiscard]] int32_t startOf(uint8_t target) const;
 	void remember(const Command& edit);

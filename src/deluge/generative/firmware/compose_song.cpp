@@ -18,9 +18,11 @@
 #include "generative/firmware/compose_song.h"
 #include "generative/core/output_settings.h"
 #include "generative/firmware/log_header.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/settings_tracker.h"
 #include "generative/firmware/sound_controls.h"
 #include "generative/perform/riser_timing.h"
+#include "generative/perform/sound_mapping.h"
 #include "generative/runner/runner.h"
 #include "io/midi/test_port.h"
 #include "memory/general_memory_allocator.h"
@@ -31,6 +33,8 @@
 #include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "modulation/midi/midi_param.h"
+#include "modulation/midi/midi_param_collection.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_set.h"
 #include "processing/sound/sound_instrument.h"
@@ -147,6 +151,22 @@ bool ComposeSong::midiPart(int32_t part) const {
 	return part >= 0 && part < partCount(*genre_) && roster_->parts[part].isMidi();
 }
 
+MIDIParamCollection* ComposeSong::midiCollectionFor(const compose::Automated& automated, uint8_t& ccOut) const {
+	if (automated.lane != Lane::None || automated.extra || !midiPart(automated.part)) {
+		return nullptr;
+	}
+	const PartOutput& part = roster_->parts[automated.part];
+	if (part.output == nullptr || part.clip == nullptr || part.output->type != OutputType::MIDI_OUT) {
+		return nullptr; // stock Kit clips hold no MIDIParamCollection
+	}
+	const MidiCcMap& ccs = midiRouting.routing().ccs;
+	if (!ccs.ownsControl(automated.control)) {
+		return nullptr;
+	}
+	ccOut = ccs.cc(automated.control).ccNumber();
+	return part.clip->paramManager.getMIDIParamCollection();
+}
+
 int32_t ComposeSong::startOf(uint8_t target) const {
 	if (target >= kMaxParts || newest_[target] < 0) {
 		return songStart_;
@@ -244,11 +264,30 @@ void ComposeSong::note(const compose::Note& note) {
 }
 
 void ComposeSong::node(const compose::Automated& automated, const compose::Node& node) {
-	if (error_ != Error::NONE || midiPart(automated.part)) {
+	if (error_ != Error::NONE) {
 		return;
 	}
 	// The part's lanes end at each cut (ClipBuilder::cutPart()), so a node is for the clip it is bound to now.
 	const int32_t tick = std::max<int32_t>(node.tick - startOf(automated.part), 0);
+	if (midiPart(automated.part)) {
+		uint8_t cc = 0;
+		MIDIParamCollection* collection = midiCollectionFor(automated, cc);
+		if (collection == nullptr) {
+			return;
+		}
+		MIDIParam* midiParam = collection->params.getOrCreateParamFromCC(cc, 0, true);
+		if (midiParam == nullptr) {
+			fail(Error::INSUFFICIENT_RAM);
+			return;
+		}
+		const int32_t value = perform::midiCcToAutoParam(perform::midiCcValue(node.value));
+		if (midiParam->param.setNodeAtPos(tick, value, node.interpolated) < 0) {
+			fail(Error::INSUFFICIENT_RAM);
+			return;
+		}
+		nodes_++;
+		return;
+	}
 	if (!soundControls.writeNode(automated.part, automated.lane, automated.control, automated.extra, tick, node.value,
 	                             node.interpolated)) {
 		fail(Error::INSUFFICIENT_RAM);
@@ -258,7 +297,20 @@ void ComposeSong::node(const compose::Automated& automated, const compose::Node&
 }
 
 void ComposeSong::base(const compose::Automated& automated, int16_t value) {
+	if (error_ != Error::NONE) {
+		return;
+	}
 	if (midiPart(automated.part)) {
+		uint8_t cc = 0;
+		MIDIParamCollection* collection = midiCollectionFor(automated, cc);
+		if (collection == nullptr) {
+			return;
+		}
+		const int32_t paramVal = perform::midiCcToAutoParam(perform::midiCcValue(value));
+		MIDIParam* midiParam = collection->params.getOrCreateParamFromCC(cc, 0, paramVal != 0);
+		if (midiParam != nullptr) {
+			midiParam->param.setCurrentValueBasicForSetup(paramVal);
+		}
 		return;
 	}
 	soundControls.writeBase(automated.part, automated.lane, automated.control, automated.extra, value);

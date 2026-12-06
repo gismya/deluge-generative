@@ -82,9 +82,14 @@ def _compose_xml_from_golden(golden_text, midi_routes, synth_presets):
                     for y, vals in sorted(by_pitch.items())
                 )
                 suf_attr = "" if suffix == -1 else f' midiChannelSuffix="{suffix}"'
+                midi_params = (
+                    "<midiParams><param><cc>74</cc>"
+                    "<value>0x000000001000000000000000200000008000000C</value>"
+                    "</param></midiParams>"
+                )
                 clips.append(
                     f'<instrumentClip midiChannel="{stock_ch}"{suf_attr} inKeyMode="1" length="{gold.last_tick}">'
-                    f"<noteRows>{rows}</noteRows></instrumentClip>"
+                    f"{midi_params}<noteRows>{rows}</noteRows></instrumentClip>"
                 )
         elif is_kit:
             is_fx = part == "FX"
@@ -222,6 +227,11 @@ class VerifyComposeSongs(unittest.TestCase):
         two_inst = ' clipInstances="0x000000000000060000000000000006000000060000000001"'
         r1 = f'<noteRow y="36" noteDataWithSplitProb="{_note_data((0, 12, 100))}" />'
         r2 = f'<noteRow y="38" noteDataWithSplitProb="{_note_data((0, 12, 100))}" />'
+        midi_params = (
+            "<midiParams><param><cc>74</cc>"
+            "<value>0x000000001000000000000000200000008000000C</value>"
+            "</param></midiParams>"
+        )
         good = (
             '<?xml version="1.0" encoding="UTF-8"?><song firmwareVersion="c1.3.0">'
             "<instruments>"
@@ -229,8 +239,8 @@ class VerifyComposeSongs(unittest.TestCase):
             f'<midi channel="1" suffix="-1"{two_inst} />'
             "</instruments><sessionClips>"
             f'<instrumentClip instrumentPresetName="DRUMS" inKeyMode="0" length="3072"><noteRows>{r1}</noteRows></instrumentClip>'
-            f'<instrumentClip midiChannel="1" inKeyMode="1" length="1536"><noteRows>{r1}</noteRows></instrumentClip>'
-            f'<instrumentClip midiChannel="1" inKeyMode="0" length="1536"><noteRows>{r2}</noteRows></instrumentClip>'
+            f'<instrumentClip midiChannel="1" inKeyMode="1" length="1536">{midi_params}<noteRows>{r1}</noteRows></instrumentClip>'
+            f'<instrumentClip midiChannel="1" inKeyMode="0" length="1536">{midi_params}<noteRows>{r2}</noteRows></instrumentClip>'
             "</sessionClips></song>"
         )
         results = []
@@ -240,6 +250,15 @@ class VerifyComposeSongs(unittest.TestCase):
         )
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0][1], results)
+
+        # Missing CC 74 automation fails.
+        no_cc = good.replace(midi_params, "")
+        results = []
+        mod.verify_capture_song(
+            FakeFat({mod.CAPTURE_SONG: no_cc}),
+            lambda name, ok: results.append((name, ok)),
+        )
+        self.assertFalse(results[0][1])
 
         # Post-leave ch 6 instead of header ch 2 fails.
         wrong = good.replace('channel="1"', 'channel="5"').replace(

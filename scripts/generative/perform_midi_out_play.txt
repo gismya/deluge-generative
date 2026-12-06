@@ -69,12 +69,15 @@ button SHIFT up
 expect playing=true within=5
 expect event gen_section GROOVE 0 within=10
 
-# Kick on GM note 36 (ch 10), ClosedHat on GM note 42 (ch 10), Bass (ACID) on ch 2 (C minor root C2 = 36), no CCs.
+# Kick on GM note 36 (ch 10), ClosedHat on GM note 42 (ch 10), Bass (ACID) on ch 2 (C minor root C2 = 36), plus
+# initial sound-control CCs on both channels (#586), and no CC 123 while playing.
+expect midi cc ch=10 cc=74 within=10
+expect midi cc ch=2 cc=74 within=10
 expect midi note_on ch=10 note=36 within=10
 expect midi note_on ch=10 note=42 within=10
 expect midi note_on ch=2 note=36 within=10
-expect no_midi cc ch=10 within=0.5
-expect no_midi cc ch=2 within=0.5
+expect no_midi cc ch=10 cc=123 within=0.5
+expect no_midi cc ch=2 cc=123 within=0.5
 
 # Stop: every note-on gets its note-off, and stop sends no CC 123.
 mark now

@@ -26,6 +26,7 @@
 #include "generative/firmware/compose_song.h"
 #include "generative/firmware/current_recipe.h"
 #include "generative/firmware/log_header.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/runner.h"
 #include "generative/firmware/settings_tracker.h"
@@ -189,6 +190,7 @@ private:
 		genre_ = start.recipe.genre;
 		recipe_ = &start.recipe;
 		seed_ = start.seed;
+		midiRouting.ensureLoadedInJob();
 		midiRoutes_ = start.midiRoutes;
 		pieceSong_ = 1;
 		// The piece's names (spec §17.7): the first letter none of whose songs is on the card, so numbers are only
