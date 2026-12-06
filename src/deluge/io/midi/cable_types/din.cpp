@@ -54,10 +54,14 @@ void MIDICableDINPorts::sendSysex(const uint8_t* data, int32_t len) {
 		return;
 	}
 
-	// NB: beware of MIDI_TX_BUFFER_SIZE
+	// Generative mode (F21, spec §10.8): the MIDI/gate output timer ISR writes to this buffer too. Guard the whole
+	// frame so an ISR message can't land mid-sysex, and drop the frame whole if it won't fit (leaving one byte free
+	// so a full buffer doesn't look empty), as MidiEngine::sendSerialMidi() does. bufferMIDIUart() never waits.
+	CriticalSectionGuard guard;
+	if (uartGetTxBufferSpace(UART_ITEM_MIDI) <= len) {
+		return;
+	}
 	for (int32_t i = 0; i < len; i++) {
-		// The MIDI/gate output timer ISR writes to this buffer too
-		CriticalSectionGuard guard;
 		bufferMIDIUart(data[i]);
 	}
 }
