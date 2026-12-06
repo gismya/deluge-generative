@@ -195,6 +195,7 @@ class Hardware(Repo):
         self.write(
             G + "perform_timing.txt", "# needs: a Deluge for its timings\nstart_state\n"
         )
+        self.write(G + "perform_emu_only.txt", "# needs: delugemu\nstart_state\n")
         self.assertEqual(
             [os.path.basename(s) for s in covers.hardware_scripts(self.here)],
             [

@@ -492,6 +492,13 @@ class TestPort:
         self.events, self.log, self.midi = [], [], []
         self._link_midi_seen = 0
 
+    def rebind(self, link):
+        """Points the port at a new link (delugemu restarted): a fresh sequence and no MIDI seen on it yet. The MIDI
+        already collected stays in self.midi."""
+        self.link = link
+        self.seq = 0
+        self._link_midi_seen = 0
+
     def drain_midi(self):
         """Pulls any newly captured channel voice messages from the link into self.midi."""
         drain = getattr(self.link, "drain", None)
@@ -1123,23 +1130,26 @@ START_STATE_STEPS = (
 NEEDS = re.compile(r"^# needs:(.*)$", re.MULTILINE)
 # "# needs: card DIR (why)": the folder, relative to the script's, that test_port_emu.py builds its card from
 NEEDS_CARD = re.compile(r"^ card (\S+)")
+# "# needs: delugemu (why)": runs in delugemu (e.g. uses "restart"), skipped on a real Deluge
+NEEDS_DELUGEMU = re.compile(r"^ delugemu\b")
 ScriptNeeds = collections.namedtuple("ScriptNeeds", "delugemu card")
 
 
 def script_needs(path, text=None):
     """What the script at `path` needs from where it runs, from its "# needs: ..." lines, as ScriptNeeds: whether
-    delugemu can run it (no needs line, or only card ones), and the card overlay folder delugemu runs it on, or None
-    for the factory card. `text` is the script's text, if the caller has read it already. Raises ValueError for a
-    script with more than one card line."""
+    delugemu can run it (no needs line, or only card/delugemu ones), and the card overlay folder delugemu runs it on,
+    or None for the factory card. `text` is the script's text, if the caller has read it already. Raises ValueError for
+    a script with more than one card line."""
     if text is None:
         with open(path) as fh:
             text = fh.read()
     needs = NEEDS.findall(text)
     cards = [m.group(1) for m in map(NEEDS_CARD.match, needs) if m]
+    emu_only = sum(1 for n in needs if NEEDS_DELUGEMU.match(n))
     if len(cards) > 1:
         raise ValueError(f'{path}: more than one "# needs: card" line: {cards}')
     card = os.path.join(os.path.dirname(path), *cards[0].split("/")) if cards else None
-    return ScriptNeeds(len(cards) == len(needs), card)
+    return ScriptNeeds(len(cards) + emu_only == len(needs), card)
 
 
 # "# writes: GLOB": a file the script may leave in a watched card folder (CARD_WATCHED), the rest of the line one glob
@@ -1363,7 +1373,7 @@ class ScriptStopped(RuntimeError):
         return self.failed + 1, self.total + 1, str(self)
 
 
-def run_script(port, lines, out=print, on_start_state=None):
+def run_script(port, lines, out=print, on_start_state=None, on_restart=None):
     r"""Runs a test script against a TestPort. Returns (failed, total) expects. After each start_state, it calls
     on_start_state(index), if given, with the index into port.events after what that start_state caused.
 
@@ -1519,7 +1529,13 @@ def run_script(port, lines, out=print, on_start_state=None):
     lost_link = False
     try:
         return _run_lines(
-            port, lines, out, clock, on_start_state=on_start_state, counts=counts
+            port,
+            lines,
+            out,
+            clock,
+            on_start_state=on_start_state,
+            on_restart=on_restart,
+            counts=counts,
         )
     except STOP_ERRORS as exc:
         lost_link = _link_gone(exc)
@@ -1591,7 +1607,7 @@ def last_events(events, seen):
     ]
 
 
-def run_one_script(port, script, out=print, events=None):
+def run_one_script(port, script, out=print, events=None, on_restart=None):
     """Runs the script file `script` on `port`, as the hardware session and delugemu runs do. Its lines go to out(),
     then "event ..." for each test event the compiled regex `events` matches (script_events()). A script an error
     stops also prints its last events of any kind (last_events()). Returns (failed, total); raises ScriptStopped,
@@ -1604,7 +1620,13 @@ def run_one_script(port, script, out=print, events=None):
     starts = []  # where port.events stood after each start_state
     stopped = True
     try:
-        result = run_script(port, lines, out=out, on_start_state=starts.append)
+        result = run_script(
+            port,
+            lines,
+            out=out,
+            on_start_state=starts.append,
+            on_restart=on_restart,
+        )
         stopped = False
         return result
     finally:
@@ -1623,7 +1645,14 @@ HARDWARE_ONLY = "hardware_only"
 
 
 def _run_lines(
-    port, lines, out, clock, stop_on_fail=False, on_start_state=None, counts=None
+    port,
+    lines,
+    out,
+    clock,
+    stop_on_fail=False,
+    on_start_state=None,
+    on_restart=None,
+    counts=None,
 ):
     counts = ScriptCounts() if counts is None else counts
     frame, events_seen = None, len(port.events)
@@ -1701,8 +1730,32 @@ def _run_lines(
             "compose",
             "check",
             "next",
+            "midi_out",
         ):
             port.inject(line)
+        elif word == "restart":
+            if rest:
+                raise ValueError(f"{where}: bad restart {line!r}")
+            if on_restart is None:
+                raise ValueError(f"{where}: restart requires delugemu")
+            port.wait_idle()
+            clock.stop()
+            if dropped_from is not None:
+                dropped += _dropped_since(dropped_from, _events_dropped(port))
+            if broken_from is not None:
+                broken += max(0, _broken_sysex(port) - broken_from)
+            on_restart()
+            clock.link = port.link
+            if dropped_from is not None:
+                dropped_from = _events_dropped(port)
+            if broken_from is not None:
+                broken_from = _broken_sysex(port)
+            midi_len = len(_drain_midi(port))
+            midi_from, midi_seen, midi_mark = midi_len, midi_len, None
+            events_seen = len(port.events)
+            mark = None
+            out(f"PASS {where}: restart")
+            counts.total += 1
         elif word == "start_state":
             if dropped_from is not None:
                 dropped += _dropped_since(dropped_from, _events_dropped(port))

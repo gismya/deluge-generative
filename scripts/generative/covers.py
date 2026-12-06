@@ -229,6 +229,9 @@ BUILDERS = {
     "gen_mark": ("src/deluge/generative/perform/capture.*",),  # the MarkOutcome's name
     "gen_menu": (),
     "gen_menu_cancel_change": (),
+    "gen_midi_out": ("src/deluge/generative/core/midi_routing.*",),
+    "gen_midi_out_load": (),
+    "gen_midi_out_row": ("src/deluge/generative/core/midi_routing.*",),
     "gen_octave_landed": (),
     "gen_octave_popup": (
         "src/deluge/generative/perform/queue_text.*",
@@ -303,10 +306,10 @@ RELAYS = {
         "src/deluge/generative/firmware/sound_swaps.*",
     ),
 }
-# "# needs:" text a hardware session can't give: a delugemu card overlay, the leak check's runner, a person at the
-# Deluge (someone listening, or someone to pull its power).
+# "# needs:" text a hardware session can't give: a delugemu card overlay, delugemu-only commands (restart), the leak
+# check's runner, a person at the Deluge (someone listening, or someone to pull its power).
 NOT_ON_HARDWARE = re.compile(
-    r"^# needs: (card |gen_emu\.py|.*\bsomeone\b)", re.MULTILINE
+    r"^# needs: (card |delugemu\b|gen_emu\.py|.*\bsomeone\b)", re.MULTILINE
 )
 
 

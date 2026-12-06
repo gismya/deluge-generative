@@ -1,0 +1,164 @@
+/*
+ * Copyright © 2026 Lars Johansson
+ *
+ * This file is part of The Synthstrom Audible Deluge Firmware.
+ *
+ * The Synthstrom Audible Deluge Firmware is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with this program.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// MIDI routing (spec §10.8): twelve rows (six roles × first and second part in a roster), each OFF or MIDI channel
+// 1–16, stored in `GENERATIVE/MIDI OUT.XML`. Portable, so the harness tests the same mapping and file format.
+//
+//   <?xml version="1.0" encoding="UTF-8"?>
+//   <midiOut>
+//   	<route
+//   		row="drums"
+//   		channel="10" />
+//   	<route
+//   		row="pad2"
+//   		channel="3" />
+//   </midiOut>
+//
+// When every row is OFF the file holds no <route> elements (`<midiOut>\n</midiOut>`).
+
+#pragma once
+
+#include "generative/core/types.h"
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+namespace deluge::generative {
+
+struct Genre;
+
+/// One row's or part's MIDI route: OFF or a 1-based MIDI channel (1..16).
+/// Keeps UI channels (1..16) apart from stock's 0-based channels (0..15): stockChannel() is the one conversion.
+struct MidiRoute {
+	static constexpr uint8_t kOff = 0;
+	static constexpr uint8_t kMinChannel = 1;
+	static constexpr uint8_t kMaxChannel = 16;
+
+	uint8_t value = kOff; ///< 0 = OFF, 1..16 = 1-based MIDI channel. Zero-init is OFF (safe in .sdram_bss).
+
+	[[nodiscard]] static constexpr MidiRoute off() { return {kOff}; }
+	[[nodiscard]] static constexpr MidiRoute channel(int32_t oneBased) {
+		return oneBased >= kMinChannel && oneBased <= kMaxChannel ? MidiRoute{static_cast<uint8_t>(oneBased)} : off();
+	}
+	[[nodiscard]] static constexpr MidiRoute fromUiValue(int32_t uiValue) { return channel(uiValue); }
+
+	[[nodiscard]] constexpr bool routed() const { return value >= kMinChannel && value <= kMaxChannel; }
+	[[nodiscard]] constexpr bool isOff() const { return !routed(); }
+
+	/// 0 for OFF, 1..16 for a routed channel (matches the menu's Selection index and display).
+	[[nodiscard]] constexpr uint8_t uiChannel() const { return routed() ? value : kOff; }
+
+	/// The one conversion from a routed 1-based channel (1..16) to stock's 0-based MIDI channel (0..15).
+	/// Returns -1 when OFF.
+	[[nodiscard]] constexpr int32_t stockChannel() const { return routed() ? static_cast<int32_t>(value) - 1 : -1; }
+
+	constexpr bool operator==(const MidiRoute&) const = default;
+};
+static_assert(sizeof(MidiRoute) == 1);
+
+/// Per-part MIDI routes snapshotted when a roster is built (spec §10.8, **When it applies**).
+struct PartMidiRoutes {
+	std::array<MidiRoute, kMaxParts> parts = {};
+
+	[[nodiscard]] constexpr MidiRoute operator[](int32_t part) const {
+		return part >= 0 && part < kMaxParts ? parts[part] : MidiRoute::off();
+	}
+	[[nodiscard]] constexpr bool anyRouted() const {
+		for (MidiRoute r : parts) {
+			if (r.routed()) {
+				return true;
+			}
+		}
+		return false;
+	}
+	constexpr bool operator==(const PartMidiRoutes&) const = default;
+};
+
+/// The player's twelve-row MIDI routing setting (spec §10.8): DRUMS..FX (0..5), then DRUMS 2..FX 2 (6..11).
+struct MidiRouting {
+	static constexpr int32_t kRows = kNumRoles * 2;
+	static constexpr int32_t kMaxFileBytes = 2048;
+
+	std::array<MidiRoute, kRows> rows = {};
+
+	[[nodiscard]] static constexpr int32_t rowIndex(Role role, bool second) {
+		return static_cast<int32_t>(role) + (second ? kNumRoles : 0);
+	}
+	[[nodiscard]] static constexpr Role rowRole(int32_t row) { return static_cast<Role>(row % kNumRoles); }
+	[[nodiscard]] static constexpr bool rowIsSecond(int32_t row) { return row >= kNumRoles; }
+
+	/// Which row (0..11) `genre`'s part `part` maps to, or -1 if `part` is out of range: the role's first row for the
+	/// roster's first part of that role, else the second row (also for a third part of that role).
+	[[nodiscard]] static int32_t rowFor(const Genre& genre, int32_t part);
+
+	[[nodiscard]] constexpr MidiRoute row(int32_t index) const {
+		return index >= 0 && index < kRows ? rows[index] : MidiRoute::off();
+	}
+	constexpr void setRow(int32_t index, MidiRoute route) {
+		if (index >= 0 && index < kRows) {
+			rows[index] = route.routed() ? route : MidiRoute::off();
+		}
+	}
+
+	/// The route `genre`'s part `part` takes under this setting (OFF if `part` is out of range).
+	[[nodiscard]] MidiRoute routeFor(const Genre& genre, int32_t part) const;
+
+	/// Snapshot of every part's route for a roster build of `genre`.
+	[[nodiscard]] PartMidiRoutes routesFor(const Genre& genre) const;
+
+	[[nodiscard]] constexpr bool anyRouted() const {
+		for (MidiRoute r : rows) {
+			if (r.routed()) {
+				return true;
+			}
+		}
+		return false;
+	}
+	constexpr void clear() { rows = {}; }
+
+	constexpr bool operator==(const MidiRouting&) const = default;
+};
+
+/// Stable XML and test-port name for row 0..11 ("drums", ..., "fx", "drums2", ..., "fx2"), or "" out of range.
+[[nodiscard]] const char* midiRoutingRowName(int32_t row);
+
+/// Row index 0..11 for `name` (case-insensitive), or -1 if unknown.
+[[nodiscard]] int32_t findMidiRoutingRow(std::string_view name);
+
+/// The root tag, and the text a whole file ends with (for XMLSerializer's write check).
+constexpr const char* kMidiRoutingTag = "midiOut";
+constexpr const char* kMidiRoutingFileEnd = "</midiOut>\n";
+
+/// Where writeMidiRouting() writes: the firmware backs this with stock XMLSerializer, the harness with plain text.
+class MidiRoutingWriter {
+public:
+	virtual ~MidiRoutingWriter() = default;
+	virtual void openTag(const char* tag) = 0;
+	virtual void attribute(const char* name, const char* value) = 0;
+	virtual void endAttributes() = 0;
+	virtual void closeEmptyTag() = 0;
+	virtual void closeTag(const char* tag) = 0;
+};
+
+/// Writes `routing` as a `GENERATIVE/MIDI OUT.XML` document: one `<route>` per routed row; none when all OFF.
+void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing);
+
+/// Parses `GENERATIVE/MIDI OUT.XML` into `out`. Returns false on malformed XML, unknown or duplicate row, or channel
+/// outside 1..16, leaving `out` with every row OFF.
+[[nodiscard]] bool parseMidiRouting(std::string_view text, MidiRouting& out);
+
+} // namespace deluge::generative

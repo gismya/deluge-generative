@@ -25,6 +25,7 @@
 #include "generative/firmware/compose_song.h"
 #include "generative/firmware/current_recipe.h"
 #include "generative/firmware/free_memory.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/runner.h"
 #include "generative/firmware/working_animation.h"
@@ -125,6 +126,7 @@ public:
 		if (chunks.boundary()) {
 			return JobOutcome::Cancelled;
 		}
+		midiRouting.ensureLoadedInJob();
 		const Recipe& recipe = currentRecipe.recipe;
 		if (!fitMemory(recipe, chunks)) {
 			return JobOutcome::Failed;

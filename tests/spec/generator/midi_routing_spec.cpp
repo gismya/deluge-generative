@@ -1,0 +1,308 @@
+/*
+ * Copyright © 2026 Lars Johansson
+ *
+ * This file is part of The Synthstrom Audible Deluge Firmware.
+ *
+ * The Synthstrom Audible Deluge Firmware is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with this program.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// MIDI routing (spec §10.8): part-to-row mapping across every genre's roster, channel conversion, and the card file's
+// XML round trip, all-OFF and parse failure cases.
+
+#include "generative/core/genre.h"
+#include "generative/core/midi_routing.h"
+
+#include "cppspec.hpp"
+
+#include <array>
+#include <string>
+
+using namespace deluge::generative;
+
+namespace {
+
+/// Writes XML as stock XMLSerializer lays it out, matching XmlText in recipe_file_spec.cpp.
+class MidiXmlText final : public MidiRoutingWriter {
+public:
+	MidiXmlText() { text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"; }
+	void openTag(const char* tag) override {
+		indents();
+		text += "<";
+		text += tag;
+		depth_++;
+	}
+	void attribute(const char* name, const char* value) override {
+		text += "\n";
+		indents();
+		text += name;
+		text += "=\"";
+		text += value;
+		text += "\"";
+	}
+	void endAttributes() override { text += ">\n"; }
+	void closeEmptyTag() override {
+		text += " />\n";
+		depth_--;
+	}
+	void closeTag(const char* tag) override {
+		depth_--;
+		indents();
+		text += "</";
+		text += tag;
+		text += ">\n";
+	}
+	std::string text;
+
+private:
+	void indents() { text.append(depth_, '\t'); }
+	int32_t depth_ = 0;
+};
+
+/// A routing with a distinct channel (1..12) on every row, so each part's route identifies its exact row.
+MidiRouting distinctRouting() {
+	MidiRouting routing;
+	for (int32_t r = 0; r < MidiRouting::kRows; r++) {
+		routing.setRow(r, MidiRoute::channel(r + 1));
+	}
+	return routing;
+}
+
+} // namespace
+
+// clang-format off
+describe midi_routing("MIDI routing", $ {
+	context("MidiRoute channel representation", _ {
+		it("defaults to OFF and converts 1..16 to stock 0..15 only through stockChannel()", _ {
+			MidiRoute def;
+			expect(def.isOff()).to_be_true();
+			expect(def.routed()).to_be_false();
+			expect(def.uiChannel()).to_equal(uint8_t{0});
+			expect(def.stockChannel()).to_equal(int32_t{-1});
+
+			expect(MidiRoute::channel(0).isOff()).to_be_true();
+			expect(MidiRoute::channel(-1).isOff()).to_be_true();
+			expect(MidiRoute::channel(17).isOff()).to_be_true();
+
+			for (int32_t ch = 1; ch <= 16; ch++) {
+				MidiRoute route = MidiRoute::channel(ch);
+				expect(route.routed()).to_be_true();
+				expect(route.isOff()).to_be_false();
+				expect(route.uiChannel()).to_equal(static_cast<uint8_t>(ch));
+				expect(route.stockChannel()).to_equal(ch - 1);
+			}
+		});
+	});
+
+	context("row names", _ {
+		it("maps all twelve rows round-trip and ignores case on lookup", _ {
+			const char* expected[MidiRouting::kRows] = {
+			    "drums", "bass", "chords", "pad", "lead", "fx",
+			    "drums2", "bass2", "chords2", "pad2", "lead2", "fx2",
+			};
+			for (int32_t r = 0; r < MidiRouting::kRows; r++) {
+				expect(std::string(midiRoutingRowName(r))).to_equal(std::string(expected[r]));
+				expect(findMidiRoutingRow(expected[r])).to_equal(r);
+			}
+			expect(findMidiRoutingRow("DRUMS")).to_equal(int32_t{0});
+			expect(findMidiRoutingRow("Pad2")).to_equal(int32_t{9});
+			expect(findMidiRoutingRow("FX2")).to_equal(int32_t{11});
+			expect(findMidiRoutingRow("")).to_equal(int32_t{-1});
+			expect(findMidiRoutingRow("drums3")).to_equal(int32_t{-1});
+			expect(findMidiRoutingRow("unknown")).to_equal(int32_t{-1});
+			expect(std::string(midiRoutingRowName(-1))).to_equal(std::string(""));
+			expect(std::string(midiRoutingRowName(MidiRouting::kRows))).to_equal(std::string(""));
+		});
+	});
+
+	context("routeFor() and routesFor()", _ {
+		it("maps every genre's roster: first of a role takes row 1, duplicate roles take row 2", _ {
+			const MidiRouting routing = distinctRouting();
+
+			for (const Genre* genre : allGenres()) {
+				std::array<int32_t, kNumRoles> seen = {};
+				const PartMidiRoutes snapshot = routing.routesFor(*genre);
+				const int32_t count = partCount(*genre);
+
+				for (int32_t p = 0; p < count; p++) {
+					const Role role = genre->parts[p].role;
+					const int32_t roleIdx = static_cast<int32_t>(role);
+					const bool second = seen[roleIdx] >= 1;
+					seen[roleIdx]++;
+
+					const int32_t expectedRow = MidiRouting::rowIndex(role, second);
+					expect(MidiRouting::rowFor(*genre, p)).to_equal(expectedRow);
+					expect(routing.routeFor(*genre, p)).to_equal(MidiRoute::channel(expectedRow + 1));
+					expect(snapshot[p]).to_equal(MidiRoute::channel(expectedRow + 1));
+				}
+				// Slots past the roster are OFF.
+				for (int32_t p = count; p < kMaxParts; p++) {
+					expect(MidiRouting::rowFor(*genre, p)).to_equal(int32_t{-1});
+					expect(routing.routeFor(*genre, p).isOff()).to_be_true();
+					expect(snapshot[p].isOff()).to_be_true();
+				}
+				expect(routing.routeFor(*genre, -1).isOff()).to_be_true();
+			}
+		});
+
+		it("routes Ambient's second Pad to PAD 2 and Psytrance's second Lead to LEAD 2", _ {
+			MidiRouting routing;
+			routing.setRow(MidiRouting::rowIndex(Role::Pad, false), MidiRoute::channel(4));
+			routing.setRow(MidiRouting::rowIndex(Role::Pad, true), MidiRoute::channel(14));
+			routing.setRow(MidiRouting::rowIndex(Role::Lead, false), MidiRoute::channel(5));
+			routing.setRow(MidiRouting::rowIndex(Role::Lead, true), MidiRoute::channel(15));
+			routing.setRow(MidiRouting::rowIndex(Role::Bass, false), MidiRoute::channel(2));
+			routing.setRow(MidiRouting::rowIndex(Role::Bass, true), MidiRoute::channel(12));
+
+			// Ambient: Drums(0), Bass(1), Pad(2), Pad(3), Lead(4), FX(5)
+			expect(routing.routeFor(genres::ambient, 2)).to_equal(MidiRoute::channel(4));
+			expect(routing.routeFor(genres::ambient, 3)).to_equal(MidiRoute::channel(14));
+
+			// Classic Psytrance: Drums(0), Bass(1), Pad(2), Lead(3), Lead(4), FX(5)
+			expect(routing.routeFor(genres::psytranceClassic, 3)).to_equal(MidiRoute::channel(5));
+			expect(routing.routeFor(genres::psytranceClassic, 4)).to_equal(MidiRoute::channel(15));
+
+			// Goa Psytrance: second Lead takes LEAD 2 and second Bass takes BASS 2
+			int32_t bassSeen = 0;
+			int32_t leadSeen = 0;
+			for (int32_t p = 0; p < partCount(genres::psytranceGoa); p++) {
+				if (genres::psytranceGoa.parts[p].role == Role::Bass) {
+					expect(routing.routeFor(genres::psytranceGoa, p))
+					    .to_equal(MidiRoute::channel(bassSeen == 0 ? 2 : 12));
+					bassSeen++;
+				}
+				if (genres::psytranceGoa.parts[p].role == Role::Lead) {
+					expect(routing.routeFor(genres::psytranceGoa, p))
+					    .to_equal(MidiRoute::channel(leadSeen == 0 ? 5 : 15));
+					leadSeen++;
+				}
+			}
+			expect(bassSeen).to_equal(int32_t{2});
+			expect(leadSeen).to_equal(int32_t{2});
+		});
+
+		it("routes a third part of the same role to that role's second row too", _ {
+			static constexpr PartSpec kThreeLeads[] = {
+			    {.role = Role::Lead, .name = "LEAD A"},
+			    {.role = Role::Lead, .name = "LEAD B"},
+			    {.role = Role::Lead, .name = "LEAD C"},
+			};
+			Genre synthetic = genres::technoAcid;
+			synthetic.parts = kThreeLeads;
+
+			MidiRouting routing;
+			routing.setRow(MidiRouting::rowIndex(Role::Lead, false), MidiRoute::channel(7));
+			routing.setRow(MidiRouting::rowIndex(Role::Lead, true), MidiRoute::channel(8));
+
+			expect(routing.routeFor(synthetic, 0)).to_equal(MidiRoute::channel(7));
+			expect(routing.routeFor(synthetic, 1)).to_equal(MidiRoute::channel(8));
+			expect(routing.routeFor(synthetic, 2)).to_equal(MidiRoute::channel(8));
+		});
+	});
+
+	context("GENERATIVE/MIDI OUT.XML serialization and parsing", _ {
+		it("round-trips a sparse routing with one element per non-OFF row", _ {
+			MidiRouting original;
+			original.setRow(MidiRouting::rowIndex(Role::Drums, false), MidiRoute::channel(10));
+			original.setRow(MidiRouting::rowIndex(Role::Bass, false), MidiRoute::channel(1));
+			original.setRow(MidiRouting::rowIndex(Role::Pad, true), MidiRoute::channel(16));
+
+			MidiXmlText xml;
+			writeMidiRouting(xml, original);
+
+			// Only non-OFF rows are written, ending in kMidiRoutingFileEnd.
+			expect(xml.text.find("row=\"drums\"") != std::string::npos).to_be_true();
+			expect(xml.text.find("row=\"bass\"") != std::string::npos).to_be_true();
+			expect(xml.text.find("row=\"pad2\"") != std::string::npos).to_be_true();
+			expect(xml.text.find("row=\"chords\"") == std::string::npos).to_be_true();
+			expect(xml.text.ends_with(kMidiRoutingFileEnd)).to_be_true();
+
+			MidiRouting parsed;
+			parsed.setRow(0, MidiRoute::channel(5)); // overwritten on parse
+			expect(parseMidiRouting(xml.text, parsed)).to_be_true();
+			expect(parsed == original).to_be_true();
+		});
+
+		it("round-trips all twelve rows", _ {
+			MidiRouting original;
+			for (int32_t r = 0; r < MidiRouting::kRows; r++) {
+				original.setRow(r, MidiRoute::channel(r + 5)); // 5..16
+			}
+			MidiXmlText xml;
+			writeMidiRouting(xml, original);
+
+			MidiRouting parsed;
+			expect(parseMidiRouting(xml.text, parsed)).to_be_true();
+			expect(parsed == original).to_be_true();
+		});
+
+		it("writes a file with no rows when every row is OFF and parses it back as all OFF", _ {
+			MidiRouting off;
+			MidiXmlText xml;
+			writeMidiRouting(xml, off);
+
+			expect(xml.text.find("<route") == std::string::npos).to_be_true();
+			expect(xml.text.ends_with(kMidiRoutingFileEnd)).to_be_true();
+
+			MidiRouting parsed = distinctRouting();
+			expect(parseMidiRouting(xml.text, parsed)).to_be_true();
+			expect(parsed.anyRouted()).to_be_false();
+			expect(parsed == off).to_be_true();
+		});
+
+		it("accepts a self-closing root, hand-written case, comments and unknown future elements", _ {
+			MidiRouting parsed = distinctRouting();
+			expect(parseMidiRouting("<midiOut/>", parsed)).to_be_true();
+			expect(parsed.anyRouted()).to_be_false();
+
+			const char* handWritten =
+			    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+			    "<!-- player routing -->\n"
+			    "<midiOut>\n"
+			    "  <route row=\"DRUMS\" channel=\"10\"/>\n"
+			    "  <future flag=\"1\"/>\n"
+			    "  <route row=\"Lead2\" channel=\"3\"></route>\n"
+			    "</midiOut>\n";
+			expect(parseMidiRouting(handWritten, parsed)).to_be_true();
+			expect(parsed.row(MidiRouting::rowIndex(Role::Drums, false))).to_equal(MidiRoute::channel(10));
+			expect(parsed.row(MidiRouting::rowIndex(Role::Lead, true))).to_equal(MidiRoute::channel(3));
+			expect(parsed.row(MidiRouting::rowIndex(Role::Bass, false)).isOff()).to_be_true();
+		});
+
+		it("fails and clears to all OFF on malformed XML, bad rows, bad channels or duplicates", _ {
+			const char* badFiles[] = {
+			    "",
+			    "not xml",
+			    "<palette></palette>",
+			    "<midiOut><route row=\"drums\" channel=\"10\"/>", // unclosed root
+			    "<midiOut><route row=\"drums\" channel=\"10\"/></other>", // mismatched close
+			    "<midiOut><route row=\"drums\" channel=\"0\"/></midiOut>",
+			    "<midiOut><route row=\"drums\" channel=\"17\"/></midiOut>",
+			    "<midiOut><route row=\"drums\" channel=\"-1\"/></midiOut>",
+			    "<midiOut><route row=\"drums\" channel=\"abc\"/></midiOut>",
+			    "<midiOut><route row=\"drums\" channel=\"\"/></midiOut>",
+			    "<midiOut><route row=\"drums\"/></midiOut>",
+			    "<midiOut><route channel=\"10\"/></midiOut>",
+			    "<midiOut><route row=\"nosuch\" channel=\"10\"/></midiOut>",
+			    "<midiOut><route row=\"drums\" channel=\"10\"/><route row=\"DRUMS\" channel=\"2\"/></midiOut>",
+			    "<midiOut></midiOut><midiOut></midiOut>",
+			};
+			for (const char* bad : badFiles) {
+				MidiRouting parsed = distinctRouting();
+				expect(parseMidiRouting(bad, parsed)).to_be_false();
+				expect(parsed.anyRouted()).to_be_false();
+			}
+		});
+	});
+});
+// clang-format on
+
+CPPSPEC_SPEC(midi_routing)

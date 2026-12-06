@@ -201,9 +201,9 @@ otherwise.
   firmware). Grow it by a multiple of 8 (the bias hold's part is an `int16_t` for that).
 - X+PLAY reaches Perform through F14's `PerformAdapter::pressPlay()`, which reads the restart shortcut itself (X, or
   CROSS SCREEN with accessibility shortcuts, as stock's `playButtonPressed()` does) and calls `pressRestart()`;
-  `playOrStop()` is PLAY without it. RESTART ▸ comes after RESET PART BIAS, then CAPTURE ▸, and BROWSER PREVIEW is the
-  last row (`perform_lane_browser.txt` reaches it with `encoder 3 20`, so keep it last): rows are added before it, and
-  scripts that count from the top don't move. A script that leaves the menu on a low row goes back to the top before
+  `playOrStop()` is PLAY without it. RESTART ▸ comes after RESET PART BIAS, then CAPTURE ▸, BROWSER PREVIEW and MIDI
+  OUT ▸ (the last row; `perform_lane_browser.txt`, `perform_preset_preview.txt` and `perform_start_state.txt` reach
+  BROWSER PREVIEW with `encoder 3 20` then `encoder 3 -1`, and scripts that count from the top don't move). A script that leaves the menu on a low row goes back to the top before
   closing it (`perform_restart.txt`), since the menu remembers its row.
 - Capture marks (#144, spec §17.4): RECORD and MIDI RECORD both reach `PlaybackHandler::recordButtonPressed()`
   (the panel's on a short press's release), which under Perform calls `PerformAdapter::pressMark()`; SHIFT+RECORD
