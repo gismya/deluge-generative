@@ -2098,6 +2098,76 @@ class RtMidiLinkMidiCaptureTests(unittest.TestCase):
                 link.close()
                 self.assertTrue(link.midi_in.closed)
 
+    def test_port1_open_error_disables_capture_without_aborting_or_leaking(self):
+        RtMidiError = type("RtMidiError", (Exception,), {})
+        created_in = []
+        created_out = []
+
+        class FakeMidiIn:
+            def __init__(self):
+                self.opened = None
+                self.closed = False
+                self.queue = []
+                created_in.append(self)
+
+            def get_ports(self):
+                return ["Deluge Port 1", "Deluge Port 2", "Deluge Port 3"]
+
+            def ignore_types(self, **kwargs):
+                pass
+
+            def open_port(self, idx):
+                if idx == 0:
+                    raise RtMidiError("port 1 busy")
+                self.opened = idx
+
+            def close_port(self):
+                self.closed = True
+
+            def get_message(self):
+                return (self.queue.pop(0), 0.0) if self.queue else None
+
+        class FakeMidiOut:
+            def __init__(self):
+                self.opened = None
+                self.closed = False
+                created_out.append(self)
+
+            def get_ports(self):
+                return ["Deluge Port 1", "Deluge Port 2", "Deluge Port 3"]
+
+            def open_port(self, idx):
+                self.opened = idx
+
+            def close_port(self):
+                self.closed = True
+
+            def send_message(self, msg):
+                pass
+
+        import io
+
+        stderr = io.StringIO()
+        fake_rtmidi = mock.MagicMock(MidiIn=FakeMidiIn, MidiOut=FakeMidiOut)
+        with (
+            mock.patch.dict(sys.modules, {"rtmidi": fake_rtmidi}),
+            mock.patch.object(sys, "stderr", stderr),
+        ):
+            link = dp.RtMidiLink(quiet=True)
+            try:
+                self.assertEqual(link.mi.opened, 2)
+                self.assertFalse(link.mi.closed)
+                self.assertFalse(link.mo.closed)
+                self.assertIsNone(link.midi_in)
+                self.assertIn("port 1 busy", stderr.getvalue())
+                link.mi.queue.append([0xF0, 0x7D, 0xF7])
+                self.assertEqual(link.receive(0.1), [0xF0, 0x7D, 0xF7])
+                self.assertEqual(link.midi, [])
+            finally:
+                link.close()
+                self.assertTrue(link.mi.closed)
+                self.assertTrue(link.mo.closed)
+
 
 class FakeMidiDeluge(FakeDeluge):
     """FakeDeluge that also emits MIDI channel voice messages on specific injects (like UdpLink.midi)."""
@@ -2210,7 +2280,9 @@ class ExpectMidiTests(unittest.TestCase):
             "expect midi_balanced ch=2 within=0.1",
         )
         self.assertEqual((failed, total), (1, 2), "\n".join(out))
-        self.assertTrue(any("ch=2 note=36 +1" in line for line in out), "\n".join(out))
+        self.assertTrue(
+            any("held: ch=2 note=36 x1" in line for line in out), "\n".join(out)
+        )
 
         # Extra note_off
         link2 = FakeMidiDeluge(midi_on={"button PLAY down": [[0x81, 36, 64]]})
@@ -2221,7 +2293,57 @@ class ExpectMidiTests(unittest.TestCase):
             "expect midi_balanced ch=2 within=0.1",
         )
         self.assertEqual((failed, total), (1, 2), "\n".join(out))
-        self.assertTrue(any("ch=2 note=36 -1" in line for line in out), "\n".join(out))
+        self.assertTrue(
+            any("extra note_off: ch=2 note=36 x1" in line for line in out),
+            "\n".join(out),
+        )
+
+        # [note_off, note_on] sums to 0 with a signed counter, but leaves the note stuck on
+        link_off_on = FakeMidiDeluge(
+            midi_on={"button PLAY down": [[0x81, 36, 64], [0x91, 36, 100]]}
+        )
+        failed, total, out = run(
+            link_off_on,
+            "start_state",
+            "button PLAY down",
+            "expect midi_balanced ch=2 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(
+            any(
+                "held: ch=2 note=36 x1" in line
+                and "extra note_off: ch=2 note=36 x1" in line
+                for line in out
+            ),
+            "\n".join(out),
+        )
+
+        # [note_on, note_off, note_off, note_on] also sums to 0, but has an extra note_off and a stuck note
+        link_on_off_off_on = FakeMidiDeluge(
+            midi_on={
+                "button PLAY down": [
+                    [0x91, 36, 100],
+                    [0x81, 36, 64],
+                    [0x81, 36, 64],
+                    [0x91, 36, 100],
+                ]
+            }
+        )
+        failed, total, out = run(
+            link_on_off_off_on,
+            "start_state",
+            "button PLAY down",
+            "expect midi_balanced ch=2 within=0.1",
+        )
+        self.assertEqual((failed, total), (1, 2), "\n".join(out))
+        self.assertTrue(
+            any(
+                "held: ch=2 note=36 x1" in line
+                and "extra note_off: ch=2 note=36 x1" in line
+                for line in out
+            ),
+            "\n".join(out),
+        )
 
         # Balanced with 0 notes fails when min=1
         link3 = FakeMidiDeluge()
@@ -2257,6 +2379,8 @@ class ExpectMidiTests(unittest.TestCase):
             "expect midi bogus ch=2",
             "expect midi note_on ch=0",
             "expect midi note_on ch=17",
+            "expect midi note_on vel=0",
+            "expect no_midi note_on vel=0",
             "expect midi cc note=36",
             "expect midi note_on foo=1",
             "expect midi_balanced note_on ch=2",

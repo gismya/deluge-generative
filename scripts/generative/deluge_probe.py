@@ -336,9 +336,18 @@ class RtMidiLink:
         self.mo.open_port(do[-1])
         self.midi_in = None
         if di[0] != di[-1]:
-            self.midi_in = rtmidi.MidiIn()
-            self.midi_in.ignore_types(sysex=True, timing=True, active_sense=True)
-            self.midi_in.open_port(di[0])
+            try:
+                midi_in = rtmidi.MidiIn()
+                midi_in.ignore_types(sysex=True, timing=True, active_sense=True)
+                midi_in.open_port(di[0])
+                self.midi_in = midi_in
+            except Exception as exc:
+                if not link_failed(exc):
+                    raise
+                print(
+                    f'WARNING: could not open "{ins[di[0]]}" for MIDI capture ({exc}); outgoing MIDI capture disabled',
+                    file=sys.stderr,
+                )
         self.clock_out = self.mo
         if do[0] != do[-1]:
             self.clock_out = rtmidi.MidiOut()
@@ -888,6 +897,8 @@ def _parse_midi_filter(args, where):
             raise ValueError(f"{where}: unknown midi message kind {kind!r}")
     allowed = MIDI_KIND_FIELDS[kind] if kind is not None else tuple(MIDI_FIELD_BOUNDS)
     bounds = {k: MIDI_FIELD_BOUNDS[k] for k in allowed}
+    if kind == "note_on" and "vel" in bounds:
+        bounds["vel"] = (1, 127)
     if kind in ("cc", "aftertouch", "poly_pressure") and "val" in bounds:
         bounds["val"] = (0, 127)
     filters = {}
@@ -946,11 +957,16 @@ def _expect_midi(port, matches, since, timeout):
 
 
 def _midi_balance_state(port, since, ch, note):
-    """(note_ons, note_offs, unbalanced) over port.midi[since:] matching optional `ch` and `note`."""
+    """(note_ons, note_offs, held, extra_offs) over port.midi[since:] matching optional `ch` and `note`.
+
+    `held` is a sorted list of ((ch, note), count) for notes still held at the end (never negative).
+    `extra_offs` is a sorted list of ((ch, note), count) for note_offs that arrived with nothing held on that (ch, note).
+    """
     midi = _drain_midi(port)
     note_ons = 0
     note_offs = 0
-    balance = collections.defaultdict(int)
+    held_counts = collections.defaultdict(int)
+    extra_off_counts = collections.defaultdict(int)
     for msg in midi[since:]:
         if msg.kind not in ("note_on", "note_off"):
             continue
@@ -959,28 +975,34 @@ def _midi_balance_state(port, since, ch, note):
         msg_note = msg.fields["note"]
         if note is not None and msg_note != note:
             continue
+        key = (msg.ch, msg_note)
         if msg.kind == "note_on":
             note_ons += 1
-            balance[(msg.ch, msg_note)] += 1
+            held_counts[key] += 1
         else:
             note_offs += 1
-            balance[(msg.ch, msg_note)] -= 1
-    unbalanced = sorted((k, v) for k, v in balance.items() if v != 0)
-    return note_ons, note_offs, unbalanced
+            if held_counts[key] > 0:
+                held_counts[key] -= 1
+            else:
+                extra_off_counts[key] += 1
+    held = sorted((k, v) for k, v in held_counts.items() if v > 0)
+    extra_offs = sorted((k, v) for k, v in extra_off_counts.items() if v > 0)
+    return note_ons, note_offs, held, extra_offs
 
 
 def _expect_midi_balanced(port, since, ch, note, min_notes, timeout):
-    """Polls until every note_on matching `ch`/`note` since `since` has its note_off and at least `min_notes` came."""
+    """Polls until no notes remain held, no unmatched note_offs occurred, and at least `min_notes` note_ons came."""
 
     def check():
         return _midi_balance_state(port, since, ch, note)
 
-    def done(result):
-        note_ons, _, unbalanced = result
-        return note_ons >= min_notes and not unbalanced
+    def stop(result):
+        note_ons, _, held, extra_offs = result
+        return bool(extra_offs) or (note_ons >= min_notes and not held)
 
-    note_ons, note_offs, unbalanced = port.poll(check, done, timeout)
-    return done((note_ons, note_offs, unbalanced)), note_ons, note_offs, unbalanced
+    note_ons, note_offs, held, extra_offs = port.poll(check, stop, timeout)
+    ok = note_ons >= min_notes and not held and not extra_offs
+    return ok, note_ons, note_offs, held, extra_offs
 
 
 def _recent_midi(port, since):
@@ -1466,9 +1488,9 @@ def run_script(port, lines, out=print, on_start_state=None):
                                                    passes if no matching outgoing MIDI message arrives for S seconds
                                                    after the queue drains, counted the same way as expect no_event
       expect midi_balanced [ch=N] [note=N] [min=N] [since=mark] [within=S]
-                                                   passes when every note_on on the filtered channel/note since
-                                                   start_state or the last midi_clear (or mark) has a matching note_off
-                                                   (net 0 per (ch, note)) and at least min note_ons arrived
+                                                   passes when no note on the filtered channel/note is still held and
+                                                   no unmatched note_off occurred since start_state or the last
+                                                   midi_clear (or mark), and at least min note_ons arrived
       clock BPM | clock off                        starts (or stops) sending MIDI clock from the host in the
                                                    background, 24 a quarter note, until "clock off" or the end
       snapshot                                     keeps the current OLED frame
@@ -1482,7 +1504,7 @@ def run_script(port, lines, out=print, on_start_state=None):
     error. since=mark goes with "event", "no_event", "midi", "no_midi" and "midi_balanced". Expects and snapshots first wait until the firmware has
     run every queued event, waits, encoder turns and song loads included: up to IDLE_TIMEOUT, or an expect's within=
     if longer (give the expect after a load one). within= counts from the expect line, that wait included, so a
-    failing expect ends about S after it starts; "no_event" alone watches its whole S after the wait. When the wait
+    failing expect ends about S after it starts; "no_event" and "no_midi" watch their whole S after the wait. When the wait
     takes all of S, the expect still looks for LAST_LOOK (0.2 s), and a failure says the queue took its window: an
     expect after long queued waits or turns needs a within= that covers them.
 
@@ -1890,16 +1912,21 @@ def _run_lines(
             elif what == "midi_balanced":
                 ch, note, min_notes = _parse_midi_balanced(args, where)
                 since = midi_mark if since_mark else midi_from
-                ok, note_ons, note_offs, unbalanced = _expect_midi_balanced(
+                ok, note_ons, note_offs, held, extra_offs = _expect_midi_balanced(
                     port, since, ch, note, min_notes, left
                 )
                 if not ok:
                     parts = [f"got {note_ons} note_on, {note_offs} note_off"]
-                    if unbalanced:
+                    if held:
                         items = ", ".join(
-                            f"ch={c} note={n} {d:+d}" for (c, n), d in unbalanced
+                            f"ch={c} note={n} x{cnt}" for (c, n), cnt in held
                         )
-                        parts.append(f"unbalanced: {items}")
+                        parts.append(f"held: {items}")
+                    if extra_offs:
+                        items = ", ".join(
+                            f"ch={c} note={n} x{cnt}" for (c, n), cnt in extra_offs
+                        )
+                        parts.append(f"extra note_off: {items}")
                     if note_ons < min_notes:
                         parts.append(f"need min={min_notes}")
                     extra = f" ({'; '.join(parts[1:])})" if len(parts) > 1 else ""
