@@ -30,7 +30,7 @@ Part of the [Generative mode spec](../spec.md). Section numbers are shared acros
 
 - Fixed notes: probability 100, no iterance, no fill flags, exactly as Perform plays them. Variety comes from the Arc. The player can add firmware chance afterwards.
 - Notes go at exact tick positions, so Lean, swing differences and Ornaments show as nudged notes, and the player can edit ratchets as notes.
-- Synth clips are in scale mode. Kit clips aren't.
+- Synth clips and a pitched MIDI part's clips are in scale mode. Kit clips aren't.
 
 ### 15.5 Song settings
 
