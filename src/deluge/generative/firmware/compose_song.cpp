@@ -333,8 +333,10 @@ void ComposeSong::end(int32_t tick, uint32_t soundingParts) {
 		if (editedSounds_ && synth) {
 			// A param edit on a Sound wrote its value straight in: its patcher works it in, as a load does.
 			for (int32_t i = newest_[p]; i >= 0; i = segments_[i].previous) {
-				auto* sound = static_cast<SoundInstrument*>(segments_[i].output);
-				sound->patcher.performInitialPatching(*sound, segments_[i].clip->paramManager);
+				if (segments_[i].output != nullptr && segments_[i].output->type == OutputType::SYNTH) {
+					auto* sound = static_cast<SoundInstrument*>(segments_[i].output);
+					sound->patcher.performInitialPatching(*sound, segments_[i].clip->paramManager);
+				}
 			}
 		}
 	}
@@ -414,7 +416,10 @@ void ComposeSong::newTrack(uint8_t part, uint8_t /*token*/, int32_t tick) {
 		playing_.lane[static_cast<int32_t>(lane.lane)] = picks_.lane[static_cast<int32_t>(lane.lane)];
 	}
 	PartOutput output;
-	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_);
+	int32_t missing = 0;
+	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &missing,
+	                                    roster_->parts[part].midiRoute);
+	soundsMissing_ += missing;
 	if (error != Error::NONE) {
 		fail(error);
 		return;
@@ -553,7 +558,10 @@ void ComposeSong::startSettingTrack(uint8_t part, int32_t tick) {
 		return;
 	}
 	PartOutput output;
-	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_);
+	int32_t missing = 0;
+	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &missing,
+	                                    roster_->parts[part].midiRoute);
+	soundsMissing_ += missing;
 	if (error != Error::NONE) {
 		fail(error);
 		return;

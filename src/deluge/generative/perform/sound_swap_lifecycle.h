@@ -57,9 +57,11 @@ enum class SoundPress : uint8_t {
 	Ignored,    ///< nothing to act on (no Perform song, leaving, or the swap already decided on its line)
 	Pending,    ///< a transition is pending: refused (spec §12.9, the caller shows the popup)
 	QueueFull,  ///< the cancel of a sound waiting for its line had no room in the steering queue: it swaps anyway
+	MidiOut,    ///< the part plays over MIDI: no internal sound to swap or browse (spec §10.8)
 };
 
-/// A sound action's outcome as a press's, for its popup. NoPrevious has a popup of its own, which the caller shows.
+/// A sound action's outcome as a press's, for its popup. NoPrevious and MidiOut have popups of their own, which the
+/// caller shows.
 [[nodiscard]] constexpr PressOutcome pressOutcome(SoundPress press) {
 	switch (press) {
 	case SoundPress::Preloading:
@@ -72,6 +74,7 @@ enum class SoundPress : uint8_t {
 	case SoundPress::QueueFull:
 		return PressOutcome::QueueFull;
 	case SoundPress::NoPrevious:
+	case SoundPress::MidiOut:
 	case SoundPress::Ignored:
 		return PressOutcome::NothingToDo;
 	}
@@ -190,6 +193,8 @@ concept SoundSwapAdapter = requires(Adapter& adapter, const Adapter& reader, int
 	{ reader.ready() } -> std::same_as<bool>;
 	/// A transition is pending (spec §12.9): sound actions are refused.
 	{ reader.changePending() } -> std::same_as<bool>;
+	/// `part` plays over MIDI in the playing roster (spec §10.8): sound actions and browsers are refused.
+	{ reader.midiPart(part) } -> std::same_as<bool>;
 	/// The instance whose piece plays: nullptr while stopped.
 	{ reader.playingGenerator() } -> std::same_as<const Generator*>;
 	/// The steering queue, for SetSound.
@@ -466,11 +471,14 @@ private:
 		}
 		return lastToken_;
 	}
-	/// The checks every press makes first: Preloading if it may go on, else Ignored or Pending.
+	/// The checks every press makes first: Preloading if it may go on, else Ignored, MidiOut or Pending.
 	[[nodiscard]] SoundPress gate(int32_t part) const {
 		const Genre* genre = adapter().genre();
 		if (!adapter().ready() || genre == nullptr || part < 0 || part >= partCount(*genre)) {
 			return SoundPress::Ignored;
+		}
+		if (adapter().midiPart(part)) {
+			return SoundPress::MidiOut; // a MIDI part has no internal sound (spec §10.8)
 		}
 		if (refused(perform::gate(PressKind::Sound, adapter().changePending()))) {
 			return SoundPress::Pending; // re-rolls and back to the previous sound wait for the new roster (spec §12.9)

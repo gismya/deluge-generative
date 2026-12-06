@@ -32,6 +32,7 @@
 #include "gui/ui/generative_popups.h"
 #include "hid/buttons.h"
 #include "hid/display/display.h"
+#include "io/midi/midi_engine.h"
 #include "io/midi/test_port.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
@@ -143,7 +144,28 @@ void PerformAdapter::reportLog(bool stopped) const {
 }
 #endif
 
+uint16_t PerformAdapter::routedMidiChannels() const {
+	uint16_t channels = 0;
+	for (const Roster* roster : {&sink_.roster, &sink_.outgoing}) {
+		for (const PartOutput& part : roster->parts) {
+			if (part.isMidi()) {
+				channels |= static_cast<uint16_t>(1U << part.midiRoute.stockChannel());
+			}
+		}
+	}
+	return channels;
+}
+
 void PerformAdapter::dropSong() {
+	// Only on leaving Perform does each routed channel of the playing and outgoing rosters get All Notes Off (CC 123),
+	// once per channel (spec §10.8). Stop, flush and drain sent per-note note-offs only.
+	const uint16_t channels = leaveMidiChannels_ | routedMidiChannels();
+	leaveMidiChannels_ = 0;
+	for (int32_t ch = 0; ch < 16; ch++) {
+		if ((channels & (1U << ch)) != 0) {
+			midiEngine.sendAllNotesOff(MIDISource{}, ch, kMIDIOutputFilterNoMPE);
+		}
+	}
 	soundControls.forget();
 	sidechainPump.forget();
 	soundSwaps.forgetSong();

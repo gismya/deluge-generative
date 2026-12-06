@@ -306,10 +306,13 @@ RELAYS = {
         "src/deluge/generative/firmware/sound_swaps.*",
     ),
 }
-# "# needs:" text a hardware session can't give: a delugemu card overlay, delugemu-only commands (restart), the leak
-# check's runner, a person at the Deluge (someone listening, or someone to pull its power).
+# "# needs:" text a hardware session can't give: a delugemu card overlay (but fixtures/generative_pack, which is only
+# the Generative pack: a Deluge set up for Generative mode has it on its card, spec §18), delugemu-only commands
+# (restart), the leak check's runner, a person at the Deluge (someone listening, or someone to pull its power).
+PACK_CARD = "fixtures/generative_pack"
 NOT_ON_HARDWARE = re.compile(
-    r"^# needs: (card |delugemu\b|gen_emu\.py|.*\bsomeone\b)", re.MULTILINE
+    rf"^# needs: (card (?!{re.escape(PACK_CARD)}(\s|$))|delugemu\b|gen_emu\.py|.*\bsomeone\b)",
+    re.MULTILINE,
 )
 
 

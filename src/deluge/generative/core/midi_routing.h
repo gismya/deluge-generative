@@ -139,6 +139,46 @@ struct MidiRouting {
 /// Row index 0..11 for `name` (case-insensitive), or -1 if unknown.
 [[nodiscard]] int32_t findMidiRoutingRow(std::string_view name);
 
+/// Fixed MIDI note for a Drums or FX Kit lane (spec §10.8): General MIDI drum map for Drums, white keys from middle C
+/// for FX. Returns -1 for Lane::None or out of range.
+[[nodiscard]] constexpr int32_t midiLaneNote(Lane lane) {
+	switch (lane) {
+	case Lane::Kick:
+		return 36;
+	case Lane::Rim:
+		return 37;
+	case Lane::Snare:
+		return 38;
+	case Lane::Clap:
+		return 39;
+	case Lane::ClosedHat:
+		return 42;
+	case Lane::OpenHat:
+		return 46;
+	case Lane::Tom:
+		return 47;
+	case Lane::Crash:
+		return 49;
+	case Lane::Ride:
+		return 51;
+	case Lane::Perc1:
+		return 63;
+	case Lane::Perc2:
+		return 64;
+	case Lane::Riser:
+		return 60;
+	case Lane::Fall:
+		return 62;
+	case Lane::Impact:
+		return 64;
+	case Lane::Siren:
+		return 65;
+	case Lane::None:
+		return -1;
+	}
+	return -1;
+}
+
 /// The root tag, and the text a whole file ends with (for XMLSerializer's write check).
 constexpr const char* kMidiRoutingTag = "midiOut";
 constexpr const char* kMidiRoutingFileEnd = "</midiOut>\n";

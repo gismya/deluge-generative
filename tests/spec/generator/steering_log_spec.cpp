@@ -1056,13 +1056,13 @@ describe steering_log("The steering log", $ {
 
 	context("settings log (spec §17.2)", _ {
 		it("round-trips SetSetting, SettingPath (0x85) and settings header blocks (0x92), there since format 2", _ {
-			expect(PieceInfo::kFormat).to_equal(static_cast<uint16_t>(4)); // 4: kMaxParts 6 -> 7
+			expect(PieceInfo::kFormat).to_equal(static_cast<uint16_t>(5)); // 5: PieceStart adds PartMidiRoutes
 			expect(kDroppedReserve).to_equal(49);
-			// An older format-3 image is refused cleanly by readImage(), never misread.
-			{
+			// Older format-3 and format-4 images are refused cleanly by readImage(), never misread (spec §17.2).
+			for (uint16_t oldFormat : {static_cast<uint16_t>(3), static_cast<uint16_t>(4)}) {
 				std::vector<uint8_t> oldImage(sizeof(PieceInfo), 0);
 				PieceInfo oldInfo{};
-				oldInfo.format = 3;
+				oldInfo.format = oldFormat;
 				std::memcpy(oldImage.data(), &oldInfo, sizeof oldInfo);
 				expect(SteeringLog::readImage(oldImage.data(), static_cast<int32_t>(oldImage.size()))).to_be_false();
 			}
@@ -1238,6 +1238,40 @@ describe steering_log("The steering log", $ {
 			}
 			expect(hasCmd).to_be_true();
 			expect(hasPath).to_be_true();
+		});
+	});
+
+	context("MIDI routes in the piece header (format 5, spec §10.8, §17.2)", _ {
+		it("carries NoteSink::pieceMidiRoutes() into PieceStart and round-trips through a stored image", _ {
+			struct MidiSink final : perform::NoteSink {
+				PartMidiRoutes routes;
+				void play(const Event&) override {}
+				[[nodiscard]] PartMidiRoutes pieceMidiRoutes() const override { return routes; }
+			};
+			MidiSink sink;
+			sink.routes.parts[0] = MidiRoute::channel(10);
+			sink.routes.parts[1] = MidiRoute::channel(2);
+			sink.routes.parts[3] = MidiRoute::channel(16);
+
+			StoredLog stored;
+			Generator gen;
+			perform::PerformDriver drv;
+			SteeringQueue q;
+			drv.setLog(&stored.log);
+			gen.start(acidRecipe(), 5, Takes{}, false);
+			drv.begin(gen, 0, kGeneratorTickMagnitude);
+			drv.advance(kTicksPerStep, kGeneratorTickMagnitude, q, sink);
+			stored.log.mark(true);
+			drv.stop(sink);
+
+			const PieceImage image = stored.store.stored(0);
+			expect(image.bytes.empty()).to_be_false();
+			const PartMidiRoutes& saved = image.piece().start().midiRoutes;
+			expect(saved == sink.routes).to_be_true();
+			expect(saved[0]).to_equal(MidiRoute::channel(10));
+			expect(saved[1]).to_equal(MidiRoute::channel(2));
+			expect(saved[2].isOff()).to_be_true();
+			expect(saved[3]).to_equal(MidiRoute::channel(16));
 		});
 	});
 });

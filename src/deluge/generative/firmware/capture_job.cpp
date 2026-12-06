@@ -307,7 +307,9 @@ private:
 		}
 		renderUIsForOled();
 		Song* song = nullptr;
-		const Error error = buildPerformSong(*recipe_, picks, picksPalette(), &song, &work_->roster, *chunks_);
+		// Capture passes all-OFF routes until #583 reads PieceStart::midiRoutes.
+		const Error error =
+		    buildPerformSong(*recipe_, picks, picksPalette(), PartMidiRoutes{}, &song, &work_->roster, *chunks_);
 		if (error != Error::NONE) {
 			return error;
 		}

@@ -118,10 +118,11 @@ public:
 		}
 #endif
 		midiRouting.ensureLoadedInJob();
+		const PartMidiRoutes routes = midiRouting.routing().routesFor(*currentRecipe.recipe.genre);
 		Song* song = nullptr;
 		Roster roster;
-		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), &song, &roster,
-		                          chunks, &soundsMissing_);
+		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), routes, &song,
+		                          &roster, chunks, &soundsMissing_);
 		if (error_ == Error::ABORTED_BY_USER) {
 			return JobOutcome::Cancelled;
 		}
@@ -459,6 +460,9 @@ void PerformAdapter::leave(LeaveEnded ended, perform::LeaveOption keep) {
 		}
 		return;
 	}
+	// Snapshot routed channels before endPlayback() can commit a queued transition and retire the old roster
+	// (spec §10.8: each routed channel of the playing and outgoing rosters gets CC 123 once on leave).
+	leaveMidiChannels_ = routedMidiChannels();
 	if (playbackHandler.playbackState) {
 		playbackHandler.endPlayback(); // the view's playbackEnded() stops the piece
 	}

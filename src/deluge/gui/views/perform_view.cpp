@@ -67,6 +67,7 @@ bool PerformView::opened() {
 	lockedPart_ = -1;
 	lastFocusedPart_ = -1;
 	lastTapPart_ = -1;
+	midiMacroPart_ = -1;
 	focusRegained();
 	return true;
 }
@@ -357,8 +358,17 @@ void PerformView::assertLeds() {
 		indicator_leds::blinkLed(f7);
 	}
 	const auto f8 = indicator_leds::modLed[kMacroModButton];
-	if (onMacroPage() && secondMacroSet_ && indicator_leds::getLedBlinkerIndex(f8) == 255) {
-		indicator_leds::blinkLed(f8);
+	if (onMacroPage()) {
+		if (secondMacroSet_) {
+			if (indicator_leds::getLedBlinkerIndex(f8) == 255) {
+				indicator_leds::blinkLed(f8);
+			}
+		}
+		else if (!indicator_leds::ledStates[static_cast<int32_t>(f8)]) {
+			// On a focused MIDI part activeModControllableModelStack is unbound, so a menu's setModLedStates() turns
+			// F8 off: keep it lit while F8 (Part bias) is active (spec §10.8).
+			indicator_leds::setLedState(f8, true);
+		}
 	}
 }
 

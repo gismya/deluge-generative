@@ -2258,8 +2258,11 @@ class RtMidiLinkMidiCaptureTests(unittest.TestCase):
                 self.assertEqual(link.midi, [])
             finally:
                 link.close()
-                self.assertTrue(link.mi.closed)
-                self.assertTrue(link.mo.closed)
+                self.assertEqual(len(created_in), 2)
+                self.assertTrue(created_in[0].closed)
+                self.assertIsNone(created_in[1].opened)
+                self.assertEqual(len(created_out), 2)
+                self.assertTrue(all(out.closed for out in created_out))
 
 
 class FakeMidiDeluge(FakeDeluge):

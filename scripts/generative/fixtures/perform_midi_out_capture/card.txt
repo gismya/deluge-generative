@@ -1,0 +1,3 @@
+# The Generative pack, plus this folder's GENTEST/MIDICAP.XML (copied as every overlay file is).
+copy pack/SAMPLES -> SAMPLES
+copy pack/SYNTHS -> SYNTHS

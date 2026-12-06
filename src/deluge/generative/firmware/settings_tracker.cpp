@@ -181,7 +181,7 @@ TargetRefs resolveTarget(uint8_t output, Lane lane, const Roster& roster, const 
 		return refs;
 	}
 	const PartOutput& part = roster.parts[output];
-	if (part.output == nullptr || part.clip == nullptr) {
+	if (part.output == nullptr || part.clip == nullptr || part.isMidi()) {
 		return refs;
 	}
 	refs.clip = part.clip;
@@ -1118,7 +1118,7 @@ int32_t SettingsTracker::prioritySlot(const Roster& roster, const Genre& genre, 
 		}
 		for (int32_t p = 0; p < partCount(genre); p++) {
 			const PartOutput& part = roster.parts[p];
-			if (part.output == nullptr) {
+			if (part.output == nullptr || part.isMidi()) {
 				continue;
 			}
 			if ((part.output->type == OutputType::SYNTH && static_cast<SoundInstrument*>(part.output) == target)

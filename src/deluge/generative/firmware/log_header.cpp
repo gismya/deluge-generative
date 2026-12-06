@@ -113,7 +113,7 @@ BlockParams paramsOf(const SnapshotBlock& block, const Roster& roster, const Gen
 		return {};
 	}
 	const PartOutput& part = roster.parts[block.output];
-	if (part.clip == nullptr || part.output == nullptr) {
+	if (part.clip == nullptr || part.output == nullptr || part.isMidi()) {
 		return {};
 	}
 	if (block.lane == Lane::None) {
@@ -263,7 +263,7 @@ void logPieceHeader(SteeringLog& log, const SoundPicks& picks, const Roster& ros
 	}
 	for (int32_t p = 0; p < parts; p++) {
 		const PartOutput& part = roster.parts[p];
-		if (part.clip == nullptr || (edited.parts & (1U << p)) == 0) {
+		if (part.clip == nullptr || part.isMidi() || (edited.parts & (1U << p)) == 0) {
 			continue;
 		}
 		const auto output = static_cast<uint8_t>(p);
@@ -290,7 +290,7 @@ int32_t editedOutput(const ParamManager* manager, const Roster& roster, const Ge
 	}
 	for (int32_t p = 0; p < partCount(genre); p++) {
 		const PartOutput& part = roster.parts[p];
-		if (part.clip == nullptr) {
+		if (part.clip == nullptr || part.isMidi()) {
 			continue;
 		}
 		if (manager == &part.clip->paramManager) {
@@ -366,7 +366,7 @@ std::optional<Command> paramEdit(const ModelStackWithAutoParam& stack, int32_t v
 	}
 	for (int32_t p = 0; p < partCount(genre) && !found; p++) {
 		const PartOutput& part = roster.parts[p];
-		if (part.clip == nullptr) {
+		if (part.clip == nullptr || part.isMidi()) {
 			continue;
 		}
 		command.target = static_cast<uint8_t>(p);

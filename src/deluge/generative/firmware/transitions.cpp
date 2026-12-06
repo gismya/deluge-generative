@@ -22,6 +22,7 @@
 #include "generative/firmware/adapter_timing.h"
 #include "generative/firmware/card_sounds.h"
 #include "generative/firmware/current_recipe.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/recipe_files.h"
 #include "generative/firmware/retirements.h"
@@ -145,6 +146,8 @@ public:
 			return error_ == Error::NONE ? JobOutcome::Cancelled : JobOutcome::Failed;
 		}
 		const Palette& palette = pendingRecipe.stagedPalette ? currentRecipe.stagedPalette() : currentRecipe.palette();
+		midiRouting.ensureLoadedInJob();
+		const PartMidiRoutes routes = midiRouting.routing().routesFor(*genre);
 		transitions.rolled_ = transitions.newest(request_);
 		for (int32_t p = 0; p < partCount(*genre); p++) {
 			if (chunks.boundary()) {
@@ -152,8 +155,8 @@ public:
 			}
 			int32_t missing = 0;
 			// Each Output links in one chunk at its end, with no yield inside (spec §12.9).
-			error_ =
-			    buildPartOutput(song, *genre, p, pendingRecipe.sounds, palette, &building.parts[p], chunks, &missing);
+			error_ = buildPartOutput(song, *genre, p, pendingRecipe.sounds, palette, &building.parts[p], chunks,
+			                         &missing, routes[p]);
 			missing_ += missing;
 			if (error_ != Error::NONE) {
 				return unwind(song, error_);

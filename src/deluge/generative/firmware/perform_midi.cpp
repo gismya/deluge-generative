@@ -123,6 +123,11 @@ Clip* followedClip() {
 }
 
 ModelStackWithAutoParam* followedSongParam(ModelStackWithTimelineCounter* stack, int32_t globalParamId) {
+	// With a MIDI part focused, activeModControllableModelStack is unbound: MIDI follow and param feedback have no
+	// target, rather than falling through to the song's params (spec §10.8).
+	if (view.activeModControllableModelStack.getTimelineCounterAllowNull() != currentSong) {
+		return nullptr;
+	}
 	// No tempo CC: the Recipe tempo is Perform's (spec §13.7).
 	if (globalParamId < 0 || globalParamId >= params::UNPATCHED_GLOBAL_MAX_NUM
 	    || globalParamId == params::UNPATCHED_TEMPO) {

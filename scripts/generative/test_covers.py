@@ -196,11 +196,25 @@ class Hardware(Repo):
             G + "perform_timing.txt", "# needs: a Deluge for its timings\nstart_state\n"
         )
         self.write(G + "perform_emu_only.txt", "# needs: delugemu\nstart_state\n")
+        # The pack card alone is on a Deluge's card already; a longer folder name that starts the same isn't.
+        self.write(
+            G + "perform_pack.txt",
+            "# needs: card fixtures/generative_pack (the pack)\nstart_state\n",
+        )
+        self.write(
+            G + "perform_pack_more.txt",
+            "# needs: card fixtures/generative_pack_more\nstart_state\n",
+        )
+        self.write(
+            G + "perform_pack_emu.txt",
+            "# needs: card fixtures/generative_pack\n# needs: delugemu\nstart_state\n",
+        )
         self.assertEqual(
             [os.path.basename(s) for s in covers.hardware_scripts(self.here)],
             [
                 "perform_a.txt",
                 "perform_b.txt",
+                "perform_pack.txt",
                 "perform_plain.txt",
                 "perform_timing.txt",
                 "test_port_smoke.txt",
