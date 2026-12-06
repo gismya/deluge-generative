@@ -18,6 +18,7 @@
 // PerformView's OLED and tempo (spec §13.4, §13.5): the status line and pages, the peeks, the tempo encoder, TAP
 // and swing.
 
+#include "generative/firmware/midi_routing.h"
 #include "gui/views/perform_view_internal.h"
 
 using deluge::generative::Generator;
@@ -196,6 +197,18 @@ void PerformView::refreshScreen() {
 		if (screen.part && (strcmp(screen.sound, screen_.sound) != 0 || strcmp(screen.take, screen_.take) != 0)) {
 			TEST_EVENT("gen_partpage %s|%s", screen.sound, screen.take);
 		}
+		if (screen.part && shownPart() >= 0 && partIsMidi(shownPart())
+		    && (!screen_.part
+		        || !std::equal(std::begin(screen.controls), std::end(screen.controls), std::begin(screen_.controls)))) {
+			const auto bar = [&](SoundControl c) -> int {
+				const auto& l = screen.controls[static_cast<int32_t>(c)];
+				return l.has ? static_cast<int>(l.live) : -99;
+			};
+			TEST_EVENT("gen_part_midi_bars part=%ld bri=%d dec=%d dri=%d spa=%d wob=%d thi=%d",
+			           static_cast<long>(shownPart()), bar(SoundControl::Brightness), bar(SoundControl::Decay),
+			           bar(SoundControl::Drive), bar(SoundControl::Space), bar(SoundControl::Wobble),
+			           bar(SoundControl::Thin));
+		}
 #endif
 		screen_ = screen;
 		// Only while Perform's own screen shows: under an overlay that covers it (the preset browser, the sound
@@ -274,7 +287,23 @@ void PerformView::compose(Screen& screen) {
 			in.title.frozen = partFrozen(part);
 			in.title.midiRoute = output.roster.parts[part].midiRoute;
 		}
-		std::copy_n(faderLevels_, kNumSoundControls, in.levels);
+		if (part >= 0 && output.roster.parts[part].isMidi()) {
+			if (output.roster.parts[part].midiSendsCcs) {
+				const MidiCcMap& ccs = firmware::midiRouting.routing().ccs;
+				for (int32_t c = 0; c < kNumSoundControls; c++) {
+					const auto control = static_cast<SoundControl>(c);
+					if (ccs.cc(control).mapped()) {
+						in.levels[c].has = true;
+						in.levels[c].home = perform::midiCcToKnobPos(perform::kMidiCcHome);
+						in.levels[c].live =
+						    perform::midiCcToKnobPos(firmware::soundControls.midiLiveValue(part, control));
+					}
+				}
+			}
+		}
+		else {
+			std::copy_n(faderLevels_, kNumSoundControls, in.levels);
+		}
 	}
 	in.history = &performAdapter.history();
 	in.arcState = &arc_;
