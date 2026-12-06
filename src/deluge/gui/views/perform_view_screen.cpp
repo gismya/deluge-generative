@@ -37,6 +37,10 @@ constexpr uint32_t kPeekSamples = kSampleRate * 4;
 /// A knob position's span on a PART page bar, in pixels.
 constexpr int32_t kBarPixels = 38;
 
+/// The PART page's control rows: 8 px apart, as the MACROS page's, so the title and three rows fit the 48 px OLED
+/// (at 9 px the third row started at 44 and lost its lower half, #592).
+constexpr int32_t kPartRowPixels = 8;
+
 /// The MACROS page: a row per macro, in the 7 px font with a pixel less between rows than the other pages, so four
 /// fit; each bar's left edge and width in pixels.
 constexpr int32_t kMacroRowPixels = 8;
@@ -48,6 +52,10 @@ constexpr int32_t kMacroBarPixels = OLED_MAIN_WIDTH_PIXELS - kMacroBarX - 2;
 constexpr int32_t kStatusY = OLED_MAIN_TOPMOST_PIXEL;
 
 constexpr int32_t kBodyY = OLED_MAIN_TOPMOST_PIXEL + 12;
+
+/// The PART page's title row: a pixel above the body, as the MACROS page starts, so its third control row's glyphs
+/// (drawn from y + 1) end on the OLED's last row, 47.
+constexpr int32_t kPartTitleY = kBodyY - 1;
 
 /// A coarse tempo step: 16 an octave, as stock's metronome values (2^(1/16)).
 constexpr float kCoarseTempoStep = 1.0442738f;
@@ -353,14 +361,14 @@ void PerformView::renderOLED(deluge::hid::display::oled_canvas::Canvas& canvas) 
 	if (screen_.part) {
 		// PART: the part's sound and take n/m (* when frozen), then two columns of three controls, in the CLIP page's
 		// order; each a label, a bar filled to home and a tick at the live value.
-		canvas.drawString(screen_.sound, 0, kBodyY, kTextSpacingX, kTextSpacingY);
-		canvas.drawStringAlignRight(screen_.take, kBodyY, kTextSpacingX, kTextSpacingY);
+		canvas.drawString(screen_.sound, 0, kPartTitleY, kTextSpacingX, kTextSpacingY);
+		canvas.drawStringAlignRight(screen_.take, kPartTitleY, kTextSpacingX, kTextSpacingY);
 		for (int32_t i = 0; i < deluge::generative::kNumSoundControls; i++) {
 			const SoundControl control =
 			    deluge::generative::perform::faderControl(i + deluge::generative::perform::kFirstFaderRow);
 			const ControlLevel& level = screen_.controls[static_cast<int32_t>(control)];
 			const int32_t x = (i % 2) * (OLED_MAIN_WIDTH_PIXELS / 2);
-			const int32_t y = kBodyY + (1 + i / 2) * kTextSpacingY;
+			const int32_t y = kPartTitleY + (1 + i / 2) * kPartRowPixels;
 			char label[4];
 			deluge::generative::firmware::upperControlName(control, label);
 			canvas.drawString(label, x, y, kTextSpacingX, kTextSpacingY);
