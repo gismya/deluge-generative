@@ -24,10 +24,12 @@
 #include "drivers/dmac/dmac.h"
 #include "extern.h"
 #include "generative/core/draw.h"
+#include "generative/core/midi_routing.h"
 #include "generative/core/recipe_overrides.h"
 #include "generative/firmware/capture_files.h"
 #include "generative/firmware/compose_job.h"
 #include "generative/firmware/current_recipe.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/recipe_files.h"
 #include "generative/firmware/runner.h"
@@ -105,10 +107,13 @@ enum class Kind : uint8_t {
 	ComposeScreen,
 	NextRecipe,      ///< A "next recipe" field: Entry::index a NextField, amount its value
 	NextRecipeSound, ///< A "next recipe part|lane" pick: as SaveSong, its path waits in songPath
-	LoadPreset,  ///< Seam S6, "load synth|kit": Entry::index the OutputType; as SaveSong, its path waits in songPath
-	Midi,        ///< Seam S6, "midi": Entry::index the status byte, amount the data bytes, D1 | D2 << 8
-	ReportSample ///< Seam S8, "report sample"
+	LoadPreset,   ///< Seam S6, "load synth|kit": Entry::index the OutputType; as SaveSong, its path waits in songPath
+	Midi,         ///< Seam S6, "midi": Entry::index the status byte, amount the data bytes, D1 | D2 << 8
+	ReportSample, ///< Seam S8, "report sample"
+	ReportMidiOut,
+	SetMidiOut, ///< "midi_out <row> <off|1..16>" or "midi_out clear" (index = kClearMidiOut)
 };
+constexpr uint8_t kClearMidiOut = 0xFF;
 
 /// Seam S8: the kinds the audio routine takes under "hold sample_clock" (takeClockedEntries()), at the start of a
 /// render window. The buttons task takes the rest, and these too while the hold is off.
@@ -695,6 +700,9 @@ bool buttonFromName(const char* name, uint8_t* value) {
 ///   report boot_dma             boot_dma events: the DMA channels that were still running, or had stopped on an
 ///                               error, when this firmware started (left by the firmware that chainloaded it, see
 ///                               dmaRecordBootStates() and reportBootDma())
+///   report midi_out             gen_midi_out off|<row>=<ch> ...: the active MIDI routing (loads from card if needed)
+///   midi_out <row> <off|1..16>  sets one MIDI routing row in memory (does not write the card) and reports gen_midi_out
+///   midi_out clear              sets every MIDI routing row to OFF in memory and reports gen_midi_out off
 ///   save song <name>            saves the current song as SONGS/<name>.XML (the rest of the line), see saveSong()
 ///   check recipe <name>|*       reads RECIPES/<name>.XML back against the Current Recipe, see checkRecipe()
 ///   next recipe <field> <value> seam S7: sets one field of the Recipe and seed the next roll takes, see
@@ -815,7 +823,36 @@ bool parseLine(char* line, Entry* entry, const char** path) {
 			*entry = {Kind::ReportSample, 0, 0};
 			return true;
 		}
+		if (t.count == 2 && strcmp(t.token[1], "midi_out") == 0) {
+			*entry = {Kind::ReportMidiOut, 0, 0};
+			return true;
+		}
 		return false;
+	}
+
+	if (strcmp(kind, "midi_out") == 0) {
+		if (t.count == 2 && strcmp(t.token[1], "clear") == 0) {
+			*entry = {Kind::SetMidiOut, kClearMidiOut, 0};
+			return true;
+		}
+		if (t.count != 3) {
+			return false;
+		}
+		const int32_t row = deluge::generative::findMidiRoutingRow(t.token[1]);
+		if (row < 0) {
+			return false;
+		}
+		if (strcasecmp(t.token[2], "off") == 0) {
+			*entry = {Kind::SetMidiOut, static_cast<uint8_t>(row), 0};
+			return true;
+		}
+		int32_t ch;
+		if (!parseInt(t.token[2], deluge::generative::MidiRoute::kMinChannel,
+		              deluge::generative::MidiRoute::kMaxChannel, &ch)) {
+			return false;
+		}
+		*entry = {Kind::SetMidiOut, static_cast<uint8_t>(row), ch};
+		return true;
 	}
 
 	if (strcmp(kind, "reset") == 0) {
@@ -1339,8 +1376,42 @@ void resetSettings() {
 	}
 	firmware::performAdapter.steering().setGlide(perform::kDefaultGlide);
 	PerformSoundBrowser::setPreviewSetting(perform::kDefaultBrowserPreview);
+	firmware::midiRouting.resetForTest();
 	sampleBrowser.lastFilePathLoaded.clear();
 	event("gen_settings_reset done");
+}
+
+/// "report midi_out": ensures the card file is loaded once after boot and emits `gen_midi_out off` or
+/// `gen_midi_out <row>=<ch> ...` for every routed row in order.
+void reportMidiOut() {
+	using namespace deluge::generative;
+	firmware::midiRouting.ensureLoaded();
+	const MidiRouting& routing = firmware::midiRouting.routing();
+	char buf[140];
+	size_t used = 0;
+	for (int32_t r = 0; r < MidiRouting::kRows; r++) {
+		const MidiRoute route = routing.row(r);
+		if (!route.routed()) {
+			continue;
+		}
+		int n = snprintf(buf + used, sizeof(buf) - used, "%s%s=%u", used == 0 ? "" : " ", midiRoutingRowName(r),
+		                 static_cast<unsigned>(route.uiChannel()));
+		if (n > 0 && static_cast<size_t>(n) < sizeof(buf) - used) {
+			used += static_cast<size_t>(n);
+		}
+	}
+	event("gen_midi_out %s", used == 0 ? "off" : buf);
+}
+
+void setMidiOut(uint8_t row, int32_t channel) {
+	using namespace deluge::generative;
+	if (row == kClearMidiOut) {
+		firmware::midiRouting.clearForTest();
+	}
+	else {
+		firmware::midiRouting.setRowForTest(row, MidiRoute::fromUiValue(channel));
+	}
+	reportMidiOut();
 }
 
 /// "pick genre <name>": focuses the genre's row in the GENRE ▸ menu or the parent's submenu the sound editor shows
@@ -1581,6 +1652,14 @@ std::optional<HidEvent> takeHidEvent() {
 
 		case Kind::Midi:
 			feedMidi(entry.index, entry.amount);
+			break;
+
+		case Kind::ReportMidiOut:
+			reportMidiOut();
+			break;
+
+		case Kind::SetMidiOut:
+			setMidiOut(entry.index, entry.amount);
 			break;
 
 		case Kind::Encoder:

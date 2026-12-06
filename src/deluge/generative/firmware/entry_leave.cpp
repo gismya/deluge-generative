@@ -24,6 +24,7 @@
 #include "generative/firmware/capture_files.h"
 #include "generative/firmware/capture_job.h"
 #include "generative/firmware/free_memory.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/recipe_files.h"
 #include "generative/firmware/runner.h"
@@ -116,6 +117,7 @@ public:
 			return JobOutcome::Cancelled;
 		}
 #endif
+		midiRouting.ensureLoadedInJob();
 		Song* song = nullptr;
 		Roster roster;
 		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), &song, &roster,

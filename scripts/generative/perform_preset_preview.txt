@@ -11,7 +11,7 @@
 # are row y 5, '1' to '0' at x 3 to 12. gen_preset_preview built|cancelled|failed part= error= ms= path=: a preview's
 # build ended; held part=: a build waits under the hold; note part= lane=<lane or ->: its note on; note_off part=; freed
 # part=: the Output freed. A preview's build reports no gen_sound events: those are the part's own loads.
-# gen_browser_preview off playing=0|1: nothing previews. The Perform menu's last row is BROWSER PREVIEW (encoder 3 20
+# gen_browser_preview off playing=0|1: nothing previews. BROWSER PREVIEW is above MIDI OUT (encoder 3 20, encoder 3 -1
 # reaches it), gen_browser_preview_setting <0 off|1 when stopped|2 always>.
 # covers: src/deluge/generative/firmware/preset_preview.* src/deluge/generative/perform/preset_preview.h
 # covers: src/deluge/gui/ui/browser/perform_sound_browser.* src/deluge/generative/perform/sound_browser.*
@@ -159,6 +159,7 @@ wait 50
 button SELECT_ENC up
 expect event gen_menu PERFORM
 encoder 3 20
+encoder 3 -1
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up
@@ -265,6 +266,7 @@ wait 50
 button SELECT_ENC up
 expect event gen_menu PERFORM
 encoder 3 20
+encoder 3 -1
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up
@@ -298,6 +300,7 @@ wait 50
 button SELECT_ENC up
 expect event gen_menu PERFORM
 encoder 3 20
+encoder 3 -1
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up

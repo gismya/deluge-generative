@@ -14,7 +14,7 @@
 # gen_browser at=<folder>/<file> on each move; gen_browser chose part= path= lane=; gen_browser closed.
 # gen_browser_preview sounding=0|1 playing=0|1 path= (or "off playing="): the file under the cursor previewed, or not.
 # gen_sound <part> <LANE> pick|fallback mode= prio= <path>: a Kit row loaded. The Perform menu's last row is BROWSER
-# PREVIEW (encoder 3 20 reaches it whatever rows come before), gen_browser_preview_setting <0 off|1 when stopped|2
+# PREVIEW (encoder 3 20, encoder 3 -1 reaches it above MIDI OUT), gen_browser_preview_setting <0 off|1 when stopped|2
 # always>.
 # covers: src/deluge/gui/ui/browser/perform_sound_browser.* src/deluge/gui/menu_item/generative/perform_lanes.*
 # covers: src/deluge/generative/perform/sound_browser.* src/deluge/gui/ui/browser/sample_browser.*
@@ -169,12 +169,13 @@ expect event gen_sound_cancel part=0 waiting within=5
 expect no_event gen_menu LANES since=mark within=1
 expect no_event gen_sound_swap since=mark within=1
 
-# ---- BROWSER PREVIEW ALWAYS (the Perform menu's last row): it previews while playing ----
+# ---- BROWSER PREVIEW ALWAYS (second-to-last row, above MIDI OUT): it previews while playing ----
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up
 expect event gen_menu PERFORM
 encoder 3 20
+encoder 3 -1
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up
@@ -227,6 +228,7 @@ wait 50
 button SELECT_ENC up
 expect event gen_menu PERFORM
 encoder 3 20
+encoder 3 -1
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up

@@ -181,6 +181,7 @@ class EmuRun:
         self.proc = None
         self.port = None
         self.log_file = None
+        self._boot_num = 0
         # a real-time emulator slot from the host-wide pool (emu_slots.take, #417): held from before the first launch
         # until the emulator has stopped, across boot retries; the emulator inherits its lock (Slot.fd)
         self.take_slot = take_slot or (lambda out: emu_slots.take(out=out))
@@ -197,10 +198,10 @@ class EmuRun:
             self._release_slot()
             raise
 
-    def _boot(self):
+    def _boot(self, fresh_card=True):
         for attempt in range(1, BOOT_TRIES + 1):
             try:
-                self._launch(attempt)
+                self._launch(fresh_card=fresh_card)
                 state = self._wait_for_boot()
                 self._warm_up()
                 log(f"booted (attempt {attempt}): {state}")
@@ -210,6 +211,16 @@ class EmuRun:
                 log(f"boot {attempt} failed: {exc}; see {self.run_log}")
                 self._stop()
         raise RuntimeError(f"no boot in {BOOT_TRIES} tries")
+
+    def restart(self):
+        """Reboots QEMU on the same card image (keeping files written during the run) and rebinds self.port."""
+        if self.port is not None:
+            try:
+                self.port.subscribe(False)
+            except OSError:
+                pass
+        self._stop()
+        self._boot(fresh_card=False)
 
     def __exit__(self, *exc):
         if self.port is not None:
@@ -228,26 +239,32 @@ class EmuRun:
             hold, self._slot_hold, self.slot = self._slot_hold, None, None
             hold.__exit__(None, None, None)
 
-    def _launch(self, attempt):
-        if os.path.exists(self.card):
-            os.unlink(self.card)
-        subprocess.run(["cp", "-c", self.sd_master, self.card], check=True)
-        if self.card_overlay:
-            try:
-                apply_overlay(self.card, self.card_overlay)
-            except Exception:
+    def _launch(self, fresh_card=True):
+        if fresh_card:
+            if os.path.exists(self.card):
                 os.unlink(self.card)
-                raise
+            subprocess.run(["cp", "-c", self.sd_master, self.card], check=True)
+            if self.card_overlay:
+                try:
+                    apply_overlay(self.card, self.card_overlay)
+                except Exception:
+                    os.unlink(self.card)
+                    raise
         # Our end binds first, on a port the OS picks; QEMU's end is probed free just before launch. A port someone
         # grabs in between makes QEMU exit, which the boot check catches and relaunches on new ports.
         link = deluge_probe.UdpLink("0:0")
         listen = link.sock.getsockname()[1]
         send = free_udp_port()
         link.addr = ("127.0.0.1", send)
-        self.port = deluge_probe.TestPort(
-            link, on_hardware=False
-        )  # skips hardware_only expects
-        self.run_log = os.path.join(self.out, f"{self.tag}-boot{attempt}.log")
+        if self.port is None:
+            self.port = deluge_probe.TestPort(
+                link, on_hardware=False
+            )  # skips hardware_only expects
+        else:
+            self.port.link = link
+            self.port.seq = 0
+        self._boot_num += 1
+        self.run_log = os.path.join(self.out, f"{self.tag}-boot{self._boot_num}.log")
         cmd = [
             os.path.join(self.delugemu, "scripts", "run.sh"),
             self.elf,
@@ -346,6 +363,10 @@ def protocol_checks(port, check):
         "next recipe variant build full",  # no genre set yet
         "next recipe part 7 SYNTHS/A.XML",  # past the last part
         "next recipe lane 0 " + "A" * 128,  # longer than a sound pick holds
+        "midi_out nosuch 1",
+        "midi_out drums 0",
+        "midi_out drums 17",
+        "midi_out drums",
     ):
         try:
             port.inject(line)
@@ -411,6 +432,7 @@ def run_scripts(emu, scripts, out=log, events=None):
                 script,
                 out=lambda line, n=name: out(f"{n}: {line}"),
                 events=pattern,
+                on_restart=emu.restart,
             )
             result, gone = (script, failed, total, None), False
         except deluge_probe.ScriptStopped as stop:

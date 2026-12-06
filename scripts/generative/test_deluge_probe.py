@@ -1802,5 +1802,74 @@ class SessionCommandLine(unittest.TestCase):
         self.assertIn("--events: expected one argument", result.stderr)
 
 
+class MidiOutAndRestart(unittest.TestCase):
+    """midi_out commands, # needs: delugemu, and the emulator restart command (#580)."""
+
+    def test_midi_out_lines_are_queued_on_the_firmware(self):
+        link = FakeDeluge(
+            events={
+                "midi_out drums 10": ["gen_midi_out drums=10"],
+                "report midi_out": ["gen_midi_out drums=10"],
+                "midi_out clear": ["gen_midi_out off"],
+            }
+        )
+        failed, total, out = run(
+            link,
+            "midi_out drums 10",
+            "expect event gen_midi_out drums=10",
+            "report midi_out",
+            "expect event gen_midi_out drums=10",
+            "midi_out clear",
+            "expect event gen_midi_out off",
+        )
+        self.assertEqual((failed, total), (0, 3), out)
+        self.assertEqual(
+            link.script_injected,
+            ["midi_out drums 10", "report midi_out", "midi_out clear"],
+        )
+
+    def test_restart_invokes_callback_and_resets_event_cursor(self):
+        link = FakeDeluge(
+            events={
+                "report midi_out": ["gen_midi_out drums=10"],
+            }
+        )
+        port = dp.TestPort(link, on_hardware=False)
+        restarts = []
+
+        def on_restart():
+            restarts.append(True)
+            link.events["report midi_out"] = ["gen_midi_out drums=10"]
+
+        out = []
+        failed, total = dp.run_script(
+            port,
+            [
+                "start_state",
+                "report midi_out",
+                "expect event gen_midi_out drums=10",
+                "restart",
+                "report midi_out",
+                "expect event gen_midi_out drums=10",
+            ],
+            out=out.append,
+            on_restart=on_restart,
+        )
+        self.assertEqual((failed, total), (0, 4), out)
+        self.assertEqual(len(restarts), 1)
+
+    def test_restart_without_callback_stops_the_script(self):
+        link = FakeDeluge()
+        port = dp.TestPort(link, on_hardware=True)
+        with self.assertRaises(dp.ScriptStopped) as raised:
+            dp.run_script(port, ["restart"], out=lambda _: None)
+        self.assertIn("delugemu", str(raised.exception.error))
+
+    def test_needs_delugemu_is_runnable_by_delugemu(self):
+        needs = dp.script_needs("fake.txt", "# needs: delugemu\nstart_state\n")
+        self.assertTrue(needs.delugemu)
+        self.assertIsNone(needs.card)
+
+
 if __name__ == "__main__":
     unittest.main()

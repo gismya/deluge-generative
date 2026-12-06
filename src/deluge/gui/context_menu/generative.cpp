@@ -21,6 +21,7 @@
 #include "generative/firmware/recipe_files.h"
 #include "gui/l10n/l10n.h"
 #include "gui/menu_item/generative/compose_screen.h"
+#include "gui/menu_item/generative/midi_out_menu.h"
 #include "gui/menu_item/generative/perform_from.h"
 #include "gui/ui/generative_modal.h"
 #include "gui/ui/sound_editor.h"
@@ -52,16 +53,19 @@ char const* Generative::getTitle() {
 
 std::span<char const*> Generative::getOptions() {
 	static char const* options[] = {l10n::get(l10n::String::STRING_FOR_PERFORM),
-	                                l10n::get(l10n::String::STRING_FOR_COMPOSE)};
+	                                l10n::get(l10n::String::STRING_FOR_COMPOSE),
+	                                l10n::get(l10n::String::STRING_FOR_MIDI_OUT)};
 	return {options, std::size(options)};
 }
 
 bool Generative::acceptCurrentOption() {
-	// PERFORM opens PERFORM FROM and COMPOSE opens COMPOSE FROM, full screen, in place of this menu.
-	const bool perform = currentOption == 0;
+	// PERFORM opens PERFORM FROM, COMPOSE opens COMPOSE FROM, MIDI OUT opens MIDI OUT, full screen, in place of this
+	// menu.
+	MenuItem* target = currentOption == 0   ? &menu_item::generative::performFromMenu
+	                   : currentOption == 1 ? &menu_item::generative::composeFromMenu
+	                                        : &menu_item::generative::midiOutMenu;
 	close();
-	if (soundEditor.setup(nullptr, perform ? &menu_item::generative::performFromMenu
-	                                       : &menu_item::generative::composeFromMenu)) {
+	if (soundEditor.setup(nullptr, target)) {
 		openUI(&soundEditor);
 	}
 	return true;

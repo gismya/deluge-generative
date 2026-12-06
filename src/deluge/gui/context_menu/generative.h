@@ -16,7 +16,7 @@
  */
 
 // Generative mode's context menus (spec §14.1, §14.3, §13.8), all stock context menus:
-//   GENERATIVE, opened by SHIFT+SONG in session view over the session view: PERFORM, COMPOSE;
+//   GENERATIVE, opened by SHIFT+SONG in session view over the session view: PERFORM, COMPOSE, MIDI OUT;
 //   DISCARD SONG?, asked every time before Generative mode replaces the song: OK;
 //   REGENERATE? (the Compose screen's), from its REGENERATE: OK;
 //   the leave menu, opened by holding BACK in Perform: Capture's keep options (KEEP: 2 MARKED, LEAVE, KEEP:) or
