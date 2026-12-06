@@ -80,8 +80,9 @@ void SidechainPump::duck(const Roster& roster) {
 	for (int32_t p = 0; p < kMaxParts; p++) {
 		const PartOutput& part = roster.parts[p];
 		Saved& saved = saved_[p];
-		if (part.output == nullptr || part.clip == nullptr || p == drums || saved.output == part.output) {
-			continue; // none, the Drums, or ducked already
+		if (part.output == nullptr || part.clip == nullptr || part.isMidi() || p == drums
+		    || saved.output == part.output) {
+			continue; // none, MIDI, the Drums, or ducked already
 		}
 		// A part swapped while ducked keeps no record of its old Output, which retires.
 		char memory[MODEL_STACK_MAX_SIZE];

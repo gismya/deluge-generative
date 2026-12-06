@@ -31,10 +31,12 @@
 #include "io/midi/test_port_render.h"
 #include "memory/general_memory_allocator.h"
 #include "model/clip/instrument_clip.h"
+#include "model/drum/midi_drum.h"
 #include "model/drum/non_audio_drum.h"
 #include "model/fx/stutterer.h"
 #include "model/global_effectable/global_effectable.h"
 #include "model/instrument/kit.h"
+#include "model/instrument/midi_instrument.h"
 #include "model/model_stack.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_holder.h"
@@ -116,10 +118,14 @@ Error ensureUniqueInstrumentName(Song* song, Instrument* instrument) {
 /// Gives `instrument` its empty, always-active, looping 1-bar session clip and links both into `song` (spec §12.8).
 /// On failure the instrument is deleted.
 Error link(Song* song, Instrument* instrument, InstrumentClip** clipOut) {
-	Error nameError = ensureUniqueInstrumentName(song, instrument);
-	if (nameError != Error::NONE) {
-		deleteUnlinked(song, instrument);
-		return nameError;
+	// MIDIInstrument::matchesPreset() compares only channel and suffix (never name), so ensureUniqueInstrumentName()
+	// would loop forever on a MIDI_OUT track (spec §10.8); channel suffixes keep tracks on one channel distinct.
+	if (instrument->type != OutputType::MIDI_OUT) {
+		Error nameError = ensureUniqueInstrumentName(song, instrument);
+		if (nameError != Error::NONE) {
+			deleteUnlinked(song, instrument);
+			return nameError;
+		}
 	}
 	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
 	if (memory == nullptr) {
@@ -129,7 +135,8 @@ Error link(Song* song, Instrument* instrument, InstrumentClip** clipOut) {
 	auto* clip = new (memory) InstrumentClip(song);
 	clip->loopLength = song->getBarLength(); // before setAudioInstrument(), which trims the ParamManager to it
 	clip->activeIfNoSolo = true;
-	Error error = clip->setAudioInstrument(instrument, song, true, nullptr);
+	Error error = instrument->type == OutputType::MIDI_OUT ? clip->setNonAudioInstrument(instrument, song, nullptr)
+	                                                       : clip->setAudioInstrument(instrument, song, true, nullptr);
 	if (error != Error::NONE) {
 		clip->~InstrumentClip();
 		delugeDealloc(memory);
@@ -154,7 +161,7 @@ Error link(Song* song, Instrument* instrument, InstrumentClip** clipOut) {
 		return error;
 	}
 	song->addOutput(instrument, false);
-	instrument->setActiveClip(modelStack);
+	instrument->setActiveClip(modelStack, PgmChangeSend::NEVER);
 	if (song == currentSong && playbackHandler.isEitherClockActive()) {
 		// A sound re-roll links into the song playing: the clip joins the session where playback is now.
 		session.reSyncClip(modelStack, true);
@@ -616,6 +623,75 @@ Error loadSynth(Build& build, int32_t partIndex, const PartSpec& part, PartOutpu
 	return Error::NONE;
 }
 
+/// First channel suffix (-1, 0, 1, ..., 25) not used on 0-based `channel` in `song` (spec §10.8), as stock picks
+/// suffixes in Song::changeInstrumentType() so two MIDI tracks on one channel stay distinct on save/load.
+int32_t freeMidiChannelSuffix(Song* song, int32_t channel) {
+	for (int32_t suffix = -1; suffix < 26; suffix++) {
+		if (song->getInstrumentFromPresetSlot(OutputType::MIDI_OUT, channel, suffix, nullptr, nullptr, false)
+		    == nullptr) {
+			return suffix;
+		}
+	}
+	return -1;
+}
+
+/// Builds a pitched MIDI part as a stock MIDIInstrument on `route`'s channel, with no card loads (spec §10.8).
+Error buildMidiTrack(Song* song, MidiRoute route, PartOutput* out) {
+	const int32_t channel = route.stockChannel();
+	const int32_t suffix = freeMidiChannelSuffix(song, channel);
+	auto* midi = static_cast<MIDIInstrument*>(
+	    StorageManager::createNewNonAudioInstrument(OutputType::MIDI_OUT, channel, suffix));
+	if (midi == nullptr) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	out->output = midi;
+	out->midiRoute = route;
+	Error error = link(song, midi, &out->clip);
+	if (error != Error::NONE) {
+		*out = PartOutput{};
+	}
+	return error;
+}
+
+/// Builds a Drums or FX MIDI part as a Kit of stock MIDIDrum rows in the fixed lane order, all on `route`'s channel
+/// and each on §10.8's fixed note (no card loads, no delay setup, no fallback Riser row).
+Error buildMidiKit(Song* song, const PartSpec& part, MidiRoute route, PartOutput* out) {
+	ParamManagerForTimeline kitParamManager;
+	Kit* kit = static_cast<Kit*>(StorageManager::createNewInstrument(OutputType::KIT, &kitParamManager));
+	if (kit == nullptr) {
+		return Error::INSUFFICIENT_RAM;
+	}
+	kit->name.set(part.name);
+	kit->dirPath.set("KITS");
+	applySyncDefaults(kit, song);
+	song->backUpParamManager(kit, nullptr, &kitParamManager, true);
+
+	const bool fx = part.role == Role::FX;
+	const auto channel = static_cast<uint8_t>(route.stockChannel());
+	for (int32_t row = 0; row < kitRows(fx); row++) {
+		const Lane lane = laneAtRow(fx, row);
+		auto* drum = static_cast<MIDIDrum*>(StorageManager::createNewDrum(DrumType::MIDI));
+		if (drum == nullptr) {
+			deleteUnlinked(song, kit);
+			*out = PartOutput{};
+			return Error::INSUFFICIENT_RAM;
+		}
+		drum->channel = channel;
+		drum->note = static_cast<uint8_t>(midiLaneNote(lane));
+		drum->arpSettings.preset = ArpPreset::OFF;
+		drum->arpSettings.mode = ArpMode::OFF;
+		kit->addDrum(drum);
+		out->drums[row] = drum;
+	}
+	out->output = kit;
+	out->midiRoute = route;
+	Error error = link(song, kit, &out->clip);
+	if (error != Error::NONE) {
+		*out = PartOutput{};
+	}
+	return error;
+}
+
 } // namespace
 
 int32_t sampleRowMicros(Drum* drum) {
@@ -691,10 +767,20 @@ Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Pal
 Error buildPartOutput(Song* song, const Genre& genre, int32_t part, const SoundPicks& sounds, const Palette& palette,
                       PartOutput* out, Chunks& chunks, int32_t* soundsMissing, MidiRoute route) {
 	*out = PartOutput{};
-	(void)route; // Step 2 builds MIDI tracks and MIDI Kits when routed
+	const PartSpec& spec = genre.parts[part];
+	if (route.routed()) {
+		if (soundsMissing != nullptr) {
+			*soundsMissing = 0;
+		}
+		const Error error = spec.synth() ? buildMidiTrack(song, route, out) : buildMidiKit(song, spec, route, out);
+		if (error == Error::NONE) {
+			TEST_EVENT("gen_midi_part part=%ld ch=%u kit=%d", static_cast<long>(part),
+			           static_cast<unsigned>(route.uiChannel()), spec.synth() ? 0 : 1);
+		}
+		return error;
+	}
 	CardFolders folders(&chunks);
 	Build build{.song = song, .sounds = sounds, .palette = palette, .folders = folders, .chunks = chunks};
-	const PartSpec& spec = genre.parts[part];
 	const Error error = spec.synth() ? loadSynth(build, part, spec, out) : buildKit(build, spec, out);
 	if (soundsMissing != nullptr) {
 		*soundsMissing = build.missing;
@@ -712,6 +798,9 @@ ControlRanges PartOutput::rangesOf(Lane lane) const {
 bool partSilent(const PartOutput& part) {
 	if (part.output == nullptr) {
 		return true;
+	}
+	if (part.output->type == OutputType::MIDI_OUT) {
+		return !static_cast<MIDIInstrument*>(part.output)->arpeggiator.hasAnyInputNotesActive();
 	}
 	if (part.output->type != OutputType::KIT) {
 		// Stock skips rendering a Sound only once its voices (release included), delay repeats, stutter, arp and mod
@@ -739,7 +828,7 @@ bool partSilent(const PartOutput& part) {
 }
 
 void fadeOutPart(const PartOutput& part, int32_t ticks) {
-	if (part.output == nullptr || part.clip == nullptr) {
+	if (part.output == nullptr || part.clip == nullptr || part.isMidi()) {
 		return;
 	}
 	ParamManagerForTimeline& manager = part.clip->paramManager;

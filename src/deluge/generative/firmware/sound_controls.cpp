@@ -122,7 +122,7 @@ l10n::String controlName(SoundControl control) {
 bool SoundControls::makeSet(const Roster& roster, const Genre& genre, int32_t p, int32_t l, Set& set) {
 	const PartSpec& spec = genre.parts[p];
 	const PartOutput& part = roster.parts[p];
-	if (part.output == nullptr || part.clip == nullptr) {
+	if (part.output == nullptr || part.clip == nullptr || part.isMidi()) {
 		return false;
 	}
 	set = Set{};

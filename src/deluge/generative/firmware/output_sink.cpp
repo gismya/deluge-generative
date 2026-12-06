@@ -28,7 +28,9 @@
 #include "generative/perform/riser_timing.h"
 #include "io/midi/test_port.h"
 #include "model/clip/instrument_clip.h"
+#include "model/drum/non_audio_drum.h"
 #include "model/instrument/kit.h"
+#include "model/instrument/midi_instrument.h"
 #include "model/model_stack.h"
 #include "model/note/note_row.h"
 #include "model/song/song.h"
@@ -368,12 +370,11 @@ void OutputSink::playNote(const PartOutput& part, const Event& event, bool on) {
 		return;
 	}
 
-	auto* synth = static_cast<SoundInstrument*>(part.output);
-	ModelStackWithThreeMainThings* withSynth =
+	auto* melodic = static_cast<MelodicInstrument*>(part.output);
+	ModelStackWithThreeMainThings* withInstrument =
 	    modelStack->addNoteRow(event.pitch, nullptr)
-	        ->addOtherTwoThings(synth->toModControllable(), &part.clip->paramManager);
-	static_cast<MelodicInstrument*>(synth)->sendNote(withSynth, on, event.pitch, on ? mpeValues : nullptr,
-	                                                 MIDI_CHANNEL_NONE, event.velocity);
+	        ->addOtherTwoThings(melodic->toModControllable(), &part.clip->paramManager);
+	melodic->sendNote(withInstrument, on, event.pitch, on ? mpeValues : nullptr, MIDI_CHANNEL_NONE, event.velocity);
 }
 
 void OutputSink::allNotesOff() {
@@ -392,12 +393,42 @@ void OutputSink::allNotesOff(const Roster& parts) {
 		if (part.output->type == OutputType::KIT) {
 			// No Output-level allNotesOff: Kits need it per drum (spec §12.5).
 			for (Drum* drum : part.drums) {
-				ModelStackWithThreeMainThings* withDrum = drumModelStack(modelStack, part.clip, drum);
-				if (withDrum != nullptr && drum->type == DrumType::SOUND) {
-					auto* soundDrum = static_cast<SoundDrum*>(drum);
-					soundDrum->allNotesOff(withDrum, soundDrum->getArp());
+				if (drum == nullptr) {
+					continue;
+				}
+				if (drum->type == DrumType::SOUND) {
+					ModelStackWithThreeMainThings* withDrum = drumModelStack(modelStack, part.clip, drum);
+					if (withDrum != nullptr) {
+						auto* soundDrum = static_cast<SoundDrum*>(drum);
+						soundDrum->allNotesOff(withDrum, soundDrum->getArp());
+					}
+				}
+				else {
+					static_cast<NonAudioDrum*>(drum)->killAllVoices();
 				}
 			}
+			if (part.isMidi()) {
+				static_cast<Kit*>(part.output)->arpeggiator.reset();
+			}
+		}
+		else if (part.output->type == OutputType::MIDI_OUT) {
+			// Per-note note-offs only, never MIDIInstrument::allNotesOff() (which sends CC 123 and would kill an
+			// incoming part sharing the channel during a transition's drain, spec §10.8).
+			auto* midi = static_cast<MIDIInstrument*>(part.output);
+			auto* nonAudio = static_cast<NonAudioInstrument*>(midi);
+			for (int32_t i = 0; i < midi->arpeggiator.notes.getNumElements(); i++) {
+				auto* arpNote = static_cast<ArpNote*>(midi->arpeggiator.notes.getElementAddress(i));
+				for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
+					const int32_t noteCode = arpNote->noteCodeOnPostArp[n];
+					if (noteCode == ARP_NOTE_NONE) {
+						break;
+					}
+					if (arpNote->noteStatus[n] == ArpNoteStatus::PLAYING) {
+						nonAudio->noteOffPostArp(noteCode, arpNote->outputMemberChannel[n], kDefaultLiftValue, n);
+					}
+				}
+			}
+			midi->arpeggiator.reset();
 		}
 		else {
 			auto* synth = static_cast<SoundInstrument*>(part.output);

@@ -333,8 +333,10 @@ void ComposeSong::end(int32_t tick, uint32_t soundingParts) {
 		if (editedSounds_ && synth) {
 			// A param edit on a Sound wrote its value straight in: its patcher works it in, as a load does.
 			for (int32_t i = newest_[p]; i >= 0; i = segments_[i].previous) {
-				auto* sound = static_cast<SoundInstrument*>(segments_[i].output);
-				sound->patcher.performInitialPatching(*sound, segments_[i].clip->paramManager);
+				if (segments_[i].output != nullptr && segments_[i].output->type == OutputType::SYNTH) {
+					auto* sound = static_cast<SoundInstrument*>(segments_[i].output);
+					sound->patcher.performInitialPatching(*sound, segments_[i].clip->paramManager);
+				}
 			}
 		}
 	}
