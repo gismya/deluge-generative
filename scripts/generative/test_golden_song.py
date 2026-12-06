@@ -124,6 +124,33 @@ class CoreTables(unittest.TestCase):
         self.assertEqual(g.GOLDEN_LANES, self.strings(names, "kLaneNames[kNumLanes]"))
         self.assertEqual(g.PITCH_NAMES, self.strings(names, "kPitchNames[12]"))
 
+    def test_midi_lane_notes(self):
+        with open(os.path.join(CORE, "midi_routing.h")) as fh:
+            text = fh.read()
+        body = text[text.index("midiLaneNote(Lane") :]
+        body = body[: body.index("case Lane::None:")]
+        cases = dict(re.findall(r"case Lane::(\w+):\s*return (\d+);", body))
+        lanes_cpp = {
+            "Kick": "KICK",
+            "Snare": "SNARE",
+            "Clap": "CLAP",
+            "Rim": "RIM",
+            "ClosedHat": "CLOSED HAT",
+            "OpenHat": "OPEN HAT",
+            "Ride": "RIDE",
+            "Crash": "CRASH",
+            "Tom": "TOM",
+            "Perc1": "PERC 1",
+            "Perc2": "PERC 2",
+            "Riser": "RISER",
+            "Fall": "FALL",
+            "Impact": "IMPACT",
+            "Siren": "SIREN",
+        }
+        by_song_lane = {lanes_cpp[k]: int(v) for k, v in cases.items()}
+        expected = tuple(by_song_lane[name] for name in g.SONG_LANES)
+        self.assertEqual(g.MIDI_LANE_NOTES, expected)
+
 
 class GoldenText(unittest.TestCase):
     def test_every_line_of_a_committed_golden_is_written_back_the_same(self):
@@ -210,6 +237,247 @@ class SongNotes(unittest.TestCase):
                 ["DRUMS", "ACID", "DRONE", "FX"],
                 {"ACID": "Other", "DRONE": "148 Warm 5th Pad"},
             )
+
+    def _midi_song(
+        self,
+        drums_ch=9,
+        acid_ch=1,
+        acid_in_key=1,
+        acid_midi_params="",
+        drum_notes=None,
+    ):
+        notes_list = drum_notes if drum_notes is not None else g.MIDI_LANE_NOTES[:11]
+        sources = "".join(
+            f'<midiOutput channel="{drums_ch}" note="{n}" />' for n in notes_list
+        )
+        rows = lambda pairs, attr: "".join(
+            f'<noteRow {attr}="{k}" noteDataWithSplitProb="{note_data(*v)}" />'
+            for k, v in pairs
+        )
+        drums_rows = rows(
+            [(0, [(0, 6, 88), (6000, 6, 90), (6130, 6, 90)]), (4, [(24, 6, 70)])],
+            "drumIndex",
+        )
+        acid_rows = rows([(31, [(96, 12, 100)])], "y")
+        drone_rows = rows([(55, [(0, 6144, 88)])], "y")
+        return f"""<?xml version="1.0" encoding="UTF-8"?>
+<song firmwareVersion="c1.3.0">
+<instruments>
+<kit presetName="DRUMS" presetFolder="KITS"><soundSources>{sources}</soundSources></kit>
+<midi channel="{acid_ch}" suffix="-1" />
+<sound presetName="148 Warm 5th Pad" presetFolder="SYNTHS" />
+</instruments>
+<sessionClips>
+<instrumentClip instrumentPresetName="DRUMS" inKeyMode="0" length="6144"><noteRows>{drums_rows}</noteRows></instrumentClip>
+<instrumentClip midiChannel="{acid_ch}" inKeyMode="{acid_in_key}" length="6144">{acid_midi_params}<noteRows>{acid_rows}</noteRows></instrumentClip>
+<instrumentClip instrumentPresetName="148 Warm 5th Pad" inKeyMode="1" length="6144"><noteRows>{drone_rows}</noteRows></instrumentClip>
+</sessionClips>
+</song>
+"""
+
+    def test_midi_track_and_midi_kit_notes_match_golden(self):
+        xml = self._midi_song()
+        problems, song_lines, golden_lines = g.compare(
+            GOLDEN, xml, RECIPE, midi_routes={"DRUMS": 10, "ACID": 2}
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(song_lines, golden_lines)
+
+    def test_midi_song_refuses_wrong_channel_note_scale_or_automation(self):
+        sounds, _ = g.recipe_sounds(RECIPE)
+        with self.assertRaisesRegex(g.GoldenError, "no part"):
+            g.song_notes(
+                self._midi_song(acid_ch=3),
+                ["DRUMS", "ACID", "DRONE", "FX"],
+                sounds,
+                midi_routes={"DRUMS": 10, "ACID": 2},
+            )
+        with self.assertRaisesRegex(g.GoldenError, "MIDI Kit"):
+            g.song_notes(
+                self._midi_song(drums_ch=4),
+                ["DRUMS", "ACID", "DRONE", "FX"],
+                sounds,
+                midi_routes={"DRUMS": 10, "ACID": 2},
+            )
+        with self.assertRaisesRegex(g.GoldenError, "MIDI Kit"):
+            bad_notes = (35,) + g.MIDI_LANE_NOTES[1:11]
+            g.song_notes(
+                self._midi_song(drum_notes=bad_notes),
+                ["DRUMS", "ACID", "DRONE", "FX"],
+                sounds,
+                midi_routes={"DRUMS": 10, "ACID": 2},
+            )
+        with self.assertRaisesRegex(g.GoldenError, "inKeyMode"):
+            g.song_notes(
+                self._midi_song(acid_in_key=0),
+                ["DRUMS", "ACID", "DRONE", "FX"],
+                sounds,
+                midi_routes={"DRUMS": 10, "ACID": 2},
+            )
+        with self.assertRaisesRegex(g.GoldenError, "midiParams"):
+            g.song_notes(
+                self._midi_song(
+                    acid_midi_params='<midiParams><param cc="74" value="0x00000000" /></midiParams>'
+                ),
+                ["DRUMS", "ACID", "DRONE", "FX"],
+                sounds,
+                midi_routes={"DRUMS": 10, "ACID": 2},
+            )
+
+    def test_two_pitched_midi_parts_on_one_channel_stay_distinct(self):
+        rows = lambda pairs: "".join(
+            f'<noteRow y="{k}" noteDataWithSplitProb="{note_data(*v)}" />'
+            for k, v in pairs
+        )
+        xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<song firmwareVersion="c1.3.0">
+<instruments>
+<midi channel="0" suffix="-1" />
+<midi channel="0" suffix="0" />
+</instruments>
+<sessionClips>
+<instrumentClip midiChannel="0" inKeyMode="1" length="6144"><noteRows>{rows([(31, [(96, 12, 100)])])}</noteRows></instrumentClip>
+<instrumentClip midiChannel="0" midiChannelSuffix="0" inKeyMode="1" length="6144"><noteRows>{rows([(55, [(0, 48, 88)])])}</noteRows></instrumentClip>
+</sessionClips>
+</song>
+"""
+        notes = g.song_notes(
+            xml,
+            ["DRUMS", "ACID", "DRONE", "FX"],
+            {},
+            midi_routes={"ACID": 1, "DRONE": 1},
+        )
+        self.assertEqual(
+            notes,
+            [(96, 12, "ACID", "G1", 100), (0, 48, "DRONE", "G3", 88)],
+        )
+
+    def test_unrouted_synth_sounds_skips_midi_and_kit_parts(self):
+        xml = self._midi_song()
+        self.assertEqual(
+            g.unrouted_synth_sounds(
+                xml, ["DRUMS", "ACID", "DRONE", "FX"], {"DRUMS": 10, "ACID": 2}
+            ),
+            {"DRONE": "148 Warm 5th Pad"},
+        )
+
+    def test_check_midi_compose_song_passes_and_catches_missing_or_wrong_channel(self):
+        xml = self._midi_song()
+        inst = ' clipInstances="0x000000000000180000000000"'
+        xml_with_inst = (
+            xml.replace(
+                '<kit presetName="DRUMS" presetFolder="KITS">',
+                f'<kit presetName="DRUMS" presetFolder="KITS"{inst}>',
+            )
+            .replace(
+                '<midi channel="1" suffix="-1" />',
+                f'<midi channel="1" suffix="-1"{inst} />',
+            )
+            .replace(
+                '<sound presetName="148 Warm 5th Pad" presetFolder="SYNTHS" />',
+                f'<sound presetName="148 Warm 5th Pad" presetFolder="SYNTHS"{inst} />',
+            )
+        )
+        count = g.check_midi_compose_song(
+            xml_with_inst, GOLDEN, {"DRUMS": 10, "ACID": 2}
+        )
+        self.assertEqual(count, 5)
+        # Missing MIDI part's notes fails.
+        no_acid_notes = xml_with_inst.replace(
+            f'<noteRow y="31" noteDataWithSplitProb="{note_data((96, 12, 100))}" />', ""
+        )
+        with self.assertRaisesRegex(g.GoldenError, "notes differ"):
+            g.check_midi_compose_song(no_acid_notes, GOLDEN, {"DRUMS": 10, "ACID": 2})
+        # MIDI track on wrong channel fails.
+        wrong_ch = xml_with_inst.replace('channel="1"', 'channel="5"').replace(
+            'midiChannel="1"', 'midiChannel="5"'
+        )
+        with self.assertRaisesRegex(g.GoldenError, "no part|missing"):
+            g.check_midi_compose_song(wrong_ch, GOLDEN, {"DRUMS": 10, "ACID": 2})
+        # Missing clipInstances on MIDI track fails.
+        no_inst = xml_with_inst.replace(
+            f'<midi channel="1" suffix="-1"{inst} />',
+            '<midi channel="1" suffix="-1" />',
+        )
+        with self.assertRaisesRegex(g.GoldenError, "clipInstances"):
+            g.check_midi_compose_song(no_inst, GOLDEN, {"DRUMS": 10, "ACID": 2})
+        # Routed part saved as audio <sound> instead of <midi> fails.
+        as_sound = xml_with_inst.replace(
+            f'<midi channel="1" suffix="-1"{inst} />',
+            f'<sound presetName="005 Sweet Mono Bass" presetFolder="SYNTHS"{inst} />',
+        )
+        with self.assertRaises(g.GoldenError):
+            g.check_midi_compose_song(as_sound, GOLDEN, {"DRUMS": 10, "ACID": 2})
+
+    def test_check_shared_channel_tracks_requires_distinct_tracks_clips_and_instances(
+        self,
+    ):
+        inst = ' clipInstances="0x000000000000180000000000"'
+        r1 = f'<noteRow y="31" noteDataWithSplitProb="{note_data((24, 12, 89))}" />'
+        r2 = f'<noteRow y="67" noteDataWithSplitProb="{note_data((0, 12, 116))}" />'
+        good = f"""<?xml version="1.0" encoding="UTF-8"?>
+<song firmwareVersion="c1.3.0">
+<instruments>
+<midi channel="0" suffix="-1"{inst} />
+<midi channel="0" suffix="0"{inst} />
+</instruments>
+<sessionClips>
+<instrumentClip midiChannel="0" inKeyMode="1" length="6144"><noteRows>{r1}</noteRows></instrumentClip>
+<instrumentClip midiChannel="0" midiChannelSuffix="0" inKeyMode="1" length="6144"><noteRows>{r2}</noteRows></instrumentClip>
+</sessionClips>
+</song>
+"""
+        tracks = g.check_shared_channel_tracks(good, ui_channel=1, expected_count=2)
+        self.assertEqual(tracks, [("-1", 1, 1), ("0", 1, 1)])
+        # Collapsed onto one track fails.
+        one_track = good.replace(f'<midi channel="0" suffix="0"{inst} />', "")
+        with self.assertRaisesRegex(g.GoldenError, "expected 2"):
+            g.check_shared_channel_tracks(one_track, ui_channel=1, expected_count=2)
+        # Missing clipInstances on second track fails.
+        no_inst = good.replace(
+            f'<midi channel="0" suffix="0"{inst} />', '<midi channel="0" suffix="0" />'
+        )
+        with self.assertRaisesRegex(g.GoldenError, "clipInstances"):
+            g.check_shared_channel_tracks(no_inst, ui_channel=1, expected_count=2)
+
+    def test_check_midi_capture_song_verifies_header_channel_and_cut_clips(self):
+        two_inst = ' clipInstances="0x000000000000060000000000000006000000060000000001"'
+        r1 = f'<noteRow y="31" noteDataWithSplitProb="{note_data((0, 12, 100))}" />'
+        r2 = f'<noteRow y="33" noteDataWithSplitProb="{note_data((0, 12, 100))}" />'
+        good = f"""<?xml version="1.0" encoding="UTF-8"?>
+<song firmwareVersion="c1.3.0">
+<instruments>
+<midi channel="1" suffix="-1"{two_inst} />
+</instruments>
+<sessionClips>
+<instrumentClip midiChannel="1" inKeyMode="1" length="1536"><noteRows>{r1}</noteRows></instrumentClip>
+<instrumentClip midiChannel="1" inKeyMode="0" length="1536"><noteRows>{r2}</noteRows></instrumentClip>
+</sessionClips>
+</song>
+"""
+        clips, instances, notes = g.check_midi_capture_song(
+            good, ui_channel=2, min_clips=2, forbidden_channels=(5,)
+        )
+        self.assertEqual((clips, instances, notes), (2, 2, 2))
+        # Wrong channel (e.g. post-leave routing instead of header's) fails.
+        with self.assertRaisesRegex(g.GoldenError, "expected 1 <midi>"):
+            g.check_midi_capture_song(good, ui_channel=5, min_clips=2)
+        with self.assertRaisesRegex(g.GoldenError, "forbidden"):
+            g.check_midi_capture_song(
+                good, ui_channel=2, min_clips=2, forbidden_channels=(2,)
+            )
+        # Empty second cut clip fails.
+        empty_second = good.replace(r2, "")
+        with self.assertRaisesRegex(g.GoldenError, "at least 2 cut clips with notes"):
+            g.check_midi_capture_song(empty_second, ui_channel=2, min_clips=2)
+        # Only one clip / instance fails.
+        one_inst = ' clipInstances="0x000000000000060000000000"'
+        uncut = good.replace(two_inst, one_inst).replace(
+            f'<instrumentClip midiChannel="1" inKeyMode="0" length="1536"><noteRows>{r2}</noteRows></instrumentClip>',
+            "",
+        )
+        with self.assertRaisesRegex(g.GoldenError, "at least 2"):
+            g.check_midi_capture_song(uncut, ui_channel=2, min_clips=2)
 
 
 class Compare(unittest.TestCase):
@@ -301,6 +569,26 @@ class CaptureSongSummary(unittest.TestCase):
         )
         with self.assertRaisesRegex(g.GoldenError, "not Compose's"):
             g.capture_song_summary(xml)
+
+    def test_allows_two_midi_tracks_with_distinct_suffixes_and_refuses_duplicates(self):
+        inst = ' clipInstances="0x000000000000180000000000"'
+        row = f'<noteRow y="36" noteDataWithSplitProb="{note_data((0, 12, 100))}" />'
+        distinct = f"""<?xml version="1.0" encoding="UTF-8"?>
+<song firmwareVersion="c1.3.0">
+<instruments>
+<midi channel="0" suffix="-1"{inst} />
+<midi channel="0" suffix="0"{inst} />
+</instruments>
+<sessionClips>
+<instrumentClip midiChannel="0" inKeyMode="1" length="6144"><noteRows>{row}</noteRows></instrumentClip>
+<instrumentClip midiChannel="0" midiChannelSuffix="0" inKeyMode="1" length="6144"><noteRows>{row}</noteRows></instrumentClip>
+</sessionClips>
+</song>
+"""
+        self.assertEqual(g.capture_song_summary(distinct), (2, 2, 2))
+        duplicate = distinct.replace('suffix="0"', 'suffix="-1"')
+        with self.assertRaisesRegex(g.GoldenError, "duplicate"):
+            g.capture_song_summary(duplicate)
 
 
 if __name__ == "__main__":
