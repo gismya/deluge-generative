@@ -327,6 +327,105 @@ describe midi_routing("MIDI routing", $ {
 			}
 		});
 	});
+
+	context("sound-control CC map and XML codec (spec §10.8)", _ {
+		it("defaults zero-initialized MidiCcMap to 74, 72, 76, 91, 1, 75 and validates 0..119 / OFF", _ {
+			MidiCcMap map{};
+			expect(map.isDefault()).to_be_true();
+			expect(map.cc(SoundControl::Brightness)).to_equal(MidiCc::number(74));
+			expect(map.cc(SoundControl::Decay)).to_equal(MidiCc::number(72));
+			expect(map.cc(SoundControl::Drive)).to_equal(MidiCc::number(76));
+			expect(map.cc(SoundControl::Space)).to_equal(MidiCc::number(91));
+			expect(map.cc(SoundControl::Wobble)).to_equal(MidiCc::number(1));
+			expect(map.cc(SoundControl::Thin)).to_equal(MidiCc::number(75));
+
+			expect(MidiCc::off().isOff()).to_be_true();
+			expect(MidiCc::off().menuValue()).to_equal(int32_t{-1});
+			expect(MidiCc::fromMenuValue(-1).isOff()).to_be_true();
+			expect(MidiCc::number(-1).isOff()).to_be_true();
+			expect(MidiCc::number(120).isOff()).to_be_true();
+			for (int32_t n = 0; n <= 119; n++) {
+				const MidiCc cc = MidiCc::fromMenuValue(n);
+				expect(cc.mapped()).to_be_true();
+				expect(cc.ccNumber()).to_equal(static_cast<uint8_t>(n));
+				expect(cc.menuValue()).to_equal(n);
+			}
+
+			// First mapped control owns a shared CC for Compose/Capture; OFF owns nothing.
+			map.set(SoundControl::Decay, MidiCc::number(74));
+			map.set(SoundControl::Drive, MidiCc::off());
+			expect(map.ownsControl(SoundControl::Brightness)).to_be_true();
+			expect(map.ownsControl(SoundControl::Decay)).to_be_false();
+			expect(map.ownsControl(SoundControl::Drive)).to_be_false();
+			expect(map.ownsControl(SoundControl::Space)).to_be_true();
+		});
+
+		it("maps control names round-trip and formats CC numbers 0..119 without stdio", _ {
+			const char* expected[kNumSoundControls] = {"brightness", "decay", "drive", "space", "wobble", "thin"};
+			for (int32_t c = 0; c < kNumSoundControls; c++) {
+				expect(std::string(midiCcControlName(static_cast<SoundControl>(c)))).to_equal(std::string(expected[c]));
+				expect(findMidiCcControl(expected[c])).to_equal(c);
+			}
+			expect(findMidiCcControl("BRIGHTNESS")).to_equal(int32_t{0});
+			expect(findMidiCcControl("Thin")).to_equal(int32_t{5});
+			expect(findMidiCcControl("unknown")).to_equal(int32_t{-1});
+
+			char buf[4];
+			formatMidiCcNumber(0, buf);
+			expect(std::string(buf)).to_equal(std::string("0"));
+			formatMidiCcNumber(74, buf);
+			expect(std::string(buf)).to_equal(std::string("74"));
+			formatMidiCcNumber(119, buf);
+			expect(std::string(buf)).to_equal(std::string("119"));
+		});
+
+		it("keeps old files without <cc> elements readable with default CCs and round-trips edits", _ {
+			MidiRouting oldParsed;
+			oldParsed.ccs.set(SoundControl::Brightness, MidiCc::off());
+			expect(parseMidiRouting("<midiOut><route row=\"bass\" channel=\"2\"/></midiOut>", oldParsed)).to_be_true();
+			expect(oldParsed.row(MidiRouting::rowIndex(Role::Bass, false))).to_equal(MidiRoute::channel(2));
+			expect(oldParsed.ccs.isDefault()).to_be_true();
+
+			MidiRouting edited;
+			edited.setRow(MidiRouting::rowIndex(Role::Bass, false), MidiRoute::channel(2));
+			edited.ccs.set(SoundControl::Brightness, MidiCc::number(0));
+			edited.ccs.set(SoundControl::Wobble, MidiCc::off());
+			edited.ccs.set(SoundControl::Thin, MidiCc::number(119));
+			MidiXmlText xml;
+			writeMidiRouting(xml, edited);
+			expect(xml.text.find("<cc") != std::string::npos).to_be_true();
+			expect(xml.text.find("control=\"decay\"") == std::string::npos).to_be_true();
+			MidiRouting reparsed;
+			expect(parseMidiRouting(xml.text, reparsed)).to_be_true();
+			expect(reparsed == edited).to_be_true();
+
+			// Explicit default CC parses cleanly too.
+			MidiRouting explicitDef;
+			expect(parseMidiRouting("<midiOut><cc control=\"brightness\" number=\"74\"/></midiOut>", explicitDef))
+			    .to_be_true();
+			expect(explicitDef.ccs.isDefault()).to_be_true();
+		});
+
+		it("fails and resets to all OFF + default CCs on invalid <cc> elements", _ {
+			const char* badFiles[] = {
+			    "<midiOut><cc control=\"brightness\" number=\"120\"/></midiOut>",
+			    "<midiOut><cc control=\"brightness\" number=\"-1\"/></midiOut>",
+			    "<midiOut><cc control=\"brightness\" number=\"abc\"/></midiOut>",
+			    "<midiOut><cc control=\"brightness\" number=\"\"/></midiOut>",
+			    "<midiOut><cc control=\"brightness\"/></midiOut>",
+			    "<midiOut><cc number=\"74\"/></midiOut>",
+			    "<midiOut><cc control=\"nosuch\" number=\"74\"/></midiOut>",
+			    "<midiOut><cc control=\"space\" number=\"91\"/><cc control=\"SPACE\" number=\"92\"/></midiOut>",
+			};
+			for (const char* bad : badFiles) {
+				MidiRouting parsed = distinctRouting();
+				parsed.ccs.set(SoundControl::Brightness, MidiCc::off());
+				expect(parseMidiRouting(bad, parsed)).to_be_false();
+				expect(parsed.anyRouted()).to_be_false();
+				expect(parsed.ccs.isDefault()).to_be_true();
+			}
+		});
+	});
 });
 // clang-format on
 

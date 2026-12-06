@@ -362,4 +362,52 @@ int32_t homeFor(const TargetRange& range, int32_t value, int32_t offset);
 /// Throw, homeFor() at `offset`.
 int32_t throwDelayHomeFor(const TargetRange& range, int32_t value, int32_t offset, int32_t rest, int32_t percent);
 
+// ---- MIDI part sound-control CC mapping (spec §10.8, §11.1) ----
+
+constexpr uint8_t kMidiCcMin = 0;
+constexpr uint8_t kMidiCcHome = 64;
+constexpr uint8_t kMidiCcMax = 127;
+
+/// Maps a control offset (-kControlFull..+kControlFull, or down to -(kControlFull + kCloseControlExtra) on a deep
+/// Brightness close) onto a 7-bit MIDI CC value (0..127) with home at 64, integer only (spec §10.8): -kControlFull
+/// reaches 0, 0 is 64, and +kControlFull reaches 127.
+[[nodiscard]] constexpr uint8_t midiCcValue(int32_t offset) {
+	if (offset <= -kControlFull) {
+		return kMidiCcMin;
+	}
+	if (offset >= kControlFull) {
+		return kMidiCcMax;
+	}
+	if (offset == 0) {
+		return kMidiCcHome;
+	}
+	if (offset < 0) {
+		return static_cast<uint8_t>(kMidiCcHome - ((-offset) * kMidiCcHome + kControlFull / 2) / kControlFull);
+	}
+	return static_cast<uint8_t>(kMidiCcHome + (offset * (kMidiCcMax - kMidiCcHome) + kControlFull / 2) / kControlFull);
+}
+
+/// Whether a MIDI part of `role` sends CCs for a control set on `lane` (spec §10.8): pitched parts send part-level
+/// controls (`Lane::None`), Drums sends its kit-wide controls (`Lane::None`), and per-lane controls stay off (so FX,
+/// which has no kit-wide set, sends none). Checked against controlSetLayout() by static_assert in midi_routing.cpp.
+[[nodiscard]] constexpr bool midiSetSendsCc(Role role, Lane lane) {
+	return lane == Lane::None && role != Role::FX;
+}
+
+/// Converts a 7-bit MIDI CC value (0..127) into stock MIDIParamCollection's 32-bit AutoParam value, so
+/// MIDIParamCollection::autoparamValueToCC(v) + 64 recovers the exact CC value for every 0..127 (0 -> INT32_MIN,
+/// 64 -> 0, 127 -> 63 << 25).
+[[nodiscard]] constexpr int32_t midiCcToAutoParam(uint8_t ccValue) {
+	const int32_t clamped = ccValue > kMidiCcMax ? kMidiCcMax : ccValue;
+	return static_cast<int32_t>(static_cast<uint32_t>(clamped - kMidiCcHome) << 25);
+}
+
+/// Converts a 7-bit MIDI CC value (0..127) into a PART-page bar position (-64..+64): 0 -> -64, 64 -> 0, 127 -> +64.
+[[nodiscard]] constexpr int8_t midiCcToKnobPos(uint8_t ccValue) {
+	if (ccValue >= kMidiCcMax) {
+		return 64;
+	}
+	return static_cast<int8_t>(static_cast<int32_t>(ccValue) - kMidiCcHome);
+}
+
 } // namespace deluge::generative::perform

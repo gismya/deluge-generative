@@ -19,13 +19,29 @@
 #include "generative/core/genre.h"
 #include "generative/core/palette.h"
 #include "generative/core/xml_tags.h"
+#include "generative/perform/sound_mapping.h"
 
 namespace deluge::generative {
 
 namespace {
 
+constexpr bool midiSetSendsCcMatchesLayout() {
+	for (int32_t r = 0; r < kNumRoles; r++) {
+		const auto role = static_cast<Role>(r);
+		if (perform::midiSetSendsCc(role, Lane::None) != controlSetLayout(role).own) {
+			return false;
+		}
+	}
+	return true;
+}
+static_assert(midiSetSendsCcMatchesLayout(), "midiSetSendsCc() must match controlSetLayout().own for every role");
+
 constexpr const char* kRowNames[MidiRouting::kRows] = {
     "drums", "bass", "chords", "pad", "lead", "fx", "drums2", "bass2", "chords2", "pad2", "lead2", "fx2",
+};
+
+constexpr const char* kControlNames[kNumSoundControls] = {
+    "brightness", "decay", "drive", "space", "wobble", "thin",
 };
 
 /// Writes 1..16 into `out` as decimal digits, null-terminated (no libc stdio).
@@ -85,6 +101,37 @@ int32_t findMidiRoutingRow(std::string_view name) {
 	return -1;
 }
 
+const char* midiCcControlName(SoundControl control) {
+	const auto i = static_cast<int32_t>(control);
+	return i >= 0 && i < kNumSoundControls ? kControlNames[i] : "";
+}
+
+int32_t findMidiCcControl(std::string_view name) {
+	for (int32_t c = 0; c < kNumSoundControls; c++) {
+		if (equalsIgnoringCase(name, kControlNames[c])) {
+			return c;
+		}
+	}
+	return -1;
+}
+
+void formatMidiCcNumber(uint8_t cc, char (&out)[4]) {
+	int32_t i = 0;
+	if (cc >= 100) {
+		out[i++] = static_cast<char>('0' + cc / 100);
+		out[i++] = static_cast<char>('0' + (cc / 10) % 10);
+		out[i++] = static_cast<char>('0' + cc % 10);
+	}
+	else if (cc >= 10) {
+		out[i++] = static_cast<char>('0' + cc / 10);
+		out[i++] = static_cast<char>('0' + cc % 10);
+	}
+	else {
+		out[i++] = static_cast<char>('0' + cc);
+	}
+	out[i] = '\0';
+}
+
 void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing) {
 	writer.openTag(kMidiRoutingTag);
 	writer.endAttributes();
@@ -100,6 +147,23 @@ void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing) {
 		writer.attribute("channel", ch);
 		writer.closeEmptyTag();
 	}
+	for (int32_t c = 0; c < kNumSoundControls; c++) {
+		const auto control = static_cast<SoundControl>(c);
+		const MidiCc cc = routing.ccs.cc(control);
+		if (cc == defaultMidiCc(control)) {
+			continue;
+		}
+		char num[4];
+		const char* value = "off";
+		if (cc.mapped()) {
+			formatMidiCcNumber(cc.ccNumber(), num);
+			value = num;
+		}
+		writer.openTag("cc");
+		writer.attribute("control", midiCcControlName(control));
+		writer.attribute("number", value);
+		writer.closeEmptyTag();
+	}
 	writer.closeTag(kMidiRoutingTag);
 }
 
@@ -112,6 +176,7 @@ bool parseMidiRouting(std::string_view text, MidiRouting& out) {
 	int32_t depth = 0;
 	bool sawRoot = false;
 	bool seenRow[MidiRouting::kRows] = {};
+	bool seenCc[kNumSoundControls] = {};
 
 	auto fail = [&]() {
 		out.clear();
@@ -146,6 +211,29 @@ bool parseMidiRouting(std::string_view text, MidiRouting& out) {
 			}
 			seenRow[row] = true;
 			out.setRow(row, MidiRoute::channel(static_cast<int32_t>(ch)));
+		}
+		else if (depth == 1 && tag.name == "cc") {
+			std::string_view controlText;
+			std::string_view numText;
+			if (!xml::attribute(tag, "control", controlText) || !xml::attribute(tag, "number", numText)) {
+				return fail();
+			}
+			const int32_t ctrl = findMidiCcControl(controlText);
+			if (ctrl < 0 || seenCc[ctrl]) {
+				return fail();
+			}
+			seenCc[ctrl] = true;
+			const auto control = static_cast<SoundControl>(ctrl);
+			if (equalsIgnoringCase(numText, "off")) {
+				out.ccs.set(control, MidiCc::off());
+			}
+			else {
+				int64_t num = 0;
+				if (!xml::wholeNumber(numText, 1000, num) || num < MidiCc::kMinNumber || num > MidiCc::kMaxNumber) {
+					return fail();
+				}
+				out.ccs.set(control, MidiCc::number(static_cast<int32_t>(num)));
+			}
 		}
 		if (tag.selfClosing) {
 			continue;

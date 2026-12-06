@@ -435,6 +435,61 @@ describe sound_mapping("The sound-control mapping", $ {
 			});
 		});
 	});
+
+	context("MIDI part CC mapping (spec §10.8)", _ {
+		it("maps home to 64, the ends to 0 and 127, and is monotonic in integer math", _ {
+			expect(midiCcValue(0)).to_equal(uint8_t{64});
+			expect(midiCcValue(-kControlFull)).to_equal(uint8_t{0});
+			expect(midiCcValue(kControlFull)).to_equal(uint8_t{127});
+			expect(midiCcValue(-50)).to_equal(uint8_t{32});
+			expect(midiCcValue(50)).to_equal(uint8_t{96});
+			expect(midiCcValue(-1)).to_equal(uint8_t{63});
+			expect(midiCcValue(1)).to_equal(uint8_t{65});
+			// Deep close below -kControlFull clamps at 0; overshoot above +kControlFull clamps at 127.
+			expect(midiCcValue(-(kControlFull + kCloseControlExtra))).to_equal(uint8_t{0});
+			expect(midiCcValue(-kControlFull - 1)).to_equal(uint8_t{0});
+			expect(midiCcValue(kControlFull + 50)).to_equal(uint8_t{127});
+
+			uint8_t prev = 0;
+			for (int32_t offset = -(kControlFull + kCloseControlExtra); offset <= kControlFull + 20; offset++) {
+				const uint8_t cc = midiCcValue(offset);
+				expect(cc >= prev && cc <= 127).to_be_true();
+				prev = cc;
+			}
+		});
+		it("sends part-level controls on pitched parts and kit-wide controls only on Drums, never per-lane or FX", _ {
+			for (Role role : {Role::Bass, Role::Chords, Role::Pad, Role::Lead, Role::Drums}) {
+				expect(midiSetSendsCc(role, Lane::None)).to_be_true();
+				for (int32_t l = 0; l < kNumLanes; l++) {
+					expect(midiSetSendsCc(role, static_cast<Lane>(l))).to_be_false();
+				}
+			}
+			expect(midiSetSendsCc(Role::FX, Lane::None)).to_be_false();
+			for (int32_t l = 0; l < kNumLanes; l++) {
+				expect(midiSetSendsCc(Role::FX, static_cast<Lane>(l))).to_be_false();
+			}
+		});
+		it("encodes every 0..127 CC value to stock MIDIParamCollection's AutoParam scale and PART-page knob range", _ {
+			expect(midiCcToAutoParam(0)).to_equal(INT32_MIN);
+			expect(midiCcToAutoParam(64)).to_equal(int32_t{0});
+			expect(midiCcToKnobPos(0)).to_equal(int8_t{-64});
+			expect(midiCcToKnobPos(64)).to_equal(int8_t{0});
+			expect(midiCcToKnobPos(127)).to_equal(int8_t{64});
+			int8_t prevKnob = -64;
+			for (uint8_t cc = 0; cc <= 127; cc++) {
+				const int32_t v = midiCcToAutoParam(cc);
+				// Exact formula of stock MIDIParamCollection::autoparamValueToCC(v) + 64.
+				constexpr int32_t kRound = 1 << 24;
+				constexpr int32_t kMax = INT32_MAX - kRound;
+				const int32_t clamped = v > kMax ? kMax : v;
+				const int32_t decoded = ((clamped + kRound) >> 25) + 64;
+				expect(decoded).to_equal(static_cast<int32_t>(cc));
+				const int8_t knob = midiCcToKnobPos(cc);
+				expect(knob >= prevKnob && knob <= 64).to_be_true();
+				prevKnob = knob;
+			}
+		});
+	});
 });
 
 CPPSPEC_SPEC(sound_mapping)
