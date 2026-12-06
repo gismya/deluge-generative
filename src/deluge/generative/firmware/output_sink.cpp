@@ -298,6 +298,14 @@ void OutputSink::pieceOpening() {
 #endif
 }
 
+PartMidiRoutes OutputSink::pieceMidiRoutes() const {
+	PartMidiRoutes routes;
+	for (int32_t p = 0; p < kMaxParts; p++) {
+		routes.parts[p] = roster.parts[p].midiRoute;
+	}
+	return routes;
+}
+
 void OutputSink::logPieceHeader(SteeringLog& log) {
 	const Generator* playing = performAdapter.driver().playing();
 	if (playing == nullptr || performAdapter.song_ == nullptr) {
