@@ -33,9 +33,12 @@ import os
 import random
 import re
 import socket
+import struct
 import sys
+import tempfile
 import threading
 import time
+import zlib
 
 IDENTITY_REQ = [0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7]
 HDR = [0xF0, 0x00, 0x21, 0x7B, 0x01]
@@ -140,6 +143,47 @@ def oled_ascii(img):
             )
         )
     return "\n".join(rows)
+
+
+SCREENSHOT_DIR_ENV = "DELUGE_SCREENSHOTS"
+SCREENSHOT_SCALE = 4
+
+
+def oled_png(img, path, scale=SCREENSHOT_SCALE):
+    """Writes an OLED frame (oled_ascii()'s layout) to `path` as a grayscale PNG, each pixel `scale` x `scale`: lit
+    pixels white on black, as the panel shows them."""
+    width, height = 128, len(img) // 128 * 8
+    rows = []
+    for y in range(height):
+        page, bit = divmod(y, 8)
+        row = bytes(
+            0xFF if img[page * 128 + x] & (1 << bit) else 0x00
+            for x in range(width)
+            for _ in range(scale)
+        )
+        rows += [b"\x00" + row] * scale
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", width * scale, height * scale, 8, 0, 0, 0, 0)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n")
+        fh.write(chunk(b"IHDR", header))
+        fh.write(chunk(b"IDAT", zlib.compress(b"".join(rows), 9)))
+        fh.write(chunk(b"IEND", b""))
+
+
+def screenshot_path(name):
+    """Where "screenshot NAME" writes: NAME.png in $DELUGE_SCREENSHOTS, else in deluge-screens under the temp dir."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name.endswith("."):
+        raise ValueError(f"bad screenshot name {name!r}: letters, digits, _ . - only")
+    folder = os.environ.get(SCREENSHOT_DIR_ENV) or os.path.join(
+        tempfile.gettempdir(), "deluge-screens"
+    )
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, name if name.endswith(".png") else name + ".png")
 
 
 # ---- Links: whole sysex messages in and out ----
@@ -1504,6 +1548,9 @@ def run_script(port, lines, out=print, on_start_state=None, on_restart=None):
       clock BPM | clock off                        starts (or stops) sending MIDI clock from the host in the
                                                    background, 24 a quarter note, until "clock off" or the end
       snapshot                                     keeps the current OLED frame
+      screenshot NAME                              waits for the queue, then writes the OLED frame as NAME.png (4x,
+                                                   white on black) to $DELUGE_SCREENSHOTS, else to deluge-screens in
+                                                   the temp dir, and prints its path. For a PR's screens to confirm
       sleep SECONDS                                host-side pause
     After the last line, a script that ran start_state fails one more expect if the firmware dropped test events
     after it (state's events_dropped), up to the next start_state or the end, each once the firmware has sent what it
@@ -1842,6 +1889,17 @@ def _run_lines(
         elif word == "snapshot":
             port.wait_idle()
             frame = port.oled()
+        elif word == "screenshot":
+            try:
+                path = screenshot_path(rest.strip())
+            except ValueError as exc:
+                raise ValueError(f"{where}: {exc}") from None
+            port.wait_idle()
+            img = port.oled()
+            if img is None:
+                raise ValueError(f"{where}: screenshot: no OLED reply")
+            oled_png(img, path)
+            out(f"screenshot {path}")
         elif word == "expect":
             what, _, rest = rest.partition(" ")
             args, timeout, since_mark = _options(rest.split(), where)

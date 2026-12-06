@@ -6,10 +6,12 @@ python3 scripts/generative/test_deluge_probe.py
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -980,6 +982,69 @@ class Mark(unittest.TestCase):
                 "start_state",
                 "expect no_event gen_arcmap since=mark",
             )
+
+
+class Screenshot(unittest.TestCase):
+    """ "screenshot NAME" writes the OLED frame as a PNG in $DELUGE_SCREENSHOTS."""
+
+    def frame(self):
+        img = [0] * 768
+        img[0] = 0x01  # (0, 0) lit
+        img[5 * 128 + 127] = 0x80  # (127, 47) lit
+        return img
+
+    def run_with_oled(self, img, *lines):
+        link = FakeDeluge()
+        port = dp.TestPort(link)
+        port.oled = lambda: img
+        out = []
+        try:
+            dp.run_script(port, list(lines), out=out.append)
+        except dp.ScriptStopped as exc:
+            raise exc.error from exc
+        return out
+
+    def pixels(self, path):
+        with open(path, "rb") as fh:
+            data = fh.read()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = struct.unpack(">II", data[16:24])
+        start = data.index(b"IDAT") + 4
+        (length,) = struct.unpack(">I", data[start - 8 : start - 4])
+        raw = zlib.decompress(data[start : start + length])
+        stride = width + 1
+        return width, height, lambda x, y: raw[y * stride + 1 + x]
+
+    def test_writes_a_scaled_png_of_the_frame(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.dict(os.environ, {dp.SCREENSHOT_DIR_ENV: folder}):
+                out = self.run_with_oled(self.frame(), "screenshot midi-out-popup")
+            path = os.path.join(folder, "midi-out-popup.png")
+            self.assertIn(f"screenshot {path}", out)
+            width, height, at = self.pixels(path)
+            scale = dp.SCREENSHOT_SCALE
+            self.assertEqual((width, height), (128 * scale, 48 * scale))
+            self.assertEqual(at(0, 0), 0xFF)
+            self.assertEqual(at(scale - 1, scale - 1), 0xFF)
+            self.assertEqual(at(scale, 0), 0x00)
+            self.assertEqual(at(width - 1, height - 1), 0xFF)
+            self.assertEqual(at(width - 1, height - 1 - scale), 0x00)
+
+    def test_a_name_with_a_path_is_a_script_error(self):
+        for name in ("../up", "a/b", "", ".hidden"):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "bad screenshot name"),
+            ):
+                self.run_with_oled(self.frame(), f"screenshot {name}")
+
+    def test_no_oled_reply_is_a_script_error(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch.dict(os.environ, {dp.SCREENSHOT_DIR_ENV: folder}),
+            self.assertRaisesRegex(ValueError, "no OLED reply"),
+        ):
+            self.run_with_oled(None, "screenshot frame")
 
 
 class Keep(unittest.TestCase):
