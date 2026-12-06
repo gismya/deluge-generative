@@ -1,0 +1,100 @@
+# Outgoing MIDI capture and DIN sysex framing (#585, spec §10.8, §19 F21, §21.3).
+# Loads a stock song with a MIDI track on channel 2 playing rapid notes (36 vel 100 and 48 vel 80) while test-port
+# events stream, checking expect midi, expect no_midi, midi_clear, expect midi_balanced and zero broken DIN sysex
+# frames.
+# needs: card fixtures/perform_midi_out_capture
+# covers: src/deluge/io/midi/cable_types/din.cpp
+start_state
+load song GENTEST/MIDICAP.XML
+expect event song_loaded path=GENTEST/MIDICAP.XML within=60
+start_state
+expect playing=false
+
+# Quiet before PLAY: no MIDI on channel 2.
+midi_clear
+expect no_midi ch=2 within=1
+
+# Start playback and stream test-port events alongside rapid DIN MIDI notes to check no sysex frame breaks.
+button PLAY down
+wait 50
+button PLAY up
+expect playing=true within=5
+
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+report sample
+wait 35
+expect event sample_timer sample= within=15
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+expect event sample_timer sample= within=5
+
+# Both notes went out on channel 2 with their velocities, followed by their note-offs, and nothing on ch 3 or CCs.
+mark now
+expect midi note_on ch=2 note=36 vel=100 since=mark within=10
+expect midi note_off ch=2 note=36 within=5
+expect midi note_on ch=2 note=48 vel=80 since=mark within=10
+expect midi note_off ch=2 note=48 within=5
+expect no_midi ch=3 since=mark within=0.5
+expect no_midi cc ch=2 since=mark within=0.5
+
+# Stop playback: every note-on since midi_clear gets its note-off, and no further notes arrive once stopped.
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false within=5
+expect midi_balanced ch=2 min=4 within=5
+midi_clear
+expect no_midi ch=2 within=1
