@@ -462,14 +462,7 @@ void PerformAdapter::leave(LeaveEnded ended, perform::LeaveOption keep) {
 	}
 	// Snapshot routed channels before endPlayback() can commit a queued transition and retire the old roster
 	// (spec §10.8: each routed channel of the playing and outgoing rosters gets CC 123 once on leave).
-	leaveMidiChannels_ = 0;
-	for (const Roster* roster : {&sink_.roster, &sink_.outgoing}) {
-		for (const PartOutput& part : roster->parts) {
-			if (part.isMidi()) {
-				leaveMidiChannels_ |= static_cast<uint16_t>(1U << part.midiRoute.stockChannel());
-			}
-		}
-	}
+	leaveMidiChannels_ = routedMidiChannels();
 	if (playbackHandler.playbackState) {
 		playbackHandler.endPlayback(); // the view's playbackEnded() stops the piece
 	}

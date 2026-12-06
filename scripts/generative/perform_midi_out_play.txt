@@ -7,6 +7,7 @@
 # covers: src/deluge/generative/core/types.h
 # covers: src/deluge/generative/core/lane_names.h
 # covers: src/deluge/generative/perform/transition_lifecycle.h
+# covers: src/deluge/generative/perform/sound_swap_lifecycle.h
 # covers: src/deluge/generative/firmware/midi_routing.*
 # covers: src/deluge/generative/firmware/perform_song.*
 # covers: src/deluge/generative/firmware/output_sink.cpp
@@ -16,7 +17,7 @@
 # covers: src/deluge/generative/firmware/log_header.cpp
 # covers: src/deluge/generative/firmware/entry_leave.cpp
 # covers: src/deluge/generative/firmware/transitions.cpp
-# covers: src/deluge/generative/firmware/sound_swaps.cpp
+# covers: src/deluge/generative/firmware/sound_swaps.*
 # covers: src/deluge/generative/firmware/restart_began.cpp
 # covers: src/deluge/generative/firmware/perform_adapter.cpp
 # covers: src/deluge/generative/firmware/adapter_timing.cpp
@@ -47,7 +48,7 @@ next recipe scale 1
 next recipe tempo 13500
 next recipe variant drums running
 include perform_open.txt
-mark
+mark now
 include perform_confirm.txt
 expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
@@ -86,9 +87,10 @@ expect midi_balanced ch=2 min=4 within=5
 expect no_midi cc ch=10 cc=123 since=mark within=0.5
 expect no_midi cc ch=2 cc=123 since=mark within=0.5
 
-# ---- 2. AS IT BEGAN after a live route change keeps the roster's routes (ch 10 & ch 2, not ch 7) ----
+# ---- 2. AS IT BEGAN with parts!=0 after a live route change keeps the roster's routes (ch 10, ch 2, DRONE audio) ----
 midi_out bass 7
-expect event gen_midi_out drums=10 bass=7 within=5
+midi_out pad 9
+expect event gen_midi_out drums=10 bass=7 pad=9 within=5
 
 midi_clear
 button SHIFT down
@@ -101,7 +103,28 @@ button SHIFT up
 expect playing=true within=5
 expect event gen_section GROOVE 0 within=10
 
+# Re-roll unrouted DRONE (part 2) so AS IT BEGAN runs BeganJob with parts=4 (bit 2) and must pass the roster's route
+# (OFF), not the live setting (pad=9).
+pad 8 5 down
+wait 40
+pad 8 5 up
+wait 80
+pad 8 5 down
+wait 40
+pad 8 5 up
+expect event gen_focus part=2 locked=2 within=5
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+expect event gen_page CLIP within=5
+pad 1 6 down
+wait 50
+pad 1 6 up
+expect event gen_sound_press part=2 within=5
+expect event gen_sound_preload done part=2 within=10
+
 # RESTART -> AS IT BEGAN (Perform menu row 8, submenu row 1).
+mark now
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up
@@ -116,22 +139,32 @@ encoder 3 1
 button SELECT_ENC down
 wait 50
 button SELECT_ENC up
-expect event gen_restart_press began parts=0 within=5
-expect event gen_restart as_it_began within=15
+expect event gen_restart_press began_preload parts=4 stopped=0 submitted=1 since=mark within=5
+expect event /^gen_sound DRONE / since=mark within=10
+expect event gen_restart_preload done parts=4 error=0 missing=0 since=mark within=10
+expect event gen_restart_press began_queued since=mark within=5
+expect event gen_restart as_it_began since=mark within=20
 expect ui=generative_perform within=5
+expect no_event gen_midi_part part=2 since=mark within=1
 
-# After AS IT BEGAN, Bass still plays on its roster channel 2, never the live setting's channel 7.
+# After AS IT BEGAN, Bass still plays on its roster channel 2 (never live ch 7) and rebuilt DRONE stays audio (never ch 9).
 midi_clear
 expect midi note_on ch=2 within=15
 expect no_midi ch=7 within=0.5
+expect no_midi ch=9 within=0.5
 
-# Reset RESTART submenu and Perform menu cursors to row 0 for later scripts, then stop.
+# Reset grid page, RESTART submenu and Perform menu cursors for later sections/scripts, then stop.
 button PLAY down
 wait 50
 button PLAY up
 expect playing=false within=5
 expect midi_balanced ch=10 within=5
 expect midi_balanced ch=2 within=5
+
+button SESSION_VIEW down
+wait 50
+button SESSION_VIEW up
+expect event gen_page SONG within=5
 
 button SELECT_ENC down
 wait 50
@@ -205,13 +238,15 @@ expect midi_balanced ch=10 within=5
 expect midi_balanced ch=2 within=5
 expect midi_balanced ch=7 within=5
 
-# Leaving sends CC 123 once on ch 7 (shared by ACID and DRONE) and once on ch 10, never twice.
+# Leaving sends CC 123 once on ch 7 (shared by ACID and DRONE) and once on ch 10, never twice, and never on retired ch 2.
 midi_clear
 mark now
 include perform_leave.txt
 expect midi cc ch=7 cc=123 val=0 since=mark within=5
+expect no_midi cc ch=7 cc=123 within=0.5
 expect midi cc ch=10 cc=123 val=0 within=5
 expect no_midi cc cc=123 within=0.5
+expect no_midi cc ch=2 cc=123 since=mark within=0.5
 
 # ---- 4. Every part routed -> zero audio voices sound (gen_h16 voices=0) ----
 start_state
@@ -231,7 +266,7 @@ next recipe scale 1
 next recipe tempo 15000
 next recipe variant drums running
 include perform_open.txt
-mark
+mark now
 include perform_confirm.txt
 expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
@@ -270,7 +305,10 @@ midi_clear
 mark now
 include perform_leave.txt
 expect midi cc ch=2 cc=123 val=0 since=mark within=5
+expect no_midi cc ch=2 cc=123 within=0.5
 expect midi cc ch=4 cc=123 val=0 within=5
+expect no_midi cc ch=4 cc=123 within=0.5
 expect midi cc ch=6 cc=123 val=0 within=5
+expect no_midi cc ch=6 cc=123 within=0.5
 expect midi cc ch=10 cc=123 val=0 within=5
 expect no_midi cc cc=123 within=0.5

@@ -357,6 +357,36 @@ describe oled_page("Perform's OLED", $ {
 		expect(piece.sound()).to_equal(std::string{"DRUMS MIDI CH 10"});
 	});
 
+	it("PART title: a MIDI part trims the part name rather than cutting the channel number", _ {
+		Piece piece;
+		piece.page = GridPage::Clip;
+		// Dub's MELODICA (8 chars) on a 1- and 2-digit channel at T1/1 (room = 16).
+		piece.title.genre = &genres::dub;
+		piece.title.parts = partCount(genres::dub);
+		piece.title.part = 3; // MELODICA
+		piece.title.midiRoute = MidiRoute::channel(2);
+		expect(piece.sound()).to_equal(std::string{"MELODI MIDI CH 2"});
+		piece.title.midiRoute = MidiRoute::channel(16);
+		expect(piece.sound()).to_equal(std::string{"MELOD MIDI CH 16"});
+		// Detroit's STRINGS (7 chars) on a 2-digit channel.
+		piece.title.genre = &genres::technoDetroit;
+		piece.title.parts = partCount(genres::technoDetroit);
+		piece.title.part = 2; // STRINGS
+		piece.title.midiRoute = MidiRoute::channel(10);
+		expect(piece.sound()).to_equal(std::string{"STRIN MIDI CH 10"});
+		// A 5-char part (DRUMS) frozen or at T16/16* on a 2-digit channel keeps the full channel number.
+		piece.title.genre = &genres::technoAcid;
+		piece.title.parts = partCount(genres::technoAcid);
+		piece.title.part = kDrums;
+		piece.title.midiRoute = MidiRoute::channel(10);
+		piece.title.frozen = true;
+		expect(piece.take()).to_equal(std::string{"T1/1*"});
+		expect(piece.sound()).to_equal(std::string{"DRUM MIDI CH 10"});
+		piece.title.takes = {.playing = 15, .waiting = -1, .newest = 15};
+		expect(piece.take()).to_equal(std::string{"T16/16*"});
+		expect(piece.sound()).to_equal(std::string{"DR MIDI CH 10"});
+	});
+
 	it("MACROS page: each macro's centre and where the Arc has it, - when stopped", _ {
 		Piece piece;
 		piece.page = GridPage::Keyboard;

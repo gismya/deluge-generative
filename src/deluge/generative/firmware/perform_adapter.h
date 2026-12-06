@@ -336,6 +336,8 @@ private:
 	void freeBlocks();
 	/// Swaps Perform's built song in, stopped (spec §14.3).
 	void swapIn(Song* song, const Roster& roster);
+	/// Bitmask of stock MIDI channels (0..15) routed in the playing and outgoing rosters.
+	[[nodiscard]] uint16_t routedMidiChannels() const;
 	/// Forgets Perform's song, roster and Generator, as the teardown starts.
 	void dropSong();
 	/// The teardown's task couldn't start: Perform's song is still whole and current, and Perform carries on.

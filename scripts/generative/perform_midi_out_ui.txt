@@ -39,7 +39,7 @@ next recipe genre techno-acid
 next recipe entropy 1
 next recipe seed 1
 include perform_open.txt
-mark
+mark now
 include perform_confirm.txt
 expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
@@ -47,7 +47,7 @@ expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
 expect no_event gen_sound_missing since=mark within=1
 
 # ---- 1. Focus pitched MIDI part ACID (part 1, y=6): PART page shows "ACID MIDI CH 2" and CLIP faders are dark ----
-mark
+mark now
 pad 8 6 down
 wait 40
 pad 8 6 up
@@ -159,7 +159,7 @@ wait 50
 button SESSION_VIEW up
 expect event gen_page SONG within=5
 
-mark
+mark now
 pad 8 7 down
 wait 40
 pad 8 7 up

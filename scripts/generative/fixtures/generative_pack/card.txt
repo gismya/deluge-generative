@@ -1,4 +1,5 @@
-# Generative pack overlay: copies pack/ (SAMPLES/ and SYNTHS/) to the card root,
+# Generative pack overlay: copies pack/SAMPLES and pack/SYNTHS to the card root,
 # plus GENTEST/MIDICAP.XML so all four MIDI probe scripts share one card and one boot.
-copy pack -> /
+copy pack/SAMPLES -> SAMPLES
+copy pack/SYNTHS -> SYNTHS
 copy scripts/generative/fixtures/perform_midi_out_capture/GENTEST -> GENTEST
