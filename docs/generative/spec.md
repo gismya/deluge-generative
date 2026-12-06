@@ -17,7 +17,7 @@ The spec is split into one file per section under [`spec/`](spec/), so read only
 | 7 | [Pitch](spec/07-pitch.md) | scale steps, scales, Register, Chord graph, guard, colour moves, Degree sets, key changes | pitched parts and harmony |
 | 8 | [Rhythm and expression](spec/08-rhythm-and-expression.md) | Density thinning, Ornaments, the Build roll, velocity and Velocity spread, Lean, slide, Fill, Drop-out | onsets, timing feel and velocity |
 | 9 | [The Arc](spec/09-arc.md) | Section kinds, the cycle, lengths, Energy and Density offsets, section rules, force and hold, transitions | song form and genre changes |
-| 10 | [Sounds](spec/10-sounds.md) | palettes, sound picks, kit assembly, tags, FX lanes, load-time settings, when sounds load | loading or picking sounds |
+| 10 | [Sounds](spec/10-sounds.md) | palettes, sound picks, kit assembly, tags, FX lanes, load-time settings, when sounds load, MIDI outputs | loading or picking sounds, or routing a part to MIDI |
 | 11 | [Sound controls and automation](spec/11-sound-controls.md) | the six controls, per-engine mapping, macro, gesture and drift layers, homes, ramps | moving sound params live or in Compose |
 | 12 | [Generator runtime](spec/12-runtime.md) | the tick hook, 12-tick lookahead, driver clock, external clock, mute gate, note-offs, voice starts, glides | the Perform driver and anything in the audio routine |
 | 13 | [Perform](spec/13-perform.md) | Perform's song, transport, live actions, the full control layout, menu, MIDI, leaving | Perform UI and input |

@@ -115,6 +115,32 @@ The Generator never changes oscillator type, synth mode, tuning or mod routing, 
 - Only one card load runs at a time: the deserializer, the sample `FIL` and the alternate-folder state are global. Ticks run inside every yield, so tick code must never touch a half-built Kit or start a load.
 - Factory FM presets load as they are. The firmware forces their filters off (files older than community 1.2.0), which is what their designers heard. FM Brightness is modulator level, so nothing is lost.
 
+### 10.8 MIDI outputs
+
+A part can play external gear over MIDI in place of its own sound. Which parts do, and on which channel, is the player's **MIDI routing**: a device setting, kept across genres, Recipes and power-off.
+
+- **Rows.** One row per role and per role's second part in a roster: DRUMS, BASS, CHORDS, PAD, LEAD, FX, then DRUMS 2 to FX 2. A part takes its role's first row if it is the roster's first part of that role, else the role's second row (Ambient's second Pad takes PAD 2, Psytrance's second Lead LEAD 2). A third part of a role would take the second row too. Each row is **OFF** (the part plays its own sound, the default) or a MIDI channel, 1 to 16. A part whose row is a channel is a **MIDI part**.
+- **Where it's set.** MIDI OUT ▸ in the Generative menu ([§14.1](14-entry-and-compose-screen.md#141-the-generative-menu)) and in the Perform menu ([§13.6](13-perform.md#136-perform-menu)): the twelve rows, each a stock list of OFF and 1 to 16. The menu doesn't stop a row sharing a channel with another row, or with MIDI follow's channels: two parts on one channel play into each other, as two stock tracks would.
+- **On the card.** `GENERATIVE/MIDI OUT.XML`, one element per row that isn't OFF, read the first time Generative mode needs it after boot (a menu open or a build) and written when MIDI OUT closes after a change. With no card or no file, every row is OFF. A file that fails to parse is read as every row OFF, and isn't overwritten until a row changes.
+- **When it applies.** Each build of a roster reads the routing once and keeps it with the roster: Perform's entry, a genre change, a Regenerate, a LOAD, and the Compose and Capture builds. A change made while Perform plays applies from the next of those. A part keeps the route it was built with for its lifetime, a sound re-roll's preload included.
+- **A pitched MIDI part** (Bass, Chords, Pad, Lead) is a stock MIDI track (`MIDIInstrument`) on the row's channel. It sends to every MIDI output as a stock MIDI track does (DIN and USB), the Generator's notes as they play: their pitch (Register and octave shift applied) and velocity.
+- **A Kit MIDI part** (Drums, FX) is a Kit whose rows are stock MIDI rows (`MIDIDrum`), one per lane in the fixed lane order ([§5.4](05-parts-and-lanes.md#54-lanes)), all on the row's channel, each on its lane's note. Drums lanes follow the General MIDI drum map; FX lanes sit on white keys from middle C. The notes are fixed: no per-lane setting.
+
+  | Lane | Note | Lane | Note | Lane | Note |
+  |---|---|---|---|---|---|
+  | Kick | 36 | OpenHat | 46 | Perc2 | 64 |
+  | Rim | 37 | Tom | 47 | Riser (and its fallback row) | 60 |
+  | Snare | 38 | Crash | 49 | Fall | 62 |
+  | Clap | 39 | Ride | 51 | Impact | 64 |
+  | ClosedHat | 42 | Perc1 | 63 | Siren | 65 |
+
+- **No sound.** A MIDI part loads nothing from the card and plays no voices. Its sound picks stay in the Recipe, so a Recipe file saves them as before and a part set back to OFF plays them. Its sound controls ([§11](11-sound-controls.md#11-sound-controls-and-automation)), Throws and the sidechain pump move nothing: no CCs go out. A Riser picks its drawn row, never the fallback, since no sample length is known ([§9.5](09-arc.md#95-section-rules)).
+- **Refused on a MIDI part**, with a MIDI OUT popup: a sound re-roll, back to the previous sound, the preset and lane browsers, and SHIFT + a pad's sound editor. With a MIDI part focused the gold knobs do nothing. Mutes, solos, takes, octave shifts, Part biases and every other steering act on it as on any part: the Generator decides its notes as before.
+- **Note-offs.** Every note-off the Generator plays goes out. Wherever Perform ends notes all at once (a stop, a flush, a transition's outgoing drain, leaving), a MIDI part sends a note-off for each note it holds, and on leaving each routed channel also gets All Notes Off (CC 123). In a transition the outgoing and incoming parts of a role share their channel: an outgoing note-off on a pitch the incoming part has just started ends it early, as it would on any MIDI gear.
+- **Timing.** A note goes out when it plays, so external gear hears it a MIDI link's latency after the Deluge's own parts. Clock to the gear is stock's MIDI clock out.
+- **Compose and Capture** write a MIDI part as a stock MIDI track with the part's notes ([§15.3](15-compose-output.md#153-clips)): a pitched part's clips in scale mode as a Synth's are, a Kit part's clips with its MIDI rows. They write no sound-control automation on it. Capture builds each part as the piece's header routes it ([§17.2](17-capture.md#172-the-steering-log)), not as the routing stands when Perform is left.
+- **Firmware.** Stock `MIDIInstrument` and `MIDIDrum` do the sending: no stock edit.
+
 Sources: [Sound generation][t13], [Kit lane mapping][t25], [Generative pack contents][t42], [Building Generator Kits in code][t28], [Factory card content per role][t34], [POC gaps][t52], [Track roles][t12], [Firmware changes the design needs][t43], [Dub's drop-outs and delay throws][t67], [Compose and Capture memory, limits and failures][t78].
 
 [t12]: https://github.com/gismya/deluge-generative/issues/12

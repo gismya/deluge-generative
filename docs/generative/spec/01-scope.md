@@ -17,7 +17,7 @@ v1 ships eight built-in genres: four Techno subgenres (Acid, Melodic, Detroit an
 
 Each of these was ruled out on purpose. Later features among them are also listed in [`docs/future-features.md`](../../future-features.md), with a link to the ticket that holds the worked-out design.
 
-- MIDI/CV output to external gear. The output seam ([§2.3](02-architecture.md#23-the-output-seam)) keeps it cheap to add.
+- CV output to external gear. The output seam ([§2.3](02-architecture.md#23-the-output-seam)) keeps it cheap to add. MIDI output is in: [§10.8](10-sounds.md#108-midi-outputs).
 - Generating or resampling samples. Sounds come only from the synth engines and from samples on the card.
 - 7-segment display support. Upstreaming to the community firmware.
 - A Recipe timeline in Compose: Recipe values that change over the song. Compose v1 renders one fixed Recipe. Capture replays steering ([§17](17-capture.md#17-capture)), which is a different thing.

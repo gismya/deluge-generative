@@ -120,6 +120,10 @@ _Avoid_: Track, voice, instrument, layer, channel
 The musical job a part does, from a fixed list: Drums, Bass, Chords, Pad, Lead or FX. It decides how the part's notes are made and how the Arc and other parts treat it.
 _Avoid_: Track type, instrument type
 
+**MIDI routing**:
+The player's device setting of which parts play external gear over MIDI in place of their own sound, and on which channel: a row per role and per role's second part in a roster, each OFF or a channel. A part on a channel is a **MIDI part**. It isn't in the Recipe, and isn't steering.
+_Avoid_: MIDI output, MIDI mode, external track
+
 **Flavour**:
 The method a part uses to make notes within its role, such as a mutating loop or an arpeggio. The genre picks it per part.
 _Avoid_: Style, mode, type

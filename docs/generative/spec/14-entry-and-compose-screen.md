@@ -4,7 +4,7 @@ Part of the [Generative mode spec](../spec.md). Section numbers are shared acros
 
 ### 14.1 The Generative menu
 
-- **SHIFT+SONG in session view** opens a stock context menu titled GENERATIVE over the session view, with **PERFORM** and **COMPOSE**. The view underneath keeps drawing and the song keeps playing. BACK closes it with nothing changed.
+- **SHIFT+SONG in session view** opens a stock context menu titled GENERATIVE over the session view, with **PERFORM**, **COMPOSE** and **MIDI OUT** (the MIDI routing, [§10.8](10-sounds.md#108-midi-outputs)). The view underneath keeps drawing and the song keeps playing. BACK closes it with nothing changed.
 - Arranger view keeps its stock SHIFT+SONG, so from arranger the player presses SONG first.
 - Picking one opens a full-screen stock submenu, **PERFORM FROM** or **COMPOSE FROM**, with three rows:
   - **CURRENT RECIPE**, only once one exists;
