@@ -360,6 +360,16 @@ class SongNotes(unittest.TestCase):
             ),
             {"DRONE": "148 Warm 5th Pad"},
         )
+        # An unrouted Kit freed as silent leaves no <kit>: the next <sound> is still the synth part's, not the Kit's.
+        freed = "\n".join(
+            line
+            for line in xml.splitlines()
+            if not line.startswith(("<kit ", "<midi "))
+        )
+        self.assertEqual(
+            g.unrouted_synth_sounds(freed, ["DRUMS", "DRONE"], {}),
+            {"DRONE": "148 Warm 5th Pad"},
+        )
 
     def test_check_midi_compose_song_passes_and_catches_missing_or_wrong_channel(self):
         xml = self._midi_song()
@@ -475,10 +485,12 @@ class SongNotes(unittest.TestCase):
             f'<midiOutput channel="9" note="{n}" />' for n in g.MIDI_LANE_NOTES[:11]
         )
         kit_inst = ' clipInstances="0x0000000000000c0000000000"'
+        kick = f'<noteRow drumIndex="0" noteDataWithSplitProb="{note_data((0, 12, 100))}" />'
+        kit_clip = f'<instrumentClip instrumentPresetName="DRUMS" inKeyMode="0" length="1536"><noteRows>{kick}</noteRows></instrumentClip>\n'
         with_kit = good.replace(
             "<instruments>\n",
             f'<instruments>\n<kit presetName="DRUMS" presetFolder="KITS"{kit_inst}><soundSources>{sources}</soundSources></kit>\n',
-        )
+        ).replace("<sessionClips>\n", "<sessionClips>\n" + kit_clip)
         self.assertEqual(
             g.check_midi_capture_song(
                 with_kit,
@@ -489,6 +501,24 @@ class SongNotes(unittest.TestCase):
             ),
             (2, 2, 2),
         )
+        # The Kit's clip must be there, with notes, out of key mode.
+        with self.assertRaisesRegex(g.GoldenError, "no clip with notes"):
+            g.check_midi_capture_song(
+                with_kit.replace(kit_clip, ""),
+                ui_channel=2,
+                min_clips=2,
+                midi_kit_routes={"DRUMS": 10},
+            )
+        with self.assertRaisesRegex(g.GoldenError, "inKeyMode"):
+            g.check_midi_capture_song(
+                with_kit.replace(
+                    'instrumentPresetName="DRUMS" inKeyMode="0"',
+                    'instrumentPresetName="DRUMS" inKeyMode="1"',
+                ),
+                ui_channel=2,
+                min_clips=2,
+                midi_kit_routes={"DRUMS": 10},
+            )
         with self.assertRaisesRegex(g.GoldenError, "missing MIDI Kit"):
             g.check_midi_capture_song(
                 good, ui_channel=2, min_clips=2, midi_kit_routes={"DRUMS": 10}

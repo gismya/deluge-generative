@@ -32,6 +32,8 @@ SONG_LANES = ("KICK", "SNARE", "CLAP", "RIM", "CLOSED HAT", "OPEN HAT", "RIDE", 
 GOLDEN_LANES = ("Kick", "Snare", "Clap", "Rim", "HatC", "HatO", "Ride", "Crash", "Tom", "Perc1", "Perc2", "Riser",
                 "Fall", "Impact", "Siren")  # fmt: skip
 NUM_DRUM_LANES = 11  # generative/core/types.h kNumDrumLanes
+# The Kit parts' names: every genre's Drums and FX parts (Role::Drums, Role::Fx) are named so.
+KIT_PARTS = ("DRUMS", "FX")
 # Fixed MIDI notes per lane (spec §10.8, generative/core/midi_routing.h midiLaneNote()), in SONG_LANES order.
 MIDI_LANE_NOTES = (36, 38, 39, 37, 42, 46, 51, 49, 47, 63, 64, 60, 62, 64, 65)
 PITCH_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
@@ -481,7 +483,8 @@ def unrouted_synth_sounds(song_xml, parts, midi_routes):
                 idx += 1
         elif inst.tag == "kit" and inst.get("presetName") == part:
             idx += 1
-        elif inst.tag == "sound":
+        elif inst.tag == "sound" and part not in KIT_PARTS:
+            # A Kit part with no <kit> here was freed as silent: the <sound> is the next synth part's.
             sounds[part] = inst.get("presetName")
             idx += 1
     return sounds
@@ -586,7 +589,7 @@ def check_midi_capture_song(
     cut by a key change (spec §10.8, §17.6): exactly one <midi> track on `ui_channel`, no <midi> track on any
     `forbidden_channels` (e.g. a post-leave route), at least `min_clips` matching <instrumentClip>s (each with notes)
     and arranger clipInstances on that track, no <midiParams>, and every routed MIDI Kit in `midi_kit_routes` present
-    with its fixed MIDI rows and clipInstances. Returns (clip_count, instance_count, note_count)."""
+    with its fixed MIDI rows, clipInstances and a clip with notes, none in key mode. Returns (clip_count, instance_count, note_count)."""
     capture_song_summary(song_xml)
     root = ET.fromstring(song_xml)
     instruments = root.find("instruments")
@@ -612,6 +615,18 @@ def check_midi_capture_song(
         _midi_kit_lanes(part_name, kit, kit_ch)
         if _clip_instance_count(kit) == 0:
             raise GoldenError(f"Capture MIDI Kit {part_name!r} has no clipInstances")
+        kit_clips = [
+            c
+            for c in clips
+            if c.tag == "instrumentClip" and c.get("instrumentPresetName") == part_name
+        ]
+        if not any(_clip_note_count(c) for c in kit_clips):
+            raise GoldenError(f"Capture MIDI Kit {part_name!r} has no clip with notes")
+        for c in kit_clips:
+            if c.get("inKeyMode") not in (None, "0"):
+                raise GoldenError(
+                    f"Capture MIDI Kit {part_name!r} clip has inKeyMode={c.get('inKeyMode')!r}, expected '0'"
+                )
     midi_tracks = [
         inst
         for inst in instruments
