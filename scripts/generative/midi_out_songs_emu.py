@@ -8,6 +8,9 @@ Compose (and Capture) probe script(s), keeps the card clone long enough to read 
     inKeyMode=1 on pitched MIDI, no <midiParams>, clipInstances present, and notes matching techno-acid's golden.
   - SONGS/MIDISHRD.XML (Melodic techno golden case, Bass ch 1 + Lead ch 1): two distinct <midi> tracks on channel 1
     with different suffixes, each with its own clip and clipInstances, and notes matching techno-melodic's golden.
+  - SONGS/GEN ACID TECHNO 0000001 LIVE.XML (Capture with Drums ch 10 + Bass ch 2 in header, key change cutting Bass's
+    clip, live routing changed to Drums OFF + Bass ch 6 before leave): header routes preserved (ch 10 Kit + ch 2 MIDI
+    track, nothing on ch 6) and >= 2 cut clips + clipInstances on the MIDI track.
 
 Picked by check_all.py through its # covers: lines (like preset_emu.py). Prints PASS/FAIL lines and ends with
 "N checks, M failed".
@@ -27,6 +30,7 @@ Picked by check_all.py through its # covers: lines (like preset_emu.py). Prints 
 # covers: src/deluge/generative/firmware/log_header.*
 # covers: src/deluge/generative/firmware/settings_tracker.*
 # covers: scripts/generative/compose_midi_out.txt
+# covers: scripts/generative/perform_capture_midi_out.txt
 # covers: scripts/generative/golden_song.py
 
 import argparse
@@ -43,6 +47,7 @@ import test_port_emu
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 PACK_OVERLAY = os.path.join(HERE, "fixtures", "generative_pack")
 COMPOSE_SCRIPT = os.path.join(HERE, "compose_midi_out.txt")
+CAPTURE_SCRIPT = os.path.join(HERE, "perform_capture_midi_out.txt")
 
 MIDICOMP_SONG = "SONGS/MIDICOMP.XML"
 MIDICOMP_GENRE = "techno-acid"
@@ -51,6 +56,11 @@ MIDICOMP_ROUTES = {"DRUMS": 10, "ACID": 2}
 MIDISHRD_SONG = "SONGS/MIDISHRD.XML"
 MIDISHRD_GENRE = "techno-melodic"
 MIDISHRD_ROUTES = {"BASS": 1, "ARP": 1}
+
+CAPTURE_SONG = "SONGS/GEN ACID TECHNO 0000001 LIVE.XML"
+CAPTURE_MIDI_CHANNEL = 2
+CAPTURE_FORBIDDEN_CHANNELS = (6,)
+CAPTURE_KIT_ROUTES = {"DRUMS": 10}
 
 
 def log(msg):
@@ -96,10 +106,31 @@ def verify_compose_songs(fat, check):
         check(f"{MIDISHRD_SONG}: {exc}", False)
 
 
+def verify_capture_song(fat, check):
+    """Checks the saved Capture song XML on `fat`: header's MIDI routes preserved and cut clips stay on the MIDI track."""
+    try:
+        cap_xml = fat.read_file(CAPTURE_SONG).decode()
+        clips, instances, notes = golden_song.check_midi_capture_song(
+            cap_xml,
+            ui_channel=CAPTURE_MIDI_CHANNEL,
+            min_clips=2,
+            forbidden_channels=CAPTURE_FORBIDDEN_CHANNELS,
+            midi_kit_routes=CAPTURE_KIT_ROUTES,
+        )
+        check(
+            f"{CAPTURE_SONG}: header routes (ch {CAPTURE_MIDI_CHANNEL} + Drums ch 10) kept, "
+            f"{clips} cut clips / {instances} instances ({notes} notes) on MIDI track",
+            True,
+        )
+    except (OSError, KeyError, ET.ParseError, golden_song.GoldenError) as exc:
+        check(f"{CAPTURE_SONG}: {exc}", False)
+
+
 def verify_card(card_path, check):
     """Opens `card_path` and validates every saved MIDI song XML."""
     with fat_image.FatImage(card_path) as fat:
         verify_compose_songs(fat, check)
+        verify_capture_song(fat, check)
 
 
 def run(args):
@@ -110,7 +141,7 @@ def run(args):
         sys.exit(f"{elf} doesn't exist: run with --build, or pass --elf")
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
-    scripts = [COMPOSE_SCRIPT]
+    scripts = [COMPOSE_SCRIPT, CAPTURE_SCRIPT]
 
     failed = total = 0
 

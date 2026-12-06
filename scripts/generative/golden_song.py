@@ -598,11 +598,14 @@ def check_shared_channel_tracks(song_xml, ui_channel, expected_count):
     return summary
 
 
-def check_midi_capture_song(song_xml, ui_channel, min_clips=2, forbidden_channels=()):
+def check_midi_capture_song(
+    song_xml, ui_channel, min_clips=2, forbidden_channels=(), midi_kit_routes=None
+):
     """Checks a saved Capture song whose pitched MIDI part was routed to `ui_channel` (1..16) in the piece header and
     cut by a key change (spec §10.8, §17.6): exactly one <midi> track on `ui_channel`, no <midi> track on any
     `forbidden_channels` (e.g. a post-leave route), at least `min_clips` matching <instrumentClip>s (each with notes)
-    and arranger clipInstances on that track, and no <midiParams>. Returns (clip_count, instance_count, note_count)."""
+    and arranger clipInstances on that track, no <midiParams>, and every routed MIDI Kit in `midi_kit_routes` present
+    with its fixed MIDI rows and clipInstances. Returns (clip_count, instance_count, note_count)."""
     capture_song_summary(song_xml)
     root = ET.fromstring(song_xml)
     instruments = root.find("instruments")
@@ -614,6 +617,20 @@ def check_midi_capture_song(song_xml, ui_channel, min_clips=2, forbidden_channel
             raise GoldenError(
                 f"Capture song unexpectedly has <midi channel={inst.get('channel')!r}> from forbidden channels"
             )
+    for part_name, kit_ch in (midi_kit_routes or {}).items():
+        kit = next(
+            (
+                inst
+                for inst in instruments
+                if inst.tag == "kit" and inst.get("presetName") == part_name
+            ),
+            None,
+        )
+        if kit is None:
+            raise GoldenError(f"Capture song missing MIDI Kit {part_name!r}")
+        _midi_kit_lanes(part_name, kit, kit_ch)
+        if _clip_instance_count(kit) == 0:
+            raise GoldenError(f"Capture MIDI Kit {part_name!r} has no clipInstances")
     midi_tracks = [
         inst
         for inst in instruments

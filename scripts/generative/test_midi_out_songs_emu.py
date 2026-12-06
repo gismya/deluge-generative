@@ -211,8 +211,48 @@ class VerifyComposeSongs(unittest.TestCase):
 
     def test_script_referenced_by_module_exists(self):
         self.assertTrue(os.path.isfile(mod.COMPOSE_SCRIPT))
+        self.assertTrue(os.path.isfile(mod.CAPTURE_SCRIPT))
         with mock.patch.object(mod, "PACK_OVERLAY", mod.PACK_OVERLAY):
             self.assertTrue(os.path.isdir(mod.PACK_OVERLAY))
+
+    def test_verify_capture_song_passes_and_catches_wrong_route(self):
+        sources = "".join(
+            f'<midiOutput channel="9" note="{n}" />'
+            for n in golden_song.MIDI_LANE_NOTES[: golden_song.NUM_DRUM_LANES]
+        )
+        kit_inst = ' clipInstances="0x0000000000000c0000000000"'
+        two_inst = ' clipInstances="0x000000000000060000000000000006000000060000000001"'
+        r1 = f'<noteRow y="36" noteDataWithSplitProb="{_note_data((0, 12, 100))}" />'
+        r2 = f'<noteRow y="38" noteDataWithSplitProb="{_note_data((0, 12, 100))}" />'
+        good = (
+            '<?xml version="1.0" encoding="UTF-8"?><song firmwareVersion="c1.3.0">'
+            "<instruments>"
+            f'<kit presetName="DRUMS" presetFolder="KITS"{kit_inst}><soundSources>{sources}</soundSources></kit>'
+            f'<midi channel="1" suffix="-1"{two_inst} />'
+            "</instruments><sessionClips>"
+            f'<instrumentClip instrumentPresetName="DRUMS" inKeyMode="0" length="3072"><noteRows>{r1}</noteRows></instrumentClip>'
+            f'<instrumentClip midiChannel="1" inKeyMode="1" length="1536"><noteRows>{r1}</noteRows></instrumentClip>'
+            f'<instrumentClip midiChannel="1" inKeyMode="0" length="1536"><noteRows>{r2}</noteRows></instrumentClip>'
+            "</sessionClips></song>"
+        )
+        results = []
+        mod.verify_capture_song(
+            FakeFat({mod.CAPTURE_SONG: good}),
+            lambda name, ok: results.append((name, ok)),
+        )
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0][1], results)
+
+        # Post-leave ch 6 instead of header ch 2 fails.
+        wrong = good.replace('channel="1"', 'channel="5"').replace(
+            'midiChannel="1"', 'midiChannel="5"'
+        )
+        results = []
+        mod.verify_capture_song(
+            FakeFat({mod.CAPTURE_SONG: wrong}),
+            lambda name, ok: results.append((name, ok)),
+        )
+        self.assertFalse(results[0][1])
 
 
 if __name__ == "__main__":

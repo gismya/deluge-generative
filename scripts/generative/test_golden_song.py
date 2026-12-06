@@ -470,6 +470,37 @@ class SongNotes(unittest.TestCase):
         empty_second = good.replace(r2, "")
         with self.assertRaisesRegex(g.GoldenError, "at least 2 cut clips with notes"):
             g.check_midi_capture_song(empty_second, ui_channel=2, min_clips=2)
+        # MIDI Kit route check passes when present and fails if missing or audio.
+        sources = "".join(
+            f'<midiOutput channel="9" note="{n}" />' for n in g.MIDI_LANE_NOTES[:11]
+        )
+        kit_inst = ' clipInstances="0x0000000000000c0000000000"'
+        with_kit = good.replace(
+            "<instruments>\n",
+            f'<instruments>\n<kit presetName="DRUMS" presetFolder="KITS"{kit_inst}><soundSources>{sources}</soundSources></kit>\n',
+        )
+        self.assertEqual(
+            g.check_midi_capture_song(
+                with_kit,
+                ui_channel=2,
+                min_clips=2,
+                forbidden_channels=(6,),
+                midi_kit_routes={"DRUMS": 10},
+            ),
+            (2, 2, 2),
+        )
+        with self.assertRaisesRegex(g.GoldenError, "missing MIDI Kit"):
+            g.check_midi_capture_song(
+                good, ui_channel=2, min_clips=2, midi_kit_routes={"DRUMS": 10}
+            )
+        audio_kit = with_kit.replace(
+            f"<soundSources>{sources}</soundSources>",
+            '<soundSources><sound name="KICK" /></soundSources>',
+        )
+        with self.assertRaisesRegex(g.GoldenError, "MIDI Kit"):
+            g.check_midi_capture_song(
+                audio_kit, ui_channel=2, min_clips=2, midi_kit_routes={"DRUMS": 10}
+            )
         # Only one clip / instance fails.
         one_inst = ' clipInstances="0x000000000000060000000000"'
         uncut = good.replace(two_inst, one_inst).replace(
