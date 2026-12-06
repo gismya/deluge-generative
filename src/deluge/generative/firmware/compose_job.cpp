@@ -147,9 +147,9 @@ public:
 		freeBefore_ = freeGeneral();
 #endif
 		Song* song = nullptr;
-		// Compose passes all-OFF routes until #583 wires MIDI routing into Compose and Capture.
-		error_ = buildPerformSong(recipe, currentRecipe.sounds, currentRecipe.palette(), PartMidiRoutes{}, &song,
-		                          &work_->roster, chunks, &soundsMissing_);
+		const PartMidiRoutes routes = midiRouting.routing().routesFor(*recipe.genre);
+		error_ = buildPerformSong(recipe, currentRecipe.sounds, currentRecipe.palette(), routes, &song, &work_->roster,
+		                          chunks, &soundsMissing_);
 		if (error_ != Error::NONE) {
 			freeWork();
 			return error_ == Error::ABORTED_BY_USER ? JobOutcome::Cancelled : JobOutcome::Failed;
