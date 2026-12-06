@@ -128,7 +128,10 @@ void composePartTitle(const PartTitleInput& in, OledScreen& out) {
 	const PartSpec& part = in.genre->parts[in.part];
 	Text sound(std::span<char>(out.sound, static_cast<size_t>(room) + 1));
 	sound.add(part.name);
-	if (part.lanes.empty()) {
+	if (in.midiRoute.routed()) {
+		sound.add(" MIDI CH ").add(static_cast<int32_t>(in.midiRoute.uiChannel()));
+	}
+	else if (part.lanes.empty()) {
 		sound.add(" ").add(name, nameLength);
 	}
 }

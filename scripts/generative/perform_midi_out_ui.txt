@@ -1,0 +1,216 @@
+# MIDI out 3 (#582, spec §10.8): Perform UI on a MIDI part: MIDI OUT refusal popups (sound re-roll, previous sound,
+# preset browser, lane browser, sound editor via CLIP pad and SHIFT+pad), PART page showing "MIDI CH n", dark CLIP
+# faders, unbound activeModControllableModelStack (F1-F7 turns and knob pushes do nothing, no MIDI CCs), and F8 still
+# setting Part bias.
+# covers: src/deluge/generative/core/midi_routing.*
+# covers: src/deluge/generative/firmware/midi_routing.*
+# covers: src/deluge/generative/firmware/perform_song.*
+# covers: src/deluge/generative/firmware/sound_controls.cpp
+# covers: src/deluge/generative/firmware/sound_swaps.*
+# covers: src/deluge/generative/perform/sound_swap_lifecycle.h
+# covers: src/deluge/generative/firmware/perform_midi.cpp
+# covers: src/deluge/generative/firmware/entry_leave.cpp
+# covers: src/deluge/generative/perform/oled_page.*
+# covers: src/deluge/generative/perform/clip_page.*
+# covers: src/deluge/generative/perform/queue_text.*
+# covers: src/deluge/generative/perform/text.*
+# covers: src/deluge/gui/menu_item/generative/perform_menu.cpp
+# covers: src/deluge/generative/core/genres/techno.cpp
+# covers: src/deluge/generative/core/types.h
+# covers: src/deluge/gui/views/perform_view.h
+# covers: src/deluge/gui/views/perform_view.cpp
+# covers: src/deluge/gui/views/perform_view_clip.cpp
+# covers: src/deluge/gui/views/perform_view_knobs.cpp
+# covers: src/deluge/gui/views/perform_view_screen.cpp
+# covers: src/deluge/gui/views/perform_view_song.cpp
+# covers: src/deluge/gui/views/perform_view_performance.cpp
+# covers: src/deluge/gui/context_menu/generative.cpp
+# covers: src/deluge/gui/l10n/english.json
+# covers: src/deluge/gui/l10n/g_english.cpp
+
+start_state
+midi_out drums 10
+midi_out bass 2
+expect event gen_midi_out drums=10 bass=2 within=5
+
+next recipe genre techno-acid
+next recipe seed 1
+include perform_open.txt
+mark
+include perform_confirm.txt
+expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
+expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
+
+# ---- 1. Focus pitched MIDI part ACID (part 1, y=6): PART page shows "ACID MIDI CH 2" and CLIP faders are dark ----
+mark
+pad 8 6 down
+wait 40
+pad 8 6 up
+wait 80
+pad 8 6 down
+wait 40
+pad 8 6 up
+expect event gen_focus part=1 locked=1 since=mark within=5
+
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+expect event gen_page CLIP since=mark within=5
+expect event gen_partpage ACID MIDI CH 2|T1/1 since=mark within=5
+expect event gen_faders part=1 at_home - - - - - - since=mark within=5
+
+# ---- 2. Refused on pitched MIDI part: re-roll, previous sound, preset browser, SOUND EDITOR pad & SHIFT+pad ----
+# NEW SOUND pad (col 1, row 1 -> x=1, y=6): refused with MidiOut (result=7)
+pad 1 6 down
+wait 50
+pad 1 6 up
+expect event gen_press sound part=1 previous=0 result=7 working=0 within=5
+
+# SHIFT + NEW SOUND (previous sound): refused with MidiOut (result=7)
+button SHIFT down
+wait 40
+pad 1 6 down
+wait 50
+pad 1 6 up
+wait 40
+button SHIFT up
+expect event gen_press sound part=1 previous=1 result=7 working=0 within=5
+
+# SYNTH button (preset browser): refused with MidiOut (result=7), stays on Perform
+button SYNTH down
+wait 50
+button SYNTH up
+expect event gen_press browser part=1 previous=0 result=7 working=0 within=5
+expect ui=generative_perform
+
+# CLIP page SOUND EDITOR pad (col 2, row 1 -> x=2, y=6): refused with MIDI OUT popup, stays on Perform
+pad 2 6 down
+wait 50
+pad 2 6 up
+expect event gen_editor midi_out part=1 within=5
+expect ui=generative_perform
+
+# SHIFT + main pad shortcut (e.g. pad 10 3, LPF cutoff): refused with MIDI OUT popup, stays on Perform
+button SHIFT down
+wait 40
+pad 10 3 down
+wait 50
+pad 10 3 up
+wait 40
+button SHIFT up
+expect event gen_editor midi_out part=1 within=5
+expect ui=generative_perform
+
+# ---- 3. Knobs on focused MIDI part: F1-F7 turns and knob pushes do nothing; F8 sets Part bias ----
+midi_clear
+mark now
+button F1 down
+wait 50
+button F1 up
+button F7 down
+wait 50
+button F7 up
+button F7 down
+wait 50
+button F7 up
+encoder 4 1 fast
+encoder 5 1 fast
+button MOD_ENCODER_0 down
+wait 50
+button MOD_ENCODER_0 up
+button MOD_ENCODER_1 down
+wait 50
+button MOD_ENCODER_1 up
+expect no_event gen_knobs since=mark within=0.5
+expect no_event gen_bias_knob since=mark within=0.5
+expect no_midi cc ch=2 since=mark within=0.5
+
+# F8 works without activeModControllableModelStack: upper knob turns Energy bias, F8 again switches to Complexity bias.
+button F8 down
+wait 50
+button F8 up
+encoder 4 1 fast
+expect event /^gen_bias_knob part=1 macro=0 bias=[1-9]/ within=5
+
+button F8 down
+wait 50
+button F8 up
+encoder 4 1 fast
+expect event /^gen_bias_knob part=1 macro=2 bias=[1-9]/ within=5
+
+# Pressing F1 leaves F8; further turns do nothing.
+mark now
+button F1 down
+wait 50
+button F1 up
+encoder 4 1 fast
+expect no_event gen_bias_knob since=mark within=0.5
+
+# ---- 4. Focus Kit MIDI part DRUMS (part 0, y=7): PART page "DRUMS MIDI CH 10", dark faders, KIT & SOUND EDITOR refused ----
+button SESSION_VIEW down
+wait 50
+button SESSION_VIEW up
+expect event gen_page SONG within=5
+
+mark
+pad 8 7 down
+wait 40
+pad 8 7 up
+wait 80
+pad 8 7 down
+wait 40
+pad 8 7 up
+expect event gen_focus part=0 locked=0 since=mark within=5
+
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+expect event gen_page CLIP since=mark within=5
+expect event gen_partpage DRUMS MIDI CH 10|T1/1 since=mark within=5
+expect event gen_faders part=0 at_home - - - - - - since=mark within=5
+
+# KIT button (lane browser): refused with MidiOut (result=7)
+button KIT down
+wait 50
+button KIT up
+expect event gen_press lanes part=0 previous=0 result=7 working=0 within=5
+expect ui=generative_perform
+
+# SOUND EDITOR pad: refused with MIDI OUT popup
+pad 2 6 down
+wait 50
+pad 2 6 up
+expect event gen_editor midi_out part=0 within=5
+expect ui=generative_perform
+
+# ---- 5. Unrouted part DRONE (part 2, y=5) in the same roster still opens SOUND EDITOR normally ----
+button SESSION_VIEW down
+wait 50
+button SESSION_VIEW up
+expect event gen_page SONG within=5
+
+pad 8 5 down
+wait 40
+pad 8 5 up
+wait 80
+pad 8 5 down
+wait 40
+pad 8 5 up
+expect event gen_focus part=2 locked=2 within=5
+
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+expect event gen_page CLIP within=5
+pad 2 6 down
+wait 50
+pad 2 6 up
+expect event gen_editor open part=2 kit=0 within=5
+expect ui=sound_editor within=5
+button BACK down
+wait 50
+button BACK up
+expect ui=generative_perform within=5
+expect event gen_editor closed within=5
+
+include perform_leave.txt

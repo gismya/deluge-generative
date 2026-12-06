@@ -25,6 +25,7 @@
 
 #include "generative/core/generator.h"
 #include "generative/core/genre.h"
+#include "generative/core/midi_routing.h"
 #include "generative/core/recipe.h"
 #include "generative/perform/arc_map.h"
 #include "generative/perform/capture.h"
@@ -88,6 +89,8 @@ struct PartTitleInput {
 	const char* preset = "";
 	TakeRow takes;
 	bool frozen = false;
+	/// Non-OFF for a MIDI part: the PART page shows "MIDI CH n" in place of a preset name (spec §10.8).
+	MidiRoute midiRoute;
 };
 
 /// What the OLED reads, from task context between ticks (spec §2.8).

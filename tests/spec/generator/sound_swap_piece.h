@@ -55,6 +55,7 @@ struct HarnessSoundSwaps : perform::SoundSwapLifecycle<HarnessSoundSwaps> {
 	bool jobAhead = false;      ///< Another job runs or waits in the runner: a transition's preload, the free job.
 	bool submitRefused = false; ///< The runner doesn't take the preload.
 	int32_t freeing = 0;        ///< Outputs retired and not freed yet: freeRetired() frees them.
+	uint32_t midiParts = 0;     ///< Bitmask of parts routed to MIDI in the current roster.
 
 	// ---- What it records ----
 
@@ -94,6 +95,9 @@ struct HarnessSoundSwaps : perform::SoundSwapLifecycle<HarnessSoundSwaps> {
 	[[nodiscard]] const Genre* genre() const { return recipe_.genre; }
 	[[nodiscard]] bool ready() const { return entered && !left; }
 	[[nodiscard]] bool changePending() const { return held && held(); }
+	[[nodiscard]] bool midiPart(int32_t part) const {
+		return part >= 0 && part < kMaxParts && (midiParts & (1U << part)) != 0;
+	}
 	[[nodiscard]] const Generator* playingGenerator() const { return entered ? driver_.playing() : nullptr; }
 	[[nodiscard]] SteeringQueue& queue() { return queue_; }
 	[[nodiscard]] bool queueHeldFull() const { return queueHeld; }

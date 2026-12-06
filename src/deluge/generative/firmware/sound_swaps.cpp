@@ -247,6 +247,10 @@ bool SoundSwaps::changePending() const {
 	return transitions.pending();
 }
 
+bool SoundSwaps::midiPart(int32_t part) const {
+	return part >= 0 && part < kMaxParts && performAdapter.output().roster.parts[part].isMidi();
+}
+
 const Generator* SoundSwaps::playingGenerator() const {
 	return performAdapter.playingGenerator();
 }

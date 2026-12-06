@@ -78,6 +78,11 @@ ActionResult PerformView::openSoundEditor(int32_t part, Open openEditor) {
 	if (part >= 0 && clip == nullptr) {
 		return ActionResult::DEALT_WITH; // a part not on the roster, or not built: nothing to open (-1 is the song FX)
 	}
+	if (part >= 0 && partIsMidi(part)) {
+		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_MIDI_OUT));
+		TEST_EVENT("gen_editor midi_out part=%ld", static_cast<long>(part));
+		return ActionResult::DEALT_WITH;
+	}
 	if (clip != nullptr) {
 		affectWholeKit(*clip);
 	}
@@ -234,6 +239,9 @@ namespace {
 void showSoundPress(int32_t part, const char* kind, bool previous, SoundSwaps::Press press) {
 	if (press == SoundSwaps::Press::NoPrevious) {
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_NO_PREVIOUS_SOUND));
+	}
+	else if (press == SoundSwaps::Press::MidiOut) {
+		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_MIDI_OUT));
 	}
 	refusedWithPopup(SoundSwaps::outcome(press));
 	TEST_EVENT("gen_press %s part=%ld previous=%d result=%d working=%d", kind, static_cast<long>(part),

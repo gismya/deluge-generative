@@ -64,6 +64,7 @@ public:
 	[[nodiscard]] const Genre* genre() const;
 	[[nodiscard]] bool ready() const;
 	[[nodiscard]] bool changePending() const;
+	[[nodiscard]] bool midiPart(int32_t part) const;
 	[[nodiscard]] const Generator* playingGenerator() const;
 	[[nodiscard]] SteeringQueue& queue();
 	[[nodiscard]] bool queueHeldFull() const;

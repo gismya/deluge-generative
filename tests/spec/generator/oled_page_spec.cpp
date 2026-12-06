@@ -345,6 +345,18 @@ describe oled_page("Perform's OLED", $ {
 		expect(piece.sound()).to_equal(std::string{});
 	});
 
+	it("PART title: a MIDI part shows MIDI CH n in place of its preset name, for synth and Kit parts", _ {
+		Piece piece;
+		piece.page = GridPage::Clip;
+		piece.title.part = kAcid;
+		piece.title.preset = "SYNTHS/Bass/165 Acid Arp.XML";
+		piece.title.midiRoute = MidiRoute::channel(2);
+		expect(piece.sound()).to_equal(std::string{"ACID MIDI CH 2"});
+		piece.title.part = kDrums;
+		piece.title.midiRoute = MidiRoute::channel(10);
+		expect(piece.sound()).to_equal(std::string{"DRUMS MIDI CH 10"});
+	});
+
 	it("MACROS page: each macro's centre and where the Arc has it, - when stopped", _ {
 		Piece piece;
 		piece.page = GridPage::Keyboard;

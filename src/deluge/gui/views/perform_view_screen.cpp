@@ -264,6 +264,7 @@ void PerformView::compose(Screen& screen) {
 			in.title.preset = currentRecipe.sounds.part[part].c_str();
 			in.title.takes = performAdapter.steering().takeRow(part);
 			in.title.frozen = partFrozen(part);
+			in.title.midiRoute = output.roster.parts[part].midiRoute;
 		}
 		std::copy_n(faderLevels_, kNumSoundControls, in.levels);
 	}
