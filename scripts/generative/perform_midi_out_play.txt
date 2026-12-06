@@ -150,8 +150,8 @@ expect no_event gen_midi_part part=2 since=mark within=1
 # After AS IT BEGAN, Bass still plays on its roster channel 2 (never live ch 7) and rebuilt DRONE stays audio (never ch 9).
 midi_clear
 expect midi note_on ch=2 within=15
-expect no_midi ch=7 within=0.5
-expect no_midi ch=9 within=0.5
+expect no_midi ch=7 since=mark within=0.5
+expect no_midi ch=9 since=mark within=0.5
 
 # Reset grid page, RESTART submenu and Perform menu cursors for later sections/scripts, then stop.
 button PLAY down

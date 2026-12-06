@@ -31,8 +31,8 @@ namespace {
 
 /// Runs `act` with the knobs' mod controllable on the song. Stock's pads set a param, and start and end stutter, only
 /// through it, and its layout reads stutter's options there, as stock's own view keeps it on the song. Song FX act on
-/// the whole mix whatever is focused (spec §13.5): with a part's clip on the knobs (`clip`), they move to the song for
-/// `act` and back after it.
+/// the whole mix whatever is focused (spec §13.5): with a part's clip on the knobs, they move to the song for `act`
+/// and back after it.
 template <typename Act>
 void onSong(Act act) {
 	TimelineCounter* const prev = view.activeModControllableModelStack.getTimelineCounterAllowNull();

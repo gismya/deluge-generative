@@ -2,7 +2,7 @@
 # Loads a stock song with a MIDI track on channel 2 playing rapid notes (36 vel 100 and 48 vel 80) while test-port
 # events stream, checking expect midi, expect no_midi, midi_clear, expect midi_balanced and zero broken DIN sysex
 # frames.
-# needs: card fixtures/generative_pack
+# needs: card fixtures/perform_midi_out_capture
 # covers: src/deluge/io/midi/cable_types/din.cpp
 start_state
 load song GENTEST/MIDICAP.XML

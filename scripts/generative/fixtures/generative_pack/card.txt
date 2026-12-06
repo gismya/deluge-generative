@@ -1,5 +1,4 @@
-# Generative pack overlay: copies pack/SAMPLES and pack/SYNTHS to the card root,
-# plus GENTEST/MIDICAP.XML so all four MIDI probe scripts share one card and one boot.
+# The Generative pack (pack/SAMPLES and pack/SYNTHS) on the card, as a Deluge set up for Generative mode has it
+# (spec §18). A script whose only card need is this folder also runs on a Deluge (covers.py's NOT_ON_HARDWARE).
 copy pack/SAMPLES -> SAMPLES
 copy pack/SYNTHS -> SYNTHS
-copy scripts/generative/fixtures/perform_midi_out_capture/GENTEST -> GENTEST
