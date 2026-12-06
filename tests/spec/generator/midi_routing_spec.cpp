@@ -302,6 +302,31 @@ describe midi_routing("MIDI routing", $ {
 			}
 		});
 	});
+
+	context("Kit lane MIDI notes (spec §10.8)", _ {
+		it("maps every Drums lane to the GM drum map and every FX lane to white keys from middle C", _ {
+			expect(midiLaneNote(Lane::Kick)).to_equal(int32_t{36});
+			expect(midiLaneNote(Lane::Rim)).to_equal(int32_t{37});
+			expect(midiLaneNote(Lane::Snare)).to_equal(int32_t{38});
+			expect(midiLaneNote(Lane::Clap)).to_equal(int32_t{39});
+			expect(midiLaneNote(Lane::ClosedHat)).to_equal(int32_t{42});
+			expect(midiLaneNote(Lane::OpenHat)).to_equal(int32_t{46});
+			expect(midiLaneNote(Lane::Tom)).to_equal(int32_t{47});
+			expect(midiLaneNote(Lane::Crash)).to_equal(int32_t{49});
+			expect(midiLaneNote(Lane::Ride)).to_equal(int32_t{51});
+			expect(midiLaneNote(Lane::Perc1)).to_equal(int32_t{63});
+			expect(midiLaneNote(Lane::Perc2)).to_equal(int32_t{64});
+			expect(midiLaneNote(Lane::Riser)).to_equal(int32_t{60});
+			expect(midiLaneNote(Lane::Fall)).to_equal(int32_t{62});
+			expect(midiLaneNote(Lane::Impact)).to_equal(int32_t{64});
+			expect(midiLaneNote(Lane::Siren)).to_equal(int32_t{65});
+			expect(midiLaneNote(Lane::None)).to_equal(int32_t{-1});
+			for (int32_t i = 0; i < kNumLanes; i++) {
+				const int32_t note = midiLaneNote(static_cast<Lane>(i));
+				expect(note >= 0 && note <= 127).to_be_true();
+			}
+		});
+	});
 });
 // clang-format on
 

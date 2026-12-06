@@ -414,7 +414,8 @@ void ComposeSong::newTrack(uint8_t part, uint8_t /*token*/, int32_t tick) {
 		playing_.lane[static_cast<int32_t>(lane.lane)] = picks_.lane[static_cast<int32_t>(lane.lane)];
 	}
 	PartOutput output;
-	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_);
+	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_,
+	                                    roster_->parts[part].midiRoute);
 	if (error != Error::NONE) {
 		fail(error);
 		return;
@@ -553,7 +554,8 @@ void ComposeSong::startSettingTrack(uint8_t part, int32_t tick) {
 		return;
 	}
 	PartOutput output;
-	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_);
+	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_,
+	                                    roster_->parts[part].midiRoute);
 	if (error != Error::NONE) {
 		fail(error);
 		return;

@@ -118,10 +118,11 @@ public:
 		}
 #endif
 		midiRouting.ensureLoadedInJob();
+		const PartMidiRoutes routes = midiRouting.routing().routesFor(*currentRecipe.recipe.genre);
 		Song* song = nullptr;
 		Roster roster;
-		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), &song, &roster,
-		                          chunks, &soundsMissing_);
+		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), routes, &song,
+		                          &roster, chunks, &soundsMissing_);
 		if (error_ == Error::ABORTED_BY_USER) {
 			return JobOutcome::Cancelled;
 		}

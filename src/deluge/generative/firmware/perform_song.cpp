@@ -636,8 +636,9 @@ int32_t sampleRowMicros(Drum* drum) {
 	return static_cast<int32_t>(std::min<int64_t>(frames * 1000000 / kSampleRate, INT32_MAX));
 }
 
-Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Palette& palette, Song** songOut,
-                       Roster* roster, Chunks& chunks, int32_t* soundsMissing) {
+Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Palette& palette,
+                       const PartMidiRoutes& routes, Song** songOut, Roster* roster, Chunks& chunks,
+                       int32_t* soundsMissing) {
 	*roster = Roster{};
 	if (soundsMissing != nullptr) {
 		*soundsMissing = 0;
@@ -669,7 +670,7 @@ Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Pal
 	const Genre& genre = *recipe.genre;
 	for (int32_t p = 0; p < static_cast<int32_t>(genre.parts.size()) && p < kMaxParts; p++) {
 		int32_t missing = 0;
-		error = buildPartOutput(song, genre, p, sounds, palette, &roster->parts[p], chunks, &missing);
+		error = buildPartOutput(song, genre, p, sounds, palette, &roster->parts[p], chunks, &missing, routes[p]);
 		if (soundsMissing != nullptr) {
 			*soundsMissing += missing;
 		}
@@ -688,8 +689,9 @@ Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Pal
 }
 
 Error buildPartOutput(Song* song, const Genre& genre, int32_t part, const SoundPicks& sounds, const Palette& palette,
-                      PartOutput* out, Chunks& chunks, int32_t* soundsMissing) {
+                      PartOutput* out, Chunks& chunks, int32_t* soundsMissing, MidiRoute route) {
 	*out = PartOutput{};
+	(void)route; // Step 2 builds MIDI tracks and MIDI Kits when routed
 	CardFolders folders(&chunks);
 	Build build{.song = song, .sounds = sounds, .palette = palette, .folders = folders, .chunks = chunks};
 	const PartSpec& spec = genre.parts[part];
