@@ -201,7 +201,10 @@ class EmuRun:
     def _boot(self, fresh_card=True):
         for attempt in range(1, BOOT_TRIES + 1):
             try:
-                self._launch(fresh_card=fresh_card)
+                if fresh_card:
+                    self._launch(attempt)
+                else:
+                    self._launch(attempt, fresh_card=False)
                 state = self._wait_for_boot()
                 self._warm_up()
                 log(f"booted (attempt {attempt}): {state}")
@@ -239,7 +242,7 @@ class EmuRun:
             hold, self._slot_hold, self.slot = self._slot_hold, None, None
             hold.__exit__(None, None, None)
 
-    def _launch(self, fresh_card=True):
+    def _launch(self, attempt, fresh_card=True):
         if fresh_card:
             if os.path.exists(self.card):
                 os.unlink(self.card)
@@ -432,7 +435,7 @@ def run_scripts(emu, scripts, out=log, events=None):
                 script,
                 out=lambda line, n=name: out(f"{n}: {line}"),
                 events=pattern,
-                on_restart=emu.restart,
+                on_restart=getattr(emu, "restart", None),
             )
             result, gone = (script, failed, total, None), False
         except deluge_probe.ScriptStopped as stop:
