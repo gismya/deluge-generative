@@ -100,9 +100,7 @@ expect event gen_midi_out bass=6 within=5
 
 # Leave Perform keeping LAST (first option in leave menu when unmarked: keep=3).
 mark now
-button BACK down
-expect event /^gen_leave_menu open / within=10
-button BACK up
+include perform_hold_back.txt
 button 4 3 down
 wait 50
 button 4 3 up

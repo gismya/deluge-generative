@@ -143,6 +143,10 @@ ComposeSong::Segment* ComposeSong::segmentAt(uint8_t part, int32_t tick) {
 	return i >= 0 ? &segments_[i] : nullptr;
 }
 
+bool ComposeSong::midiPart(int32_t part) const {
+	return part >= 0 && part < partCount(*genre_) && roster_->parts[part].isMidi();
+}
+
 int32_t ComposeSong::startOf(uint8_t target) const {
 	if (target >= kMaxParts || newest_[target] < 0) {
 		return songStart_;
@@ -240,7 +244,7 @@ void ComposeSong::note(const compose::Note& note) {
 }
 
 void ComposeSong::node(const compose::Automated& automated, const compose::Node& node) {
-	if (error_ != Error::NONE || (automated.part < kMaxParts && roster_->parts[automated.part].isMidi())) {
+	if (error_ != Error::NONE || midiPart(automated.part)) {
 		return;
 	}
 	// The part's lanes end at each cut (ClipBuilder::cutPart()), so a node is for the clip it is bound to now.
@@ -254,7 +258,7 @@ void ComposeSong::node(const compose::Automated& automated, const compose::Node&
 }
 
 void ComposeSong::base(const compose::Automated& automated, int16_t value) {
-	if (automated.part < kMaxParts && roster_->parts[automated.part].isMidi()) {
+	if (midiPart(automated.part)) {
 		return;
 	}
 	soundControls.writeBase(automated.part, automated.lane, automated.control, automated.extra, value);
@@ -407,7 +411,7 @@ void ComposeSong::soundPick(uint8_t /*part*/, uint8_t /*token*/, int32_t slot, c
 }
 
 void ComposeSong::newTrack(uint8_t part, uint8_t /*token*/, int32_t tick) {
-	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || roster_->parts[part].isMidi()) {
+	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || midiPart(part)) {
 		return;
 	}
 	if (segmentCount_ == kSegmentRoom) {
@@ -555,7 +559,7 @@ void ComposeSong::remember(const Command& edit) {
 
 void ComposeSong::startSettingTrack(uint8_t part, int32_t tick) {
 	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || tick <= startOf(part)
-	    || roster_->parts[part].isMidi()) {
+	    || midiPart(part)) {
 		return;
 	}
 	if (segmentCount_ == kSegmentRoom) {
@@ -593,7 +597,7 @@ void ComposeSong::settingEdit(const Command& edit, int32_t tick) {
 		return;
 	}
 	if (edit.target != kSongParams) {
-		if (edit.target < partCount(*genre_) && roster_->parts[edit.target].isMidi()) {
+		if (midiPart(edit.target)) {
 			return;
 		}
 		startSettingTrack(edit.target, tick);
@@ -614,7 +618,7 @@ void ComposeSong::settingPath(uint8_t part, Lane lane, uint16_t setting, const c
 	if (error_ != Error::NONE || part == kSongParams) {
 		return;
 	}
-	if (part < partCount(*genre_) && roster_->parts[part].isMidi()) {
+	if (midiPart(part)) {
 		return;
 	}
 	startSettingTrack(part, tick);

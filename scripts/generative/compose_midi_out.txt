@@ -96,11 +96,12 @@ expect root_ui=arranger
 expect playing=false
 release golden
 
-# Save and reload: both MIDI tracks stay distinct on channel 1 (all 5 parts sound in 60 s: 5 outputs, 5 instances).
+# Save and reload: both MIDI tracks stay distinct on channel 1 (4 of the 5 parts sound in this 60 s piece: 4 outputs,
+# 4 instances).
 save song MIDISHRD
 expect event song_saved name=MIDISHRD within=60
 load song SONGS/MIDISHRD.XML
-expect event /^song_loaded path=SONGS\/MIDISHRD\.XML ms=\d+ outputs=[45] instances=[45]$/ within=60
+expect event /^song_loaded path=SONGS\/MIDISHRD\.XML ms=\d+ outputs=4 instances=4$/ within=60
 expect root_ui=arranger within=10
 expect playing=false
 

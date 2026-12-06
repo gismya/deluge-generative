@@ -6,7 +6,6 @@ python3 scripts/generative/test_midi_out_songs_emu.py
 import os
 import sys
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -212,8 +211,7 @@ class VerifyComposeSongs(unittest.TestCase):
     def test_script_referenced_by_module_exists(self):
         self.assertTrue(os.path.isfile(mod.COMPOSE_SCRIPT))
         self.assertTrue(os.path.isfile(mod.CAPTURE_SCRIPT))
-        with mock.patch.object(mod, "PACK_OVERLAY", mod.PACK_OVERLAY):
-            self.assertTrue(os.path.isdir(mod.PACK_OVERLAY))
+        self.assertTrue(os.path.isdir(mod.PACK_OVERLAY))
 
     def test_verify_capture_song_passes_and_catches_wrong_route(self):
         sources = "".join(

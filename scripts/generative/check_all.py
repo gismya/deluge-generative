@@ -44,7 +44,8 @@ touched (--scripts), and the orchestrator runs --full on the milestone branch af
      line), or the --scripts given. --full picks every perform_*.txt and compose_*.txt but includes and those with a
      "# needs:" line (a song, a Deluge, another runner). A script whose needs line is "# needs: card DIR" runs on its own card: the factory
      card with the overlay folder DIR (relative to scripts/generative/) put on it (test_port_emu.py reads the line).
-     Beside them the icount checks (ICOUNT_CHECKS: preset_emu.py, seam S6's preset load and notes with their audio),
+     Beside them the icount checks (ICOUNT_CHECKS: preset_emu.py, seam S6's preset load and notes with their audio;
+     midi_out_songs_emu.py, the MIDI-routed Compose and Capture songs against the goldens),
      each picked as a probe script is, by its "# covers:" line or its own file; --full runs them, --scripts doesn't.
 The build release and step section of step 6, and step 7, run only for a change to a firmware input (covers.FIRMWARE:
 src/, lib/, the root CMakeLists.txt, the linker script, the toolchain and its CMake file (`scripts/cmake/`), the dbt
