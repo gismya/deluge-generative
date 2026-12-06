@@ -128,6 +128,11 @@ constexpr bool songFile(Kind kind) {
 	       || kind == Kind::NextRecipeSound || kind == Kind::LoadPreset;
 }
 
+/// A "report midi_out" or "midi_out" line: the first after boot reads GENERATIVE/MIDI OUT.XML.
+constexpr bool readsMidiRouting(Kind kind) {
+	return kind == Kind::ReportMidiOut || kind == Kind::SetMidiOut;
+}
+
 /// The fields of a "next recipe" line (Entry::index of a NextRecipe entry). A Macro's field is kNextMacro plus the
 /// Macro; a Variant's is kNextVariant plus the set index, its amount `(genreIndex << 8) | variant`. A NextRecipeSound
 /// entry's index is the part, or kMaxParts plus the lane.
@@ -1523,8 +1528,9 @@ std::optional<HidEvent> takeHidEvent() {
 			return std::nullopt;
 		}
 		Entry entry = queue[queueHead % kQueueSize];
-		if (songFile(entry.kind) && sdRoutineLock) {
-			return std::nullopt; // the browser loads only outside the card routine
+		if ((songFile(entry.kind) || readsMidiRouting(entry.kind)) && sdRoutineLock) {
+			return std::nullopt; // the browser loads, and the MIDI routing reads its file, only outside the card
+			                     // routine
 		}
 		if (sampleClock && clocked(entry.kind)) {
 			return std::nullopt; // the audio routine takes it, see takeClockedEntries()

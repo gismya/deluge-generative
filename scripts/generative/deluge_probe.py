@@ -492,6 +492,13 @@ class TestPort:
         self.events, self.log, self.midi = [], [], []
         self._link_midi_seen = 0
 
+    def rebind(self, link):
+        """Points the port at a new link (delugemu restarted): a fresh sequence and no MIDI seen on it yet. The MIDI
+        already collected stays in self.midi."""
+        self.link = link
+        self.seq = 0
+        self._link_midi_seen = 0
+
     def drain_midi(self):
         """Pulls any newly captured channel voice messages from the link into self.midi."""
         drain = getattr(self.link, "drain", None)

@@ -2032,6 +2032,34 @@ class UdpLinkMidiCaptureTests(unittest.TestCase):
             link.close()
 
 
+class TestPortRebindTests(unittest.TestCase):
+    """A delugemu restart swaps in a fresh link: MIDI captured on it must not be skipped by the old link's count."""
+
+    class FakeLink:
+        def __init__(self):
+            self.midi = []
+
+    def message(self, note):
+        return dp.MidiMessage(
+            0.0, "note_on", 2, {"note": note, "vel": 100}, bytes([0x91, note, 100])
+        )
+
+    def test_rebind_reads_the_new_links_midi_from_its_start(self):
+        old = self.FakeLink()
+        port = dp.TestPort(old, on_hardware=False)
+        old.midi.extend([self.message(36), self.message(38), self.message(40)])
+        port.drain_midi()
+        self.assertEqual(len(port.midi), 3)
+        port.seq = 7
+        new = self.FakeLink()
+        port.rebind(new)
+        self.assertIs(port.link, new)
+        self.assertEqual(port.seq, 0)
+        new.midi.append(self.message(48))
+        port.drain_midi()
+        self.assertEqual([m.fields["note"] for m in port.midi], [36, 38, 40, 48])
+
+
 class RtMidiLinkMidiCaptureTests(unittest.TestCase):
     """RtMidiLink opens Port 1's input when distinct from Port 3 and captures channel messages into .midi."""
 

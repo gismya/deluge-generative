@@ -264,8 +264,7 @@ class EmuRun:
                 link, on_hardware=False
             )  # skips hardware_only expects
         else:
-            self.port.link = link
-            self.port.seq = 0
+            self.port.rebind(link)
         self._boot_num += 1
         self.run_log = os.path.join(self.out, f"{self.tag}-boot{self._boot_num}.log")
         cmd = [

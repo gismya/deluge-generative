@@ -86,7 +86,7 @@ public:
 private:
 	[[nodiscard]] const char* shown() const {
 		const MidiRoute route = midiRouting.routing().row(row_);
-		return route.routed() ? kChannelLabels[route.stockChannel()] : l10n::get(l10n::String::STRING_FOR_OFF);
+		return route.routed() ? kChannelLabels[route.uiChannel() - 1] : l10n::get(l10n::String::STRING_FOR_OFF);
 	}
 
 	int32_t row_;

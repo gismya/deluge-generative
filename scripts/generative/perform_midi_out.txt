@@ -193,3 +193,12 @@ midi_out bass off
 expect event gen_midi_out drums2=16 within=5
 midi_out clear
 expect event gen_midi_out off within=5
+
+# ---- start_state drops an in-memory route: the next read is the card file's again ----
+midi_out bass 2
+expect event gen_midi_out bass=2 within=5
+start_state
+mark
+report midi_out
+expect event gen_midi_out_load since=mark within=5
+expect no_event gen_midi_out bass=2 since=mark within=1
