@@ -24,6 +24,7 @@
 #include "gui/menu_item/selection.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
+#include "hid/display/display.h"
 #include "io/midi/test_port.h"
 #include <array>
 
@@ -96,10 +97,19 @@ class MidiOutSubmenu final : public Submenu {
 public:
 	using Submenu::Submenu;
 
-	void beginSession(MenuItem* navigatedBackwardFrom) override {
-		if (navigatedBackwardFrom == nullptr) {
-			midiRouting.ensureLoaded();
+	// Before the first read after boot the rows would show OFF for whatever the file holds, and an edit would save
+	// over it: while the card is busy then, MIDI OUT doesn't open (BUSY, as the Recipe browser, spec §12.10).
+	MenuPermission checkPermissionToBeginSession(ModControllableAudio* modControllable, int32_t whichThing,
+	                                             MultiRange** currentRange) override {
+		if (!midiRouting.ensureLoaded()) {
+			display->displayPopup(l10n::get(l10n::String::STRING_FOR_GENERATIVE_BUSY));
+			TEST_EVENT("gen_midi_out_menu busy");
+			return MenuPermission::NO;
 		}
+		return Submenu::checkPermissionToBeginSession(modControllable, whichThing, currentRange);
+	}
+
+	void beginSession(MenuItem* navigatedBackwardFrom) override {
 		Submenu::beginSession(navigatedBackwardFrom);
 		if (navigatedBackwardFrom == nullptr) {
 			TEST_EVENT("gen_midi_out_menu opened");

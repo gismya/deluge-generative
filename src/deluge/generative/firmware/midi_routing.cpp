@@ -104,16 +104,16 @@ void MidiRoutingStore::loadFromCard() {
 	loaded_ = true;
 }
 
-void MidiRoutingStore::ensureLoaded() {
-	if (loaded_ || !recipeCardAccessAllowed(sdRoutineLock)) {
-		return;
+bool MidiRoutingStore::ensureLoaded() {
+	if (!loaded_ && recipeCardAccessAllowed(sdRoutineLock)) {
+		loadFromCard();
 	}
-	loadFromCard();
+	return loaded_;
 }
 
 void MidiRoutingStore::ensureLoadedInJob() {
-	if (loaded_) {
-		return;
+	if (loaded_ || dirty_) {
+		return; // an edit in memory is never replaced by the file
 	}
 	loadFromCard();
 }
@@ -167,6 +167,7 @@ void MidiRoutingStore::runSaveTask() {
 #if ENABLE_SYSEX_TEST
 void MidiRoutingStore::setRowForTest(int32_t row, MidiRoute route) {
 	ensureLoaded();
+	loaded_ = true; // a test route set while the card was busy isn't replaced by a later read of the file
 	routing_.setRow(row, route);
 }
 

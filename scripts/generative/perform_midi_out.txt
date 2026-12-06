@@ -202,3 +202,36 @@ mark
 report midi_out
 expect event gen_midi_out_load since=mark within=5
 expect no_event gen_midi_out bass=2 since=mark within=1
+
+# ---- The first open after boot while the card is busy: BUSY, MIDI OUT stays shut (it hasn't read the file) ----
+start_state
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=session
+expect ui_mode=0
+
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=context_menu
+expect root_ui=session
+
+encoder 3 2
+mark
+hold card_routine
+button SELECT_ENC down
+wait 50
+release card_routine
+button SELECT_ENC up
+expect event gen_midi_out_menu busy since=mark within=5
+expect no_event gen_midi_out_menu opened since=mark within=1
+expect ui=session

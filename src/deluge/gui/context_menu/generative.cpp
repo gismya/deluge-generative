@@ -17,6 +17,7 @@
 
 #include "gui/context_menu/generative.h"
 #include "generative/firmware/current_recipe.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/recipe_files.h"
 #include "gui/l10n/l10n.h"
@@ -65,6 +66,12 @@ bool Generative::acceptCurrentOption() {
 	                   : currentOption == 1 ? &menu_item::generative::composeFromMenu
 	                                        : &menu_item::generative::midiOutMenu;
 	close();
+	if (target == &menu_item::generative::midiOutMenu && !deluge::generative::firmware::midiRouting.ensureLoaded()) {
+		// The first read after boot waits for the card: MIDI OUT doesn't open on rows it hasn't read (spec §10.8).
+		display->displayPopup(l10n::get(l10n::String::STRING_FOR_GENERATIVE_BUSY));
+		TEST_EVENT("gen_midi_out_menu busy");
+		return true;
+	}
 	if (soundEditor.setup(nullptr, target)) {
 		openUI(&soundEditor);
 	}

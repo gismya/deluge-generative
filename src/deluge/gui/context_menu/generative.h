@@ -33,8 +33,9 @@
 namespace deluge::gui::context_menu {
 
 /// A context menu whose presses act at once, inside a card wait too: a Generative handler never returns
-/// REMIND_ME_OUTSIDE_CARD_ROUTINE (spec §12.10). None of their options touches the card from the handler: card work
-/// goes to the runner.
+/// REMIND_ME_OUTSIDE_CARD_ROUTINE (spec §12.10). None of their options touches the card from the handler, card work
+/// going to the runner, but one: MIDI OUT reads GENERATIVE/MIDI OUT.XML on its first open after boot when the card is
+/// free, and shows BUSY otherwise.
 class GenerativeContextMenu : public ContextMenu {
 public:
 	ActionResult buttonAction(deluge::hid::Button b, bool on, bool inCardRoutine) override {

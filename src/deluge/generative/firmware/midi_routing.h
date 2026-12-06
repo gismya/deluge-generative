@@ -32,8 +32,9 @@ constexpr char kMidiRoutingPath[] = "GENERATIVE/MIDI OUT.XML";
 /// Holds the active MIDI routing in SDRAM (zero-filled at boot: all rows OFF, unloaded).
 class MidiRoutingStore {
 public:
-	/// Loads `GENERATIVE/MIDI OUT.XML` on first call after boot when the card is free (UI / test port).
-	void ensureLoaded();
+	/// Loads `GENERATIVE/MIDI OUT.XML` on first call after boot when the card is free (UI / test port). Returns whether
+	/// the routing is loaded: false while the card is busy before the first read, when nothing may edit it.
+	bool ensureLoaded();
 
 	/// Loads `GENERATIVE/MIDI OUT.XML` on first call after boot from inside a runner job that already holds the card.
 	void ensureLoadedInJob();
