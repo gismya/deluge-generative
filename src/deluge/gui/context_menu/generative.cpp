@@ -17,10 +17,12 @@
 
 #include "gui/context_menu/generative.h"
 #include "generative/firmware/current_recipe.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/recipe_files.h"
 #include "gui/l10n/l10n.h"
 #include "gui/menu_item/generative/compose_screen.h"
+#include "gui/menu_item/generative/midi_out_menu.h"
 #include "gui/menu_item/generative/perform_from.h"
 #include "gui/ui/generative_modal.h"
 #include "gui/ui/sound_editor.h"
@@ -52,16 +54,25 @@ char const* Generative::getTitle() {
 
 std::span<char const*> Generative::getOptions() {
 	static char const* options[] = {l10n::get(l10n::String::STRING_FOR_PERFORM),
-	                                l10n::get(l10n::String::STRING_FOR_COMPOSE)};
+	                                l10n::get(l10n::String::STRING_FOR_COMPOSE),
+	                                l10n::get(l10n::String::STRING_FOR_MIDI_OUT)};
 	return {options, std::size(options)};
 }
 
 bool Generative::acceptCurrentOption() {
-	// PERFORM opens PERFORM FROM and COMPOSE opens COMPOSE FROM, full screen, in place of this menu.
-	const bool perform = currentOption == 0;
+	// PERFORM opens PERFORM FROM, COMPOSE opens COMPOSE FROM, MIDI OUT opens MIDI OUT, full screen, in place of this
+	// menu.
+	MenuItem* target = currentOption == 0   ? &menu_item::generative::performFromMenu
+	                   : currentOption == 1 ? &menu_item::generative::composeFromMenu
+	                                        : &menu_item::generative::midiOutMenu;
 	close();
-	if (soundEditor.setup(nullptr, perform ? &menu_item::generative::performFromMenu
-	                                       : &menu_item::generative::composeFromMenu)) {
+	if (target == &menu_item::generative::midiOutMenu && !deluge::generative::firmware::midiRouting.ensureLoaded()) {
+		// The first read after boot waits for the card: MIDI OUT doesn't open on rows it hasn't read (spec §10.8).
+		display->displayPopup(l10n::get(l10n::String::STRING_FOR_GENERATIVE_BUSY));
+		TEST_EVENT("gen_midi_out_menu busy");
+		return true;
+	}
+	if (soundEditor.setup(nullptr, target)) {
 		openUI(&soundEditor);
 	}
 	return true;

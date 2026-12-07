@@ -1,0 +1,256 @@
+# MIDI out 1 (#580, spec §10.8, §13.6, §14.1): MIDI OUT in the GENERATIVE context menu and the Perform menu,
+# persistence in GENERATIVE/MIDI OUT.XML across emulator restarts (including every row back to OFF), no write when
+# unchanged, and the test port's read/set commands.
+# needs: delugemu
+# needs: card fixtures/generative_pack
+# covers: src/deluge/generative/core/midi_routing.*
+# covers: src/deluge/generative/firmware/midi_routing.*
+# covers: src/deluge/gui/menu_item/generative/midi_out_menu.*
+# covers: src/deluge/gui/menu_item/generative/perform_menu.*
+# covers: src/deluge/gui/context_menu/generative.*
+# covers: src/deluge/generative/firmware/entry_leave.cpp
+# covers: src/deluge/generative/firmware/compose_job.cpp
+# covers: src/deluge/gui/views/perform_view.cpp
+# covers: src/deluge/gui/menu_item/generative/source_rows.cpp
+# covers: src/deluge/gui/menu_item/generative/genre_rows.cpp
+# covers: src/deluge/gui/menu_item/generative/row_value.h
+# covers: src/deluge/generative/core/genres/techno.cpp
+# covers: src/deluge/gui/l10n/english.json
+# covers: src/deluge/gui/l10n/g_english.cpp
+
+start_state
+
+# ---- Cold boot with no file: every row OFF ----
+report midi_out
+expect event gen_midi_out_load missing within=5
+expect event gen_midi_out off within=5
+
+# ---- GENERATIVE context menu row 3 -> MIDI OUT: set DRUMS=10 and PAD 2=3 ----
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=session
+expect ui_mode=0
+
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=context_menu
+expect root_ui=session
+
+encoder 3 2
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect ui=sound_editor within=5
+expect event gen_midi_out_menu opened within=5
+
+# Row 0 (DRUMS) -> 10
+encoder 3 -20
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+wait 200
+encoder 3 10
+expect event gen_midi_out_row drums 10 within=5
+button BACK down
+wait 50
+button BACK up
+wait 200
+# Closing a row editor back to the MIDI OUT list does not write the file yet
+mark now
+expect no_event gen_midi_out_save since=mark within=1
+
+# The rows name the parts of the genre the menu opens on that take them under another name: with no Recipe yet, the
+# default genre's (Acid techno: BASS (ACID), PAD (DRONE)), spec §10.8. A row editor's title shows the same name.
+screenshot midi_out_rows_acid_techno
+encoder 3 1
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+wait 200
+screenshot midi_out_row_bass_acid
+mark now
+button BACK down
+wait 50
+button BACK up
+wait 200
+expect no_event gen_midi_out_row since=mark within=1
+encoder 3 -1
+
+# Row 9 (PAD 2) -> 3
+encoder 3 9
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+wait 200
+encoder 3 3
+expect event gen_midi_out_row pad2 3 within=5
+button BACK down
+wait 50
+button BACK up
+wait 200
+
+# Closing MIDI OUT writes GENERATIVE/MIDI OUT.XML
+button BACK down
+wait 50
+button BACK up
+expect ui=session within=5
+expect event gen_midi_out_save ok within=5
+
+report midi_out
+expect event gen_midi_out drums=10 pad2=3 within=5
+
+# ---- Reopening and closing MIDI OUT without changing a row does not rewrite the file ----
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=context_menu
+encoder 3 2
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect ui=sound_editor within=5
+expect event gen_midi_out_menu opened within=5
+mark now
+button BACK down
+wait 50
+button BACK up
+expect ui=session within=5
+expect no_event gen_midi_out_save since=mark within=1
+
+# ---- Restart emulator: the saved routing survives reboot ----
+restart
+report midi_out
+expect event gen_midi_out_load ok within=5
+expect event gen_midi_out drums=10 pad2=3 within=5
+
+# ---- Enter Perform -> Perform menu -> MIDI OUT (last row, after BROWSER PREVIEW) -> set all back to OFF ----
+start_state
+include perform_open.txt
+include perform_confirm.txt
+
+report midi_out
+expect event gen_midi_out drums=10 pad2=3 within=5
+
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect event gen_menu PERFORM within=5
+encoder 3 20
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect event gen_midi_out_menu opened within=5
+
+# Row 0 (DRUMS) -> OFF
+encoder 3 -20
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+wait 200
+encoder 3 -20
+expect event gen_midi_out_row drums 0 within=5
+button BACK down
+wait 50
+button BACK up
+wait 200
+
+# Row 9 (PAD 2) -> OFF
+encoder 3 9
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+wait 200
+encoder 3 -20
+expect event gen_midi_out_row pad2 0 within=5
+button BACK down
+wait 50
+button BACK up
+wait 200
+
+# Leaving MIDI OUT back to Perform menu writes an empty file
+button BACK down
+wait 50
+button BACK up
+expect event gen_midi_out_save ok within=5
+
+button BACK down
+wait 50
+button BACK up
+expect ui=generative_perform within=5
+
+report midi_out
+expect event gen_midi_out off within=5
+
+# ---- Restart emulator: all rows back to OFF survives reboot ----
+restart
+report midi_out
+expect event gen_midi_out_load ok within=5
+expect event gen_midi_out off within=5
+
+# ---- Test-port set/clear commands (in-memory) ----
+midi_out bass 2
+expect event gen_midi_out bass=2 within=5
+midi_out drums2 16
+expect event gen_midi_out bass=2 drums2=16 within=5
+report midi_out
+expect event gen_midi_out bass=2 drums2=16 within=5
+midi_out bass off
+expect event gen_midi_out drums2=16 within=5
+midi_out clear
+expect event gen_midi_out off within=5
+
+# ---- start_state drops an in-memory route: the next read is the card file's again ----
+midi_out bass 2
+expect event gen_midi_out bass=2 within=5
+start_state
+mark
+report midi_out
+expect event gen_midi_out_load since=mark within=5
+expect no_event gen_midi_out bass=2 since=mark within=1
+
+# ---- The first open after boot while the card is busy: BUSY, MIDI OUT stays shut (it hasn't read the file) ----
+start_state
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=session
+expect ui_mode=0
+
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=context_menu
+expect root_ui=session
+
+encoder 3 2
+mark
+hold card_routine
+button SELECT_ENC down
+wait 50
+release card_routine
+button SELECT_ENC up
+expect event gen_midi_out_menu busy since=mark within=5
+expect no_event gen_midi_out_menu opened since=mark within=1
+expect ui=session

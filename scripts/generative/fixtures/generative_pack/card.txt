@@ -1,0 +1,4 @@
+# The Generative pack (pack/SAMPLES and pack/SYNTHS) on the card, as a Deluge set up for Generative mode has it
+# (spec §18). A script whose only card need is this folder also runs on a Deluge (covers.py's NOT_ON_HARDWARE).
+copy pack/SAMPLES -> SAMPLES
+copy pack/SYNTHS -> SYNTHS

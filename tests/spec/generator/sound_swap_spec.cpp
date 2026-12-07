@@ -576,6 +576,24 @@ describe sound_swap("Sound swaps", $ {
 			expect(t.sounds.preloads.empty()).to_be_true();
 		});
 	});
+
+	context("MIDI-routed parts (spec §10.8)", _ {
+		it("refuses re-roll, previous sound, browser open and chosen sound with MidiOut", _ {
+			Playing t;
+			t.sounds.midiParts = (1U << kDrums) | (1U << kAcid);
+			expect(t.sounds.press(kAcid, false) == Press::MidiOut).to_be_true();
+			expect(t.sounds.press(kAcid, true) == Press::MidiOut).to_be_true();
+			expect(t.sounds.canStart(kAcid) == Press::MidiOut).to_be_true();
+			expect(t.sounds.canStart(kDrums) == Press::MidiOut).to_be_true();
+			const SoundChoice preset{.path = pathOf("SYNTHS/002 Basic Square Bass.XML")};
+			expect(t.sounds.choose(kAcid, preset) == Press::MidiOut).to_be_true();
+			const SoundChoice lane{.path = pathOf("SAMPLES/MINE/Kick.wav"), .lane = Lane::Kick};
+			expect(t.sounds.choose(kDrums, lane) == Press::MidiOut).to_be_true();
+			expect(t.sounds.preloads.empty()).to_be_true();
+			// Unrouted parts in the same roster still preload normally.
+			expect(t.sounds.canStart(2) == Press::Preloading).to_be_true();
+		});
+	});
 });
 
 CPPSPEC_SPEC(sound_swap)

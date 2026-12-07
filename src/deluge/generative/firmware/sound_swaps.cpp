@@ -118,7 +118,9 @@ public:
 		if (chunks.boundary()) {
 			return JobOutcome::Cancelled;
 		}
-		error_ = buildPartOutput(song, *genre, part_, stagedPicks, currentRecipe.palette(), &built_, chunks, &missing_);
+		const MidiRoute route = performAdapter.output().roster.parts[part_].midiRoute;
+		error_ = buildPartOutput(song, *genre, part_, stagedPicks, currentRecipe.palette(), &built_, chunks, &missing_,
+		                         route);
 		if (error_ == Error::ABORTED_BY_USER) {
 			error_ = Error::NONE;
 			return JobOutcome::Cancelled; // buildPartOutput() freed what it built
@@ -243,6 +245,10 @@ bool SoundSwaps::ready() const {
 
 bool SoundSwaps::changePending() const {
 	return transitions.pending();
+}
+
+bool SoundSwaps::midiPart(int32_t part) const {
+	return part >= 0 && part < kMaxParts && performAdapter.output().roster.parts[part].isMidi();
 }
 
 const Generator* SoundSwaps::playingGenerator() const {

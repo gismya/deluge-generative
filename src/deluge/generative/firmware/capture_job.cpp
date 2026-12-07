@@ -76,6 +76,7 @@ public:
 		stage_ = perform::CaptureStage::Building;
 		building_ = nullptr;
 		bars_ = expected_ = 0;
+		midiRoutes_ = PartMidiRoutes{};
 		submitted_ = getSystemTicks();
 		for (int32_t i = perform::nextKept(log, keep, -1); i >= 0; i = perform::nextKept(log, keep, i)) {
 			songs_++;
@@ -188,6 +189,7 @@ private:
 		genre_ = start.recipe.genre;
 		recipe_ = &start.recipe;
 		seed_ = start.seed;
+		midiRoutes_ = start.midiRoutes;
 		pieceSong_ = 1;
 		// The piece's names (spec §17.7): the first letter none of whose songs is on the card, so numbers are only
 		// ever one piece's songs. Read once a piece: its own songs are its letter's.
@@ -220,7 +222,7 @@ private:
 		restoreSnapshot(piece, work_->roster, *genre_, *building_);
 
 		CaptureWork& work = *work_;
-		work.writer.prepare(building_, work.roster, *genre_);
+		work.writer.prepare(building_, work.roster, *genre_, start.midiCcs);
 		work.writer.prepareCapture(piece, picks, picksPalette(), chunks, *this);
 		work.driver.beginReplay(work.generator, piece, work.writer);
 		expected_ = std::max<int32_t>(piece.spanEnd() / kStepsPerBar, 1);
@@ -307,7 +309,8 @@ private:
 		}
 		renderUIsForOled();
 		Song* song = nullptr;
-		const Error error = buildPerformSong(*recipe_, picks, picksPalette(), &song, &work_->roster, *chunks_);
+		const Error error =
+		    buildPerformSong(*recipe_, picks, picksPalette(), midiRoutes_, &song, &work_->roster, *chunks_);
 		if (error != Error::NONE) {
 			return error;
 		}
@@ -368,7 +371,8 @@ private:
 	const Genre* genre_ = nullptr;
 	const Recipe* recipe_ = nullptr;
 	uint32_t seed_ = 0;
-	Song* building_ = nullptr; ///< The private song being built, not yet swapped in
+	PartMidiRoutes midiRoutes_; ///< Each part's MIDI route from the piece's header (spec §10.8, §17.2).
+	Song* building_ = nullptr;  ///< The private song being built, not yet swapped in
 	Error error_ = Error::NONE;
 	int32_t song_ = 0;      ///< The song being built or saved, from 1
 	int32_t songs_ = 0;     ///< Songs in all: a piece each, and one more at each split

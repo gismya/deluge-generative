@@ -94,7 +94,11 @@ public:
 				continue;
 			}
 			PartOutput built;
-			error_ = buildPartOutput(song, *genre, p, beganPicks, currentRecipe.palette(), &built, chunks, &missing_);
+			const MidiRoute route = performAdapter.output().roster.parts[p].midiRoute;
+			int32_t missing = 0;
+			error_ =
+			    buildPartOutput(song, *genre, p, beganPicks, currentRecipe.palette(), &built, chunks, &missing, route);
+			missing_ += missing;
 			if (error_ != Error::NONE) {
 				freeBuilt(song);
 				if (error_ == Error::ABORTED_BY_USER) {

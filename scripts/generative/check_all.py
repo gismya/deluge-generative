@@ -44,7 +44,8 @@ touched (--scripts), and the orchestrator runs --full on the milestone branch af
      line), or the --scripts given. --full picks every perform_*.txt and compose_*.txt but includes and those with a
      "# needs:" line (a song, a Deluge, another runner). A script whose needs line is "# needs: card DIR" runs on its own card: the factory
      card with the overlay folder DIR (relative to scripts/generative/) put on it (test_port_emu.py reads the line).
-     Beside them the icount checks (ICOUNT_CHECKS: preset_emu.py, seam S6's preset load and notes with their audio),
+     Beside them the icount checks (ICOUNT_CHECKS: preset_emu.py, seam S6's preset load and notes with their audio;
+     midi_out_songs_emu.py, the MIDI-routed Compose and Capture songs against the goldens),
      each picked as a probe script is, by its "# covers:" line or its own file; --full runs them, --scripts doesn't.
 The build release and step section of step 6, and step 7, run only for a change to a firmware input (covers.FIRMWARE:
 src/, lib/, the root CMakeLists.txt, the linker script, the toolchain and its CMake file (`scripts/cmake/`), the dbt
@@ -131,12 +132,14 @@ LISTED_COSTS = {
     "delugemu perform_sound_editor.txt": 56,
     "delugemu perform_sound_controls.txt": 53,
 }
-# Emulator checks of their own that run under icount (gen_emu.py's driving, with the audio) instead of as probe scripts
-# through test_port_emu.py, with an "--elf ELF --out DIR" command line and a "N checks, M failed" last line. Each is
-# picked as a probe script is, by its "# covers:" line or a change to its own file (covers.picked_by()).
+# Emulator checks of their own that run outside plain test_port_emu.py (preset_emu.py under icount with audio,
+# midi_out_songs_emu.py reading saved song XMLs off its card clone), with an "--elf ELF --out DIR" command line and a
+# "N checks, M failed" last line. Each is picked as a probe script is, by its "# covers:" line or a change to its own
+# file (covers.picked_by()).
 ICOUNT_CHECKS = (
-    "preset_emu.py",
-)  # seam S6: a preset loaded and played over the test port
+    "preset_emu.py",  # seam S6: a preset loaded and played over the test port
+    "midi_out_songs_emu.py",  # #583: Compose/Capture MIDI song XMLs against goldens and reload
+)
 SIZE_LINE = r"^\s*(\d+\s+\d+\s+\d+)\s+\d+\s+\w+\s+\S*deluge.elf$"  # arm-none-eabi-size after a build
 
 

@@ -171,7 +171,9 @@ otherwise.
 - A hand-written song on a card fixture: `start_state` after `load song` needs an instrument clip, so give the song
   one (an audio-only song fails it, and the next script's too). Write each clip as the firmware does: an
   `<instrumentClip>` with no `<soundParams>` froze in `ParamManager::getPatchCableSet()` during the load
-  (`perform_song_audio_clip_no_params.txt`'s fixture, #448), as an audio clip with no `<params>` froze with E410. Run it in
+  (`perform_song_audio_clip_no_params.txt`'s fixture, #448), as an audio clip with no `<params>` froze with E410, and
+  an empty self-closing `<midiParams/>` caused `XMLDeserializer` to exit `<instrumentClip>` early and skip `<noteRows>`
+  (stock omits `<midiParams>` when empty; #585). Run it in
   delugemu first; a hang there shows as `no reply to test port command`, and `test_port_emu.py --gdb PORT` plus
   `arm-none-eabi-gdb -batch -ex "target remote :PORT" -ex bt` names the freeze.
 - Every `scripts/generative/*.txt` must be run by `check_all.py` (a `perform_*.txt` or `compose_*.txt` check, or one
@@ -227,3 +229,10 @@ otherwise.
   before): send `hold sample_clock` again first. Onsets in delugemu's capture spread over a range of 24 samples (in steps
   of 4) around their `report sample` stamps, with the clock or without, and so do the Engine's; the stamps
   themselves are exact. Don't test the queue on onsets alone.
+- Outgoing MIDI capture (#585): `UdpLink` (`MidiStreamParser`) and `RtMidiLink` (opening Port 1's input when distinct
+  from Port 3) keep every channel voice message (`0x80`–`0xEF`, running status and `0x9n` vel 0 as `note_off` handled)
+  in `port.midi`. `midi_clear` waits for the queue, drains pending MIDI and moves both the sequential `expect midi`
+  cursor and the `expect midi_balanced` window to the end; `start_state` resets both too, and `mark` / `mark now` record
+  the MIDI cursor alongside the event cursor for `since=mark`. Channels are 1-based (`ch=1..16`). A non-realtime status
+  byte inside an unfinished sysex increments `broken_sysex` and fails the script at its end (`FAIL end: N broken sysex
+  frames`), catching any DIN framing regression (`io/midi/cable_types/din.cpp`, F21).

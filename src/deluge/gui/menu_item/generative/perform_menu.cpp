@@ -29,6 +29,7 @@
 #include "generative/perform/queue_text.h"
 #include "gui/l10n/l10n.h"
 #include "gui/menu_item/generative/genre_rows.h"
+#include "gui/menu_item/generative/midi_out_menu.h"
 #include "gui/menu_item/generative/regenerate_page.h"
 #include "gui/menu_item/generative/row_value.h"
 #include "gui/menu_item/integer.h"
@@ -581,7 +582,7 @@ Submenu& keyScaleMenu = keyScaleMenuItem;
 PLACE_SDRAM_BSS Submenu performMenu{
     l10n::String::STRING_FOR_PERFORM,
     {&cancelChangeItem, &transitionGenres.menu(), &regenerateItem, &performVariantsMenu, &keyScaleMenuItem, &glideItem,
-     &seedTakesMenu, &octavesMenu, &resetPartBiasItem, &restartMenu, &captureMenu, &browserPreviewItem},
+     &seedTakesMenu, &octavesMenu, &resetPartBiasItem, &restartMenu, &captureMenu, &browserPreviewItem, &midiOutMenu},
 };
 
 void refreshPerformMenu() {

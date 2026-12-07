@@ -169,8 +169,8 @@ otherwise.
   `LeaveJob::finished()` calls `beginCapture()` after its own `ended_` (which closes the teardown's modal; opened
   before, the capture screen was closed by it). The log outlives `freeBlocks()` while `PerformAdapter::keepLog_`;
   the job calls `freeLog()` at its end. `finishCompaction()` first: indices of kept pieces don't move with it.
-- A piece's song: `buildPerformSong()` from the header's picks (palette: the Current Recipe's for its genre, else
-  `stagePalette()`), `restoreSettings()` (non-param `0x92` header blocks, paths loaded in task context) then
+- A piece's song: `buildPerformSong()` from the header's picks and `PieceStart::midiRoutes` (palette: the Current Recipe's for its genre, else
+  `stagePalette()`; split songs in `nextSong()` reuse `midiRoutes_` too), `restoreSettings()` (non-param `0x92` header blocks, paths loaded in task context) then
   `restoreSnapshot()` (#441's param snapshot) before `ComposeSong::prepare()`, which reads the homes from the
   restored values. Mid-piece `SetSetting` / `SettingPath` (`0x85`) records on a part call `ComposeDriver::cutForSetting()`
   once per `(part, tick)` so simultaneous edits share one new track (`ComposeSong::startSettingTrack()`, which restores
@@ -180,9 +180,21 @@ otherwise.
 - `ComposeSong` keeps per-part clip segments (`Segment`, `kMaxSegments`): a note goes to the segment its start tick
   falls in (notes arrive at their note-off, maybe after a cut); a node goes to the newest, because the driver ends the
   part's lanes before each `cutClip()`/`newTrack()` (`ClipBuilder::cutPart()`): without it the bar buffer delivered
-  nodes for the old clip after the cut. A cut clip is `setAudioInstrument(..., favourClip = old)` (params cloned,
-  no automation) and `SoundControls::moveToClip()` (homes kept); a new track is `buildPartOutput()` from the
-  re-roll's picks (card reads inside the replay, yielding through the job's `Chunks`) and `rebindPart()`.
+  nodes for the old clip after the cut. A cut clip uses `setInstrument(..., favourClip = old)` (dispatching `MIDI_OUT`
+  to `setNonAudioInstrument()` and `SYNTH`/`KIT` to `setAudioInstrument()` with params cloned, no automation) and
+  `SoundControls::moveToClip()` (homes kept); a new track is `buildPartOutput()` from the re-roll's picks (card reads
+  inside the replay, yielding through the job's `Chunks`) and `rebindPart()`. MIDI parts (#583, #586) pass snapshotted
+  routes and CC maps in `ComposeJob` (`midiRouting.routing().routesFor()`, `midiRouting.routing().ccs`) and
+  `PieceStart::{midiRoutes,midiCcs}` in `CaptureJob` (passed into `ComposeSong::prepare()`);
+  `ComposeSong` skips `newTrack()`/`startSettingTrack()`/`settingEdit()`/`settingPath()` on `isMidi()` parts, and
+  `end()` guards `performInitialPatching()` on `OutputType::SYNTH`. For pitched MIDI tracks (`OutputType::MIDI_OUT`,
+  which own a stock `MIDIParamCollection`), `ComposeSong::node()` and `base()` write mapped controls from `midiCcs_`
+  (`ownsControl()` resolves duplicate CC assignments so only the first control in `SoundControl` order writes to a
+  `MIDIParam`) via `midiCcToAutoParam()` (`(cc - 64) << 25`, round-tripping through stock
+  `MIDIParamCollection::autoparamValueToCC()` + 64, including CC 1 mod wheel); Kit MIDI clips have no stock
+  `MIDIParamCollection`, so they write no `<midiParams>`. `midi_out_songs_emu.py` verifies saved Compose and
+  Capture MIDI XMLs off its card clone (`golden_song.capture_song_summary()` keys `<midi>` by `(tag, channel, suffix)`
+  and `check_midi_clip_cc_automation()` checks `<midiParams>`).
 - SetHome: the driver calls `ClipBuilder::endPart(hold)`, `paramEdit()`, `resumePart(restate)`, so the node after the
   home moves is written from the new home (`SoundControls::moveHome()`). A track started after a cut or split starts
   at `partStart_`, not tick 0 (a #145 split bug this fixed).

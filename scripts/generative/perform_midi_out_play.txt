@@ -1,0 +1,323 @@
+# MIDI out 2 (#582, spec §10.8): Perform plays MIDI parts through stock MIDI tracks and MIDI Kit rows.
+# Routes Drums and Bass to MIDI channels, checks notes, balanced note-offs, no card loads for routed parts,
+# all-routed zero audio voices, mid-piece route change applied on transition only with no CC 123 on drain,
+# and AS IT BEGAN keeping the roster's routes.
+# needs: card fixtures/generative_pack
+# covers: src/deluge/generative/core/midi_routing.*
+# covers: src/deluge/generative/core/types.h
+# covers: src/deluge/generative/core/lane_names.h
+# covers: src/deluge/generative/perform/transition_lifecycle.h
+# covers: src/deluge/generative/perform/sound_swap_lifecycle.h
+# covers: src/deluge/generative/firmware/midi_routing.*
+# covers: src/deluge/generative/firmware/perform_song.*
+# covers: src/deluge/generative/firmware/output_sink.cpp
+# covers: src/deluge/generative/firmware/sound_controls.cpp
+# covers: src/deluge/generative/firmware/sidechain_pump.cpp
+# covers: src/deluge/generative/firmware/settings_tracker.cpp
+# covers: src/deluge/generative/firmware/log_header.cpp
+# covers: src/deluge/generative/firmware/entry_leave.cpp
+# covers: src/deluge/generative/firmware/transitions.cpp
+# covers: src/deluge/generative/firmware/sound_swaps.*
+# covers: src/deluge/generative/firmware/restart_began.cpp
+# covers: src/deluge/generative/firmware/perform_adapter.cpp
+# covers: src/deluge/generative/firmware/adapter_timing.cpp
+# covers: src/deluge/generative/firmware/retirements.cpp
+# covers: src/deluge/generative/core/genres/techno.cpp
+# covers: src/deluge/gui/views/perform_view.cpp
+# covers: src/deluge/gui/views/perform_view_clip.cpp
+# covers: src/deluge/gui/views/perform_view_knobs.cpp
+# covers: src/deluge/gui/views/perform_view_screen.cpp
+# covers: src/deluge/gui/views/perform_view_song.cpp
+# covers: src/deluge/gui/menu_item/generative/perform_menu.*
+# covers: src/deluge/gui/menu_item/generative/regenerate_page.*
+# covers: src/deluge/gui/context_menu/generative.cpp
+# covers: src/deluge/io/midi/cable_types/din.cpp
+
+start_state
+# The card's saved MIDI OUT.XML may hold routes or CCs (a real Deluge): start from every row OFF and default CCs.
+midi_out clear
+expect event gen_midi_out off within=5
+
+# ---- 1. Route Drums -> ch 10 and Bass -> ch 2; routed parts load no sound and play MIDI notes ----
+midi_out drums 10
+midi_out bass 2
+expect event gen_midi_out drums=10 bass=2 within=5
+
+next recipe genre techno-acid
+next recipe entropy 1
+next recipe seed 1
+next recipe key 0
+next recipe scale 1
+next recipe tempo 13500
+next recipe variant drums running
+include perform_open.txt
+mark now
+include perform_confirm.txt
+expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
+expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
+# Routed parts load no sound from the card; unrouted parts (DRONE, FX) load cleanly from the pack with no missing sounds.
+expect no_event /^gen_sound (DRUMS|ACID) / since=mark within=1
+expect event /^gen_sound DRONE / since=mark within=5
+expect no_event gen_sound_missing since=mark within=1
+
+# Start in Groove (SHIFT+PLAY) so both Drums and Bass play immediately.
+midi_clear
+button SHIFT down
+wait 50
+button PLAY down
+wait 50
+button PLAY up
+wait 50
+button SHIFT up
+expect playing=true within=5
+expect event gen_section GROOVE 0 within=10
+
+# Kick on GM note 36 (ch 10), ClosedHat on GM note 42 (ch 10), Bass (ACID) on ch 2 (C minor root C2 = 36), plus
+# initial sound-control CCs on both channels (#586), and no CC 123 while playing.
+expect midi cc ch=10 cc=74 within=10
+expect midi cc ch=2 cc=74 within=10
+expect midi note_on ch=10 note=36 within=10
+expect midi note_on ch=10 note=42 within=10
+expect midi note_on ch=2 note=36 within=10
+expect no_midi cc ch=10 cc=123 within=0.5
+expect no_midi cc ch=2 cc=123 within=0.5
+
+# Stop: every note-on gets its note-off, and stop sends no CC 123.
+mark now
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false within=5
+expect midi_balanced ch=10 min=4 within=5
+expect midi_balanced ch=2 min=4 within=5
+expect no_midi cc ch=10 cc=123 since=mark within=0.5
+expect no_midi cc ch=2 cc=123 since=mark within=0.5
+
+# ---- 2. AS IT BEGAN with parts!=0 after a live route change keeps the roster's routes (ch 10, ch 2, DRONE audio) ----
+midi_out bass 7
+midi_out pad 9
+expect event gen_midi_out drums=10 bass=7 pad=9 within=5
+
+midi_clear
+button SHIFT down
+wait 50
+button PLAY down
+wait 50
+button PLAY up
+wait 50
+button SHIFT up
+expect playing=true within=5
+expect event gen_section GROOVE 0 within=10
+
+# Re-roll unrouted DRONE (part 2) so AS IT BEGAN runs BeganJob with parts=4 (bit 2) and must pass the roster's route
+# (OFF), not the live setting (pad=9).
+pad 8 5 down
+wait 40
+pad 8 5 up
+wait 80
+pad 8 5 down
+wait 40
+pad 8 5 up
+expect event gen_focus part=2 locked=2 within=5
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+expect event gen_page CLIP within=5
+pad 1 6 down
+wait 50
+pad 1 6 up
+expect event gen_sound_press part=2 within=5
+expect event gen_sound_preload done part=2 within=10
+
+# RESTART -> AS IT BEGAN (Perform menu row 8, submenu row 1).
+mark now
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect event gen_menu PERFORM within=5
+encoder 3 -20
+encoder 3 8
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+encoder 3 -20
+encoder 3 1
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect event gen_restart_press began_preload parts=4 stopped=0 submitted=1 since=mark within=5
+expect event /^gen_sound DRONE / since=mark within=10
+expect event gen_restart_preload done parts=4 error=0 missing=0 since=mark within=10
+expect event gen_restart_press began_queued since=mark within=5
+expect event gen_restart as_it_began since=mark within=20
+expect ui=generative_perform within=5
+expect no_event gen_midi_part part=2 since=mark within=1
+
+# After AS IT BEGAN, Bass still plays on its roster channel 2 (never live ch 7) and rebuilt DRONE stays audio (never ch 9).
+midi_clear
+expect midi note_on ch=2 within=15
+expect no_midi ch=7 since=mark within=0.5
+expect no_midi ch=9 since=mark within=0.5
+
+# Reset grid page, RESTART submenu and Perform menu cursors for later sections/scripts, then stop.
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false within=5
+expect midi_balanced ch=10 within=5
+expect midi_balanced ch=2 within=5
+
+button SESSION_VIEW down
+wait 50
+button SESSION_VIEW up
+expect event gen_page SONG within=5
+
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect event gen_menu PERFORM within=5
+encoder 3 -20
+encoder 3 8
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+encoder 3 -20
+button BACK down
+wait 30
+button BACK up
+encoder 3 -20
+button BACK down
+wait 30
+button BACK up
+expect ui=generative_perform within=5
+
+# ---- 3. Transition (Regenerate Cut) applies the mid-piece route change (bass -> ch 7, pad -> ch 7) to incoming only;
+# no CC 123 on drain; leaving sends CC 123 once per routed channel (including shared ch 7) ----
+# Also route pad to ch 7 so two pitched MIDI tracks share channel 7 (testing unique channel suffixes and single CC 123).
+midi_out pad 7
+expect event gen_midi_out drums=10 bass=7 pad=7 within=5
+
+# Start playing on the old roster (drums=10, bass=2) while live setting has drums=10, bass=7, pad=7.
+midi_clear
+button SHIFT down
+wait 50
+button PLAY down
+wait 50
+button PLAY up
+wait 50
+button SHIFT up
+expect playing=true within=5
+expect event gen_section GROOVE 0 within=10
+expect midi note_on ch=2 within=10
+expect no_midi ch=7 within=0.5
+
+# Confirm REGENERATE -> CUT so the incoming roster snapshots the live setting (drums=10, bass=7, pad=7).
+mark now
+include perform_transition_menu.txt
+encoder 3 1
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect ui=sound_editor within=5
+include perform_regen_transition.txt
+encoder 3 2
+include perform_regen_go.txt
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=15
+expect event gen_midi_part part=1 ch=7 kit=0 since=mark within=15
+expect event gen_midi_part part=2 ch=7 kit=0 since=mark within=15
+expect event gen_transition start since=mark within=20
+expect event gen_outputs_freed since=mark within=25
+
+# Incoming plays on ch 7; outgoing drain sent per-note note-offs only (no CC 123 on ch 2 or ch 10).
+expect midi note_on ch=7 within=10
+expect no_midi cc ch=2 cc=123 since=mark within=0.5
+expect no_midi cc ch=10 cc=123 since=mark within=0.5
+
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false within=5
+expect midi_balanced ch=10 within=5
+expect midi_balanced ch=2 within=5
+expect midi_balanced ch=7 within=5
+
+# Leaving sends CC 123 once on ch 7 (shared by ACID and DRONE) and once on ch 10, never twice, and never on retired ch 2.
+midi_clear
+mark now
+include perform_leave.txt
+expect midi cc ch=7 cc=123 val=0 since=mark within=5
+expect no_midi cc ch=7 cc=123 within=0.5
+expect midi cc ch=10 cc=123 val=0 within=5
+expect no_midi cc cc=123 within=0.5
+expect no_midi cc ch=2 cc=123 since=mark within=0.5
+
+# ---- 4. Every part routed -> zero audio voices sound (gen_h16 voices=0) ----
+start_state
+# start_state reloads the card's MIDI OUT.XML: clear it again, or a saved second-row route or CC leaks in.
+midi_out clear
+expect event gen_midi_out off within=5
+midi_out drums 10
+midi_out bass 2
+midi_out chords 3
+midi_out pad 4
+midi_out lead 5
+midi_out fx 6
+expect event gen_midi_out drums=10 bass=2 chords=3 pad=4 lead=5 fx=6 within=5
+
+next recipe genre techno-acid
+next recipe entropy 1
+next recipe seed 1
+next recipe key 0
+next recipe scale 1
+next recipe tempo 15000
+next recipe variant drums running
+include perform_open.txt
+mark now
+include perform_confirm.txt
+expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
+expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
+expect event gen_midi_part part=2 ch=4 kit=0 since=mark within=10
+expect event gen_midi_part part=3 ch=6 kit=1 since=mark within=10
+expect no_event /^gen_sound / since=mark within=1
+expect no_event gen_sound_missing since=mark within=1
+
+midi_clear
+mark now
+button SHIFT down
+wait 50
+button PLAY down
+wait 50
+button PLAY up
+wait 50
+button SHIFT up
+expect playing=true within=5
+expect event gen_section GROOVE 0 within=10
+# MIDI notes go out on all routed parts while 0 audio voices sound (DRONE is a pedal Sustain struck once on step 0).
+expect midi note_on ch=10 note=36 since=mark within=10
+expect midi note_on ch=2 since=mark within=5
+expect midi note_on ch=4 since=mark within=5
+expect voices=0
+hardware_only expect event /^gen_h16 culls=0 culled=- voices=0 render_max_us=\d+/ within=20
+
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false within=5
+expect midi_balanced ch=10 min=4 within=5
+expect midi_balanced ch=2 min=4 within=5
+expect midi_balanced ch=4 min=1 within=5
+expect midi_balanced ch=6 within=5
+midi_clear
+mark now
+include perform_leave.txt
+expect midi cc ch=2 cc=123 val=0 since=mark within=5
+expect no_midi cc ch=2 cc=123 within=0.5
+expect midi cc ch=4 cc=123 val=0 within=5
+expect no_midi cc ch=4 cc=123 within=0.5
+expect midi cc ch=6 cc=123 val=0 within=5
+expect no_midi cc ch=6 cc=123 within=0.5
+expect midi cc ch=10 cc=123 val=0 within=5
+expect no_midi cc cc=123 within=0.5

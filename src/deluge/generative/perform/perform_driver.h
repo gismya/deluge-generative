@@ -82,6 +82,10 @@ public:
 
 	/// A piece is about to open: beginPiece() comes next. Test builds time the opening from here.
 	virtual void pieceOpening() {}
+	/// Each part's MIDI route as the playing roster was built (spec §10.8, §17.2), stored in PieceStart.
+	[[nodiscard]] virtual PartMidiRoutes pieceMidiRoutes() const { return {}; }
+	/// The sound-control CC map when the piece opens (spec §10.8, §17.2), stored in PieceStart.
+	[[nodiscard]] virtual MidiCcMap pieceMidiCcs() const { return {}; }
 	/// A piece opens in `log` (beginPiece() has written its opening): the header's sound picks and param snapshot
 	/// (SteeringLog::addPick(), addSnapshot()), as the Outputs are now.
 	virtual void logPieceHeader(SteeringLog& /*log*/) {}

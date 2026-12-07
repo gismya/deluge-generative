@@ -24,6 +24,7 @@
 #include "generative/firmware/capture_files.h"
 #include "generative/firmware/capture_job.h"
 #include "generative/firmware/free_memory.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/recipe_files.h"
 #include "generative/firmware/runner.h"
@@ -116,10 +117,12 @@ public:
 			return JobOutcome::Cancelled;
 		}
 #endif
+		midiRouting.ensureLoadedInJob();
+		const PartMidiRoutes routes = midiRouting.routing().routesFor(*currentRecipe.recipe.genre);
 		Song* song = nullptr;
 		Roster roster;
-		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), &song, &roster,
-		                          chunks, &soundsMissing_);
+		error_ = buildPerformSong(currentRecipe.recipe, currentRecipe.sounds, currentRecipe.palette(), routes, &song,
+		                          &roster, chunks, &soundsMissing_);
 		if (error_ == Error::ABORTED_BY_USER) {
 			return JobOutcome::Cancelled;
 		}
@@ -457,6 +460,10 @@ void PerformAdapter::leave(LeaveEnded ended, perform::LeaveOption keep) {
 		}
 		return;
 	}
+	// Snapshot routed channels before endPlayback() can commit a queued transition and retire the old roster
+	// (spec §10.8: each routed channel gets mapped CCs reset to 64 and CC 123 once on leave).
+	leaveMidiChannels_ = routedMidiChannels(false);
+	leaveMidiCcChannels_ = routedMidiChannels(true);
 	if (playbackHandler.playbackState) {
 		playbackHandler.endPlayback(); // the view's playbackEnded() stops the piece
 	}

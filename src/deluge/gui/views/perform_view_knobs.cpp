@@ -59,29 +59,55 @@ uint8_t* knobMode() {
 
 } // namespace
 
+bool PerformView::partIsMidi(int32_t part) {
+	return part >= 0 && performAdapter.active() && part < performAdapter.steering().rosterParts()
+	       && performAdapter.output().roster.parts[part].isMidi();
+}
+
 bool PerformView::onMacroPage() const {
 	// F8 holds the macros at the Recipe level, and a focused part's Part biases, in place of its stock F8 page (spec
-	// §13.5).
+	// §13.5). On a MIDI part activeModControllableModelStack stays unbound so knobMode() is null (spec §10.8).
 	uint8_t* mode = knobMode();
-	return mode != nullptr && *mode == kMacroModButton;
+	if (mode != nullptr) {
+		return *mode == kMacroModButton;
+	}
+	const int32_t part = focusedPart();
+	return part >= 0 && part == midiMacroPart_;
 }
 
 void PerformView::modButtonAction(uint8_t whichButton, bool on) {
 	if (whichButton == kMacroModButton) {
 		if (on) {
 			uint8_t* mode = knobMode();
-			if (mode == nullptr) {
+			if (mode != nullptr) {
+				secondMacroSet_ = (*mode == kMacroModButton) && !secondMacroSet_;
+				*mode = kMacroModButton;
+			}
+			else if (const int32_t part = focusedPart(); partIsMidi(part)) {
+				secondMacroSet_ = (midiMacroPart_ == part) && !secondMacroSet_;
+				midiMacroPart_ = part;
+			}
+			else {
 				return;
 			}
-			secondMacroSet_ = (*mode == kMacroModButton) && !secondMacroSet_;
-			*mode = kMacroModButton;
 			view.setModLedStates();
 			assertPageLeds();
 			updateKnobIndicators();
 		}
 		return;
 	}
-	if (on && whichButton == 0 && knobMode() != nullptr && *knobMode() == 0) {
+	if (knobMode() == nullptr) {
+		// A focused MIDI part keeps activeModControllableModelStack unbound: F1–F7 do nothing, except leaving F8's
+		// Part bias page if it was active (spec §10.8).
+		if (on && midiMacroPart_ >= 0) {
+			midiMacroPart_ = -1;
+			view.setModLedStates();
+			assertPageLeds();
+			updateKnobIndicators();
+		}
+		return;
+	}
+	if (on && whichButton == 0 && *knobMode() == 0) {
 		return; // Perform owns the mod buttons: F1 again never turns the VU meter on (spec §13.5)
 	}
 	if (on && focusedPart() >= 0) {
@@ -158,8 +184,16 @@ void PerformView::bindKnobs() {
 		shownFaders_[0] = '\0';
 #endif
 	}
+	if (part != midiMacroPart_ || !partIsMidi(part)) {
+		midiMacroPart_ = -1;
+	}
 	InstrumentClip* clip = partClip(part);
-	if (clip != nullptr) {
+	if (clip != nullptr && partIsMidi(part)) {
+		// Keep activeModControllableModelStack unbound on a MIDI part so stock knob pushes, F1–F7, MIDI follow and
+		// param feedback cannot touch the MIDI track or MIDI Kit's FX (spec §10.8).
+		view.setActiveModControllableTimelineCounter(nullptr);
+	}
+	else if (clip != nullptr) {
 		affectWholeKit(*clip);
 		view.setActiveModControllableTimelineCounter(clip);
 		// The F page is the Output's, so a sound swap's new Output comes up on its own; Thin / Drive stays on the
@@ -312,8 +346,10 @@ void PerformView::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
 		return;
 	}
 	if (!onMacroPage()) {
-		// A focused part's own pages, or the song FX: stock (spec §13.5).
-		view.modEncoderAction(whichModEncoder, offset);
+		// A focused part's own pages, or the song FX: stock (spec §13.5). Unbound on a MIDI part: F1–F7 do nothing.
+		if (knobMode() != nullptr) {
+			view.modEncoderAction(whichModEncoder, offset);
+		}
 		return;
 	}
 	Macro macro = knobMacro(whichModEncoder);

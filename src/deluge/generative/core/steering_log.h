@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include "generative/core/midi_routing.h"
 #include "generative/core/recipe.h"
 #include "generative/core/steering.h"
 #include "generative/core/types.h"
@@ -44,6 +45,8 @@ struct PieceStart {
 	SectionKind first = SectionKind::Intro; ///< Intro, or Groove (SHIFT+PLAY, a cut, a Drop).
 	bool onDrop = false;                    ///< The first Groove opens on a Drop (BUILD INTO A DROP).
 	bool held = false;                      ///< The Arc's hold, carried over from the outgoing piece (spec §9.7).
+	PartMidiRoutes midiRoutes;              ///< Each part's MIDI route as its roster was built (spec §10.8, §17.2).
+	MidiCcMap midiCcs;                      ///< Sound-control CC map when the piece opened (spec §10.8, §17.2).
 };
 
 /// How a piece ended (spec §17.3).
@@ -117,7 +120,9 @@ struct PieceInfo {
 	static constexpr uint32_t kMagic = 0x474C4F47; ///< "GOLG"
 	/// Goes up whenever the image's layout or a record's encoding changes: an image of another format can't be read.
 	/// 4: kMaxParts raised from 6 to 7 (PieceStart's [kMaxParts] arrays and lane pick slots moved).
-	static constexpr uint16_t kFormat = 4;
+	/// 5: PieceStart adds PartMidiRoutes (1 byte a part, spec §10.8, §17.2).
+	/// 6: PieceStart adds MidiCcMap (6 bytes, spec §10.8, §17.2).
+	static constexpr uint16_t kFormat = 6;
 	uint32_t magic = kMagic;
 	uint16_t format = kFormat;
 	uint8_t genre = 0;         ///< In an image: start.recipe.genre's index in allGenres() (the pointer isn't stored).

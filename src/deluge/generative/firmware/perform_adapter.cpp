@@ -18,6 +18,7 @@
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/adapter_timing.h"
 #include "generative/firmware/log_header.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_midi.h"
 #include "generative/firmware/restart_began.h"
 #include "generative/firmware/retirements.h"
@@ -32,6 +33,7 @@
 #include "gui/ui/generative_popups.h"
 #include "hid/buttons.h"
 #include "hid/display/display.h"
+#include "io/midi/midi_engine.h"
 #include "io/midi/test_port.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
@@ -143,7 +145,41 @@ void PerformAdapter::reportLog(bool stopped) const {
 }
 #endif
 
+uint16_t PerformAdapter::routedMidiChannels(bool ccOnly) const {
+	uint16_t channels = 0;
+	for (const Roster* roster : {&sink_.roster, &sink_.outgoing}) {
+		for (const PartOutput& part : roster->parts) {
+			if (ccOnly ? part.midiSendsCcs : part.isMidi()) {
+				channels |= static_cast<uint16_t>(1U << part.midiRoute.stockChannel());
+			}
+		}
+	}
+	return channels;
+}
+
 void PerformAdapter::dropSong() {
+	// Only on leaving Perform does each routed channel of the playing and outgoing rosters get its owned mapped CCs
+	// reset to 64 once (for parts with controls) followed by All Notes Off (CC 123), once per channel (spec §10.8).
+	// Stop, flush and drain sent per-note note-offs only.
+	const uint16_t channels = leaveMidiChannels_ | routedMidiChannels(false);
+	const uint16_t ccChannels = leaveMidiCcChannels_ | routedMidiChannels(true);
+	leaveMidiChannels_ = 0;
+	leaveMidiCcChannels_ = 0;
+	const MidiCcMap ccs = midiRouting.routing().ccs;
+	for (int32_t ch = 0; ch < 16; ch++) {
+		if ((ccChannels & (1U << ch)) != 0) {
+			for (int32_t c = 0; c < kNumSoundControls; c++) {
+				const auto control = static_cast<SoundControl>(c);
+				if (ccs.ownsControl(control)) {
+					midiEngine.sendCC(MIDISource{}, ch, ccs.cc(control).ccNumber(), perform::kMidiCcHome,
+					                  kMIDIOutputFilterNoMPE);
+				}
+			}
+		}
+		if ((channels & (1U << ch)) != 0) {
+			midiEngine.sendAllNotesOff(MIDISource{}, ch, kMIDIOutputFilterNoMPE);
+		}
+	}
 	soundControls.forget();
 	sidechainPump.forget();
 	soundSwaps.forgetSong();
@@ -204,6 +240,9 @@ int32_t PerformAdapter::tick(int32_t swungTick) {
 	const uint32_t jumps = driver_.jumps();
 	steering_.sampleFill(currentSong->isFillModeActive());
 	int32_t wait = driver_.advance(delta, magnitude, steering_.queue(), sink_);
+	if (driver_.clock() >= 0) {
+		soundControls.flushMidiCcs();
+	}
 #if ENABLE_SYSEX_TEST
 	if (generator_->heldFill() != fillShown_) {
 		// A held fill landed on the last decided step, or ended there.

@@ -1,6 +1,7 @@
 // The driver-side mapping of a sound control onto params (spec §11.2): which targets each engine's controls move,
 // with what range in menu units, and the value a target takes for an offset from its home.
 
+#include "generative/core/genre.h"
 #include "generative/perform/sound_mapping.h"
 
 #include "cppspec.hpp"
@@ -12,6 +13,17 @@ using namespace deluge::generative;
 using namespace deluge::generative::perform;
 
 namespace {
+
+constexpr bool midiSetSendsCcMatchesLayout() {
+	for (int32_t r = 0; r < kNumRoles; r++) {
+		const auto role = static_cast<Role>(r);
+		if (midiSetSendsCc(role, Lane::None) != controlSetLayout(role).own) {
+			return false;
+		}
+	}
+	return true;
+}
+static_assert(midiSetSendsCcMatchesLayout(), "midiSetSendsCc() must match controlSetLayout().own for every role");
 
 /// A standard param's value at a menu value (0–50), as the stock menus write it.
 int32_t menu(int32_t value) {
@@ -433,6 +445,61 @@ describe sound_mapping("The sound-control mapping", $ {
 				expect(throwDelayHomeFor(inUse, menu(21), 40, 0, 0)).to_equal(homeFor(inUse, menu(21), 40));
 				expect(throwDelayHomeFor(unused, menu(21), kControlFull, 0, 0)).to_equal(menu(21));
 			});
+		});
+	});
+
+	context("MIDI part CC mapping (spec §10.8)", _ {
+		it("maps home to 64, the ends to 0 and 127, and is monotonic in integer math", _ {
+			expect(midiCcValue(0)).to_equal(uint8_t{64});
+			expect(midiCcValue(-kControlFull)).to_equal(uint8_t{0});
+			expect(midiCcValue(kControlFull)).to_equal(uint8_t{127});
+			expect(midiCcValue(-50)).to_equal(uint8_t{32});
+			expect(midiCcValue(50)).to_equal(uint8_t{96});
+			expect(midiCcValue(-1)).to_equal(uint8_t{63});
+			expect(midiCcValue(1)).to_equal(uint8_t{65});
+			// Deep close below -kControlFull clamps at 0; overshoot above +kControlFull clamps at 127.
+			expect(midiCcValue(-(kControlFull + kCloseControlExtra))).to_equal(uint8_t{0});
+			expect(midiCcValue(-kControlFull - 1)).to_equal(uint8_t{0});
+			expect(midiCcValue(kControlFull + 50)).to_equal(uint8_t{127});
+
+			uint8_t prev = 0;
+			for (int32_t offset = -(kControlFull + kCloseControlExtra); offset <= kControlFull + 20; offset++) {
+				const uint8_t cc = midiCcValue(offset);
+				expect(cc >= prev && cc <= 127).to_be_true();
+				prev = cc;
+			}
+		});
+		it("sends part-level controls on pitched parts and kit-wide controls only on Drums, never per-lane or FX", _ {
+			for (Role role : {Role::Bass, Role::Chords, Role::Pad, Role::Lead, Role::Drums}) {
+				expect(midiSetSendsCc(role, Lane::None)).to_be_true();
+				for (int32_t l = 0; l < kNumLanes; l++) {
+					expect(midiSetSendsCc(role, static_cast<Lane>(l))).to_be_false();
+				}
+			}
+			expect(midiSetSendsCc(Role::FX, Lane::None)).to_be_false();
+			for (int32_t l = 0; l < kNumLanes; l++) {
+				expect(midiSetSendsCc(Role::FX, static_cast<Lane>(l))).to_be_false();
+			}
+		});
+		it("encodes every 0..127 CC value to stock MIDIParamCollection's AutoParam scale and PART-page knob range", _ {
+			expect(midiCcToAutoParam(0)).to_equal(INT32_MIN);
+			expect(midiCcToAutoParam(64)).to_equal(int32_t{0});
+			expect(midiCcToKnobPos(0)).to_equal(int8_t{-64});
+			expect(midiCcToKnobPos(64)).to_equal(int8_t{0});
+			expect(midiCcToKnobPos(127)).to_equal(int8_t{64});
+			int8_t prevKnob = -64;
+			for (uint8_t cc = 0; cc <= 127; cc++) {
+				const int32_t v = midiCcToAutoParam(cc);
+				// Exact formula of stock MIDIParamCollection::autoparamValueToCC(v) + 64.
+				constexpr int32_t kRound = 1 << 24;
+				constexpr int32_t kMax = INT32_MAX - kRound;
+				const int32_t clamped = v > kMax ? kMax : v;
+				const int32_t decoded = ((clamped + kRound) >> 25) + 64;
+				expect(decoded).to_equal(static_cast<int32_t>(cc));
+				const int8_t knob = midiCcToKnobPos(cc);
+				expect(knob >= prevKnob && knob <= 64).to_be_true();
+				prevKnob = knob;
+			}
 		});
 	});
 });

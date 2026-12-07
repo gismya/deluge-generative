@@ -21,6 +21,7 @@
 #include "generative/firmware/settings_tracker.h"
 #include "generative/firmware/sound_controls.h"
 #include "generative/perform/riser_timing.h"
+#include "generative/perform/sound_mapping.h"
 #include "generative/runner/runner.h"
 #include "io/midi/test_port.h"
 #include "memory/general_memory_allocator.h"
@@ -31,6 +32,8 @@
 #include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "modulation/midi/midi_param.h"
+#include "modulation/midi/midi_param_collection.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_set.h"
 #include "processing/sound/sound_instrument.h"
@@ -50,10 +53,11 @@ void flagAutomated(ParamManager& manager, int32_t collection, int32_t slot) {
 
 } // namespace
 
-void ComposeSong::prepare(Song* song, Roster& roster, const Genre& genre) {
+void ComposeSong::prepare(Song* song, Roster& roster, const Genre& genre, const MidiCcMap& midiCcs) {
 	song_ = song;
 	roster_ = &roster;
 	genre_ = &genre;
+	midiCcs_ = midiCcs;
 	error_ = Error::NONE;
 	notes_ = 0;
 	nodes_ = 0;
@@ -143,6 +147,25 @@ ComposeSong::Segment* ComposeSong::segmentAt(uint8_t part, int32_t tick) {
 	return i >= 0 ? &segments_[i] : nullptr;
 }
 
+bool ComposeSong::midiPart(int32_t part) const {
+	return part >= 0 && part < partCount(*genre_) && roster_->parts[part].isMidi();
+}
+
+MIDIParamCollection* ComposeSong::midiCollectionFor(const compose::Automated& automated, uint8_t& ccOut) const {
+	if (automated.lane != Lane::None || automated.extra || !midiPart(automated.part)) {
+		return nullptr;
+	}
+	const PartOutput& part = roster_->parts[automated.part];
+	if (part.output == nullptr || part.clip == nullptr || part.output->type != OutputType::MIDI_OUT) {
+		return nullptr; // stock Kit clips hold no MIDIParamCollection
+	}
+	if (!midiCcs_.ownsControl(automated.control)) {
+		return nullptr;
+	}
+	ccOut = midiCcs_.cc(automated.control).ccNumber();
+	return part.clip->paramManager.getMIDIParamCollection();
+}
+
 int32_t ComposeSong::startOf(uint8_t target) const {
 	if (target >= kMaxParts || newest_[target] < 0) {
 		return songStart_;
@@ -152,7 +175,7 @@ int32_t ComposeSong::startOf(uint8_t target) const {
 
 void ComposeSong::begin(const Recipe& /*recipe*/) {
 	// buildPerformSong() has set the tempo, swing, key and scale from the Recipe (spec §15.5), the key first, before
-	// any row. Synth clips are in scale mode, Kit clips aren't (spec §15.4).
+	// any row. Synth and pitched MIDI clips are in scale mode, Kit clips aren't (spec §15.4).
 	for (int32_t p = 0; p < partCount(*genre_); p++) {
 		PartOutput& part = roster_->parts[p];
 		if (part.clip != nullptr) {
@@ -245,6 +268,25 @@ void ComposeSong::node(const compose::Automated& automated, const compose::Node&
 	}
 	// The part's lanes end at each cut (ClipBuilder::cutPart()), so a node is for the clip it is bound to now.
 	const int32_t tick = std::max<int32_t>(node.tick - startOf(automated.part), 0);
+	if (midiPart(automated.part)) {
+		uint8_t cc = 0;
+		MIDIParamCollection* collection = midiCollectionFor(automated, cc);
+		if (collection == nullptr) {
+			return;
+		}
+		MIDIParam* midiParam = collection->params.getOrCreateParamFromCC(cc, 0, true);
+		if (midiParam == nullptr) {
+			fail(Error::INSUFFICIENT_RAM);
+			return;
+		}
+		const int32_t value = perform::midiCcToAutoParam(perform::midiCcValue(node.value));
+		if (midiParam->param.setNodeAtPos(tick, value, node.interpolated) < 0) {
+			fail(Error::INSUFFICIENT_RAM);
+			return;
+		}
+		nodes_++;
+		return;
+	}
 	if (!soundControls.writeNode(automated.part, automated.lane, automated.control, automated.extra, tick, node.value,
 	                             node.interpolated)) {
 		fail(Error::INSUFFICIENT_RAM);
@@ -254,6 +296,27 @@ void ComposeSong::node(const compose::Automated& automated, const compose::Node&
 }
 
 void ComposeSong::base(const compose::Automated& automated, int16_t value) {
+	if (error_ != Error::NONE) {
+		return;
+	}
+	if (midiPart(automated.part)) {
+		uint8_t cc = 0;
+		MIDIParamCollection* collection = midiCollectionFor(automated, cc);
+		if (collection == nullptr) {
+			return;
+		}
+		const int32_t paramVal = perform::midiCcToAutoParam(perform::midiCcValue(value));
+		const bool allowCreation = paramVal != 0;
+		MIDIParam* midiParam = collection->params.getOrCreateParamFromCC(cc, 0, allowCreation);
+		if (midiParam == nullptr) {
+			if (allowCreation) {
+				fail(Error::INSUFFICIENT_RAM);
+			}
+			return;
+		}
+		midiParam->param.setCurrentValueBasicForSetup(paramVal);
+		return;
+	}
 	soundControls.writeBase(automated.part, automated.lane, automated.control, automated.extra, value);
 }
 
@@ -333,8 +396,10 @@ void ComposeSong::end(int32_t tick, uint32_t soundingParts) {
 		if (editedSounds_ && synth) {
 			// A param edit on a Sound wrote its value straight in: its patcher works it in, as a load does.
 			for (int32_t i = newest_[p]; i >= 0; i = segments_[i].previous) {
-				auto* sound = static_cast<SoundInstrument*>(segments_[i].output);
-				sound->patcher.performInitialPatching(*sound, segments_[i].clip->paramManager);
+				if (segments_[i].output != nullptr && segments_[i].output->type == OutputType::SYNTH) {
+					auto* sound = static_cast<SoundInstrument*>(segments_[i].output);
+					sound->patcher.performInitialPatching(*sound, segments_[i].clip->paramManager);
+				}
 			}
 		}
 	}
@@ -364,12 +429,13 @@ void ComposeSong::cutClip(uint8_t part, int32_t tick) {
 		fail(Error::INSUFFICIENT_RAM);
 		return;
 	}
-	// The next clip on the same track: the Output's params as they are, without the old clip's automation.
+	// The next clip on the same track: for audio Outputs, the Output's params as they are without the old clip's
+	// automation; for MIDI_OUT, setInstrument() dispatches to setNonAudioInstrument() (spec §10.8, §17.6).
 	auto* clip = new (memory) InstrumentClip(song_);
 	clip->loopLength = song_->getBarLength();
 	clip->activeIfNoSolo = true;
 	auto* instrument = static_cast<Instrument*>(old.output);
-	Error error = clip->setAudioInstrument(instrument, song_, false, nullptr, old.clip);
+	Error error = clip->setInstrument(instrument, song_, nullptr, old.clip);
 	if (error == Error::NONE) {
 		error = song_->sessionClips.insertClipAtIndex(clip, song_->sessionClips.getNumElements());
 	}
@@ -401,7 +467,7 @@ void ComposeSong::soundPick(uint8_t /*part*/, uint8_t /*token*/, int32_t slot, c
 }
 
 void ComposeSong::newTrack(uint8_t part, uint8_t /*token*/, int32_t tick) {
-	if (error_ != Error::NONE || chunks_ == nullptr) {
+	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || midiPart(part)) {
 		return;
 	}
 	if (segmentCount_ == kSegmentRoom) {
@@ -414,7 +480,10 @@ void ComposeSong::newTrack(uint8_t part, uint8_t /*token*/, int32_t tick) {
 		playing_.lane[static_cast<int32_t>(lane.lane)] = picks_.lane[static_cast<int32_t>(lane.lane)];
 	}
 	PartOutput output;
-	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_);
+	int32_t missing = 0;
+	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &missing,
+	                                    roster_->parts[part].midiRoute);
+	soundsMissing_ += missing;
 	if (error != Error::NONE) {
 		fail(error);
 		return;
@@ -545,7 +614,8 @@ void ComposeSong::remember(const Command& edit) {
 }
 
 void ComposeSong::startSettingTrack(uint8_t part, int32_t tick) {
-	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || tick <= startOf(part)) {
+	if (error_ != Error::NONE || chunks_ == nullptr || part >= partCount(*genre_) || tick <= startOf(part)
+	    || midiPart(part)) {
 		return;
 	}
 	if (segmentCount_ == kSegmentRoom) {
@@ -553,7 +623,10 @@ void ComposeSong::startSettingTrack(uint8_t part, int32_t tick) {
 		return;
 	}
 	PartOutput output;
-	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &soundsMissing_);
+	int32_t missing = 0;
+	const Error error = buildPartOutput(song_, *genre_, part, playing_, *palette_, &output, *chunks_, &missing,
+	                                    roster_->parts[part].midiRoute);
+	soundsMissing_ += missing;
 	if (error != Error::NONE) {
 		fail(error);
 		return;
@@ -580,6 +653,9 @@ void ComposeSong::settingEdit(const Command& edit, int32_t tick) {
 		return;
 	}
 	if (edit.target != kSongParams) {
+		if (midiPart(edit.target)) {
+			return;
+		}
 		startSettingTrack(edit.target, tick);
 		if (error_ != Error::NONE) {
 			return;
@@ -596,6 +672,9 @@ void ComposeSong::settingEdit(const Command& edit, int32_t tick) {
 void ComposeSong::settingPath(uint8_t part, Lane lane, uint16_t setting, const char* path, int32_t length,
                               int32_t tick) {
 	if (error_ != Error::NONE || part == kSongParams) {
+		return;
+	}
+	if (midiPart(part)) {
 		return;
 	}
 	startSettingTrack(part, tick);

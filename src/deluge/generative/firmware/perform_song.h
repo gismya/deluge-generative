@@ -22,6 +22,7 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
+#include "generative/core/midi_routing.h"
 #include "generative/core/palette.h"
 #include "generative/core/pitch.h"
 #include "generative/core/recipe.h"
@@ -41,12 +42,20 @@ namespace deluge::generative::firmware {
 
 /// One part's Output in Perform's song.
 struct PartOutput {
-	Output* output = nullptr; ///< A Kit for Drums and FX, a SoundInstrument otherwise.
+	Output* output = nullptr; ///< A Kit for Drums and FX, a SoundInstrument or MIDIInstrument otherwise.
 	InstrumentClip* clip = nullptr;
 	Drum* drums[kMaxLanesPerPart] = {}; ///< Kit parts: one drum per row, by laneRow().
 	/// The control ranges of the presets the part plays, from their palette entries (spec §11.1): a synth part's at
 	/// 0, an FX lane's synth at its row. Zeroed, as for every sample: the defaults.
 	ControlRanges ranges[kNumFxLanes] = {};
+	/// The MIDI route snapshotted when this part's roster was built (spec §10.8): OFF = internal sound, 1..16 = MIDI
+	/// output channel. A MIDI Kit is still OutputType::KIT, so the Output type alone can't tell.
+	MidiRoute midiRoute;
+	/// Whether this MIDI part sends sound-control CCs (pitched parts + Drums kit-wide; false for FX and non-MIDI).
+	/// Fits in trailing padding after midiRoute so sizeof(PartOutput) stays unchanged.
+	bool midiSendsCcs = false;
+
+	[[nodiscard]] bool isMidi() const { return midiRoute.routed(); }
 
 	/// The ranges of the preset `lane`'s control set moves: a synth part's own (Lane::None) or an FX lane's. A Drums
 	/// lane plays a sample and a Kit's kit-wide set moves the Kit the Generator built: the defaults.
@@ -71,15 +80,18 @@ constexpr int32_t swingSyncLevel(int32_t interval) {
 /// RAM error as it came (spec §10.7). `sounds` are the Recipe's sound picks and `palette` the
 /// genre's palette with any card override over it. `soundsMissing` counts the parts on the default synth and played
 /// lanes left silent, so the caller shows the one warning (spec §10.1, §10.2).
-Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Palette& palette, Song** songOut,
-                       Roster* roster, Chunks& chunks, int32_t* soundsMissing = nullptr);
+Error buildPerformSong(const Recipe& recipe, const SoundPicks& sounds, const Palette& palette,
+                       const PartMidiRoutes& routes, Song** songOut, Roster* roster, Chunks& chunks,
+                       int32_t* soundsMissing = nullptr);
 
-/// Builds part `part`'s Output from `sounds` and links it into `song`, with its empty 1-bar clip, as buildPerformSong()
-/// does for each part. `song` may be the current one, playing: a sound re-roll's preload (spec §10.7) builds the new
-/// Output beside the old one, and links it in one chunk at the end, silent until notes go to it. Reads the card;
-/// runs in a runner job. On failure nothing is left allocated. `soundsMissing` counts what fell back to nothing.
+/// Builds part `part`'s Output from `sounds` (or a MIDI track / MIDI Kit when `route` is routed, spec §10.8) and links
+/// it into `song`, with its empty 1-bar clip, as buildPerformSong() does for each part. `song` may be the current one,
+/// playing: a sound re-roll's preload (spec §10.7) builds the new Output beside the old one, and links it in one chunk
+/// at the end, silent until notes go to it. Reads the card unless `route` is routed; runs in a runner job. On failure
+/// nothing is left allocated. `soundsMissing` counts what fell back to nothing.
 Error buildPartOutput(Song* song, const Genre& genre, int32_t part, const SoundPicks& sounds, const Palette& palette,
-                      PartOutput* out, Chunks& chunks, int32_t* soundsMissing = nullptr);
+                      PartOutput* out, Chunks& chunks, int32_t* soundsMissing = nullptr,
+                      MidiRoute route = MidiRoute::off());
 
 /// How long a Kit row's sample plays, in microseconds: a sample row loads as ONCE or CUT, so it plays its file to the
 /// end. 0 for a row with no sample (none loaded, or an FX lane's synth preset), or no row.

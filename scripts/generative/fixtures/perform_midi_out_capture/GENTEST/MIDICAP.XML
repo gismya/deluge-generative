@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song firmwareVersion="c1.3.0" earliestCompatibleFirmware="4.1.0" xScroll="0" xZoom="96" timePerTimerTick="367" timerTickFraction="0" rootNote="0" inputTickMagnitude="1" swingAmount="0" sessionLayout="0">
+	<modeNotes><modeNote>0</modeNote><modeNote>2</modeNote><modeNote>4</modeNote><modeNote>5</modeNote><modeNote>7</modeNote><modeNote>9</modeNote><modeNote>11</modeNote></modeNotes>
+	<instruments>
+		<midi channel="1" />
+	</instruments>
+	<sessionClips>
+		<instrumentClip midiChannel="1" isPlaying="1" length="192" beingEdited="1">
+			<noteRows>
+				<noteRow y="36" noteDataWithSplitProb="0x000000000000000C644014000000000000180000000C644014000000000000300000000C644014000000000000480000000C644014000000000000600000000C644014000000000000780000000C644014000000000000900000000C644014000000000000A80000000C644014000000" />
+				<noteRow y="48" noteDataWithSplitProb="0x0000000C0000000C504014000000000000240000000C5040140000000000003C0000000C504014000000000000540000000C5040140000000000006C0000000C504014000000000000840000000C5040140000000000009C0000000C504014000000000000B40000000C504014000000" />
+			</noteRows>
+		</instrumentClip>
+	</sessionClips>
+</song>

@@ -127,9 +127,18 @@ void composePartTitle(const PartTitleInput& in, OledScreen& out) {
 	    std::min<int32_t>(static_cast<int32_t>(sizeof(out.sound)) - 1, kQueueLineChars - 1 - length(out.take));
 	const PartSpec& part = in.genre->parts[in.part];
 	Text sound(std::span<char>(out.sound, static_cast<size_t>(room) + 1));
-	sound.add(part.name);
-	if (part.lanes.empty()) {
-		sound.add(" ").add(name, nameLength);
+	if (in.midiRoute.routed()) {
+		// Keep " MIDI CH n" whole, cutting the part's name if needed so the channel number is never lost.
+		char tag[16];
+		Text(tag).add(" MIDI CH ").add(static_cast<int32_t>(in.midiRoute.uiChannel()));
+		const int32_t nameRoom = std::max<int32_t>(0, room - length(tag));
+		sound.add(part.name, nameRoom).add(tag);
+	}
+	else {
+		sound.add(part.name);
+		if (part.lanes.empty()) {
+			sound.add(" ").add(name, nameLength);
+		}
 	}
 }
 

@@ -63,6 +63,12 @@ user's standing rules: follow them without asking again. Where this differs from
    A new probe script gets a `# covers:` line of the paths it checks (`scripts/generative/covers.py`).
 5. Hardware runs, when the ticket needs them: the `deluge-hardware-test` skill. A hand-written song or card fixture
    runs in delugemu before it goes on the Deluge (#448's fixture froze the device with E410).
+   A change that adds or alters an OLED screen (a menu, a popup, a Perform or Compose screen) puts a picture of
+   each one in the PR, so the user can confirm it without a Deluge: `screenshot NAME` lines in the probe script that
+   reaches those screens (they write NAME.png in `$DELUGE_SCREENSHOTS`, see `run_script()` in `deluge_probe.py`),
+   run in delugemu, then a **Screens to confirm** section in the PR body that names each and what to check, with
+   the images attached: `gh pr edit <n> --body-file BODY --attach 'NAME.png#what it shows'` (a `![...](NAME.png)`
+   in BODY is replaced by the uploaded image).
 6. Write `notes/<ticket>.md`, short: where the code lives, seams later tickets extend, what's deferred, choices the
    spec left open, human checks.
 7. Report: PR URL, branch and head SHA, tickets done, the CI run (URL and state), checks run with results (the

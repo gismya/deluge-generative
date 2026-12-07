@@ -290,6 +290,8 @@ private:
 	/// An Arc map cell's colour now, blinking included.
 	[[nodiscard]] RGB arcMapColour(const deluge::generative::perform::ArcMapCell& cell, bool blinkOff) const;
 
+	/// Whether `part` in the playing roster is routed to MIDI (spec §10.8).
+	[[nodiscard]] static bool partIsMidi(int32_t part);
 	/// Whether the gold knobs are on F8, Perform's macro page.
 	[[nodiscard]] bool onMacroPage() const;
 	/// The macro a gold knob turns on F8's current set: the upper knob Energy or Complexity, the lower Density or
@@ -391,6 +393,9 @@ private:
 	bool secondMacroSet_ = false;
 	/// The part whose F7 was pressed again, so its knobs are on Thin / Drive while it's focused on F7; -1 for none.
 	int32_t thinDrivePart_ = -1;
+	/// A focused MIDI part on F8 (Part bias, spec §10.8): activeModControllableModelStack stays unbound so knobMode()
+	/// is null, and this tracks F8 for that part; -1 when not on F8 or not on a MIDI part.
+	int32_t midiMacroPart_ = -1;
 
 	Page page_ = Page::Song;
 	/// When the CLIP page's faders were last composed (audioSampleTimer): the live values move with every ramp, so

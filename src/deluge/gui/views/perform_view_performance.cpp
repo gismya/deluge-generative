@@ -31,16 +31,17 @@ namespace {
 
 /// Runs `act` with the knobs' mod controllable on the song. Stock's pads set a param, and start and end stutter, only
 /// through it, and its layout reads stutter's options there, as stock's own view keeps it on the song. Song FX act on
-/// the whole mix whatever is focused (spec §13.5): with a part's clip on the knobs (`clip`), they move to the song for
-/// `act` and back after it.
+/// the whole mix whatever is focused (spec §13.5): with a part's clip on the knobs, they move to the song for `act`
+/// and back after it.
 template <typename Act>
-void onSong(InstrumentClip* clip, Act act) {
-	if (clip != nullptr) {
+void onSong(Act act) {
+	TimelineCounter* const prev = view.activeModControllableModelStack.getTimelineCounterAllowNull();
+	if (prev != currentSong) {
 		view.setActiveModControllableTimelineCounter(currentSong, false);
 	}
 	act();
-	if (clip != nullptr) {
-		view.setActiveModControllableTimelineCounter(clip, false);
+	if (prev != currentSong) {
+		view.setActiveModControllableTimelineCounter(prev, false);
 	}
 }
 
@@ -62,7 +63,7 @@ void PerformView::enterPerformancePage() {
 	}
 	performanceView.defaultEditingMode = false;
 	performanceView.editingParam = false;
-	onSong(partClip(focusedPart()), [] {
+	onSong([] {
 		performanceView.loadPerformanceViewLayout(); // reads the card the first time since power-on
 	});
 	updateKnobIndicators();
@@ -81,8 +82,8 @@ void PerformView::performancePadAction(int32_t x, int32_t y, bool on) {
 	else {
 		stockHeld_[x] &= static_cast<uint8_t>(~bit);
 	}
-	InstrumentClip* clip = partClip(focusedPart());
-	onSong(clip, [&] {
+	const bool hadPart = focusedPart() >= 0;
+	onSong([&] {
 		performanceView.padAction(x, y, on ? 1 : 0);
 		if (on && performanceView.lastPadPress.isActive && performanceView.lastPadPress.xDisplay == x) {
 			// Stock's view shows the value on its OLED; over Perform's screen it is the knob popup.
@@ -91,7 +92,7 @@ void PerformView::performancePadAction(int32_t x, int32_t y, bool on) {
 			                                 performanceView.fxPress[x].currentKnobPosition);
 		}
 	});
-	if (clip != nullptr) {
+	if (hadPart) {
 		updateKnobIndicators();
 	}
 	TEST_EVENT("gen_performance_pad x=%ld y=%ld %s value=%ld held=%d", static_cast<long>(x), static_cast<long>(y),
