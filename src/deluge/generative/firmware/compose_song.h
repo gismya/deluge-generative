@@ -52,9 +52,10 @@ public:
 
 class ComposeSong final : public compose::SongWriter {
 public:
-	/// Before the driver's begin(): the private song and the roster buildPerformSong() made for it. Binds the parts'
-	/// sound controls (soundControls, which only Perform uses otherwise) for the automation.
-	void prepare(Song* song, Roster& roster, const Genre& genre);
+	/// Before the driver's begin(): the private song, the roster buildPerformSong() made for it, and the sound-control
+	/// CC map snapshot (Compose: taken at start; Capture: from the piece header). Binds the parts' sound controls
+	/// (soundControls, which only Perform uses otherwise) for the automation.
+	void prepare(Song* song, Roster& roster, const Genre& genre, const MidiCcMap& midiCcs);
 	/// Capture (spec §17.6), after prepare(): the piece's header (for restoring header snapshots on setting-triggered
 	/// new tracks), its picks, and its genre's palette, for new tracks which read the card through `chunks`; `host`
 	/// hears of splits.
@@ -178,6 +179,7 @@ private:
 	Song* song_ = nullptr;
 	Roster* roster_ = nullptr;
 	const Genre* genre_ = nullptr;
+	MidiCcMap midiCcs_; ///< Sound-control CC map for pitched MIDI tracks (spec §10.8, §15.6).
 	Error error_ = Error::NONE;
 	uint32_t notes_ = 0;
 	uint32_t nodes_ = 0;

@@ -184,13 +184,14 @@ otherwise.
   to `setNonAudioInstrument()` and `SYNTH`/`KIT` to `setAudioInstrument()` with params cloned, no automation) and
   `SoundControls::moveToClip()` (homes kept); a new track is `buildPartOutput()` from the re-roll's picks (card reads
   inside the replay, yielding through the job's `Chunks`) and `rebindPart()`. MIDI parts (#583, #586) pass snapshotted
-  routes in `ComposeJob` (`midiRouting.routing().routesFor()`) and `PieceStart::midiRoutes` in `CaptureJob`;
+  routes and CC maps in `ComposeJob` (`midiRouting.routing().routesFor()`, `midiRouting.routing().ccs`) and
+  `PieceStart::{midiRoutes,midiCcs}` in `CaptureJob` (passed into `ComposeSong::prepare()`);
   `ComposeSong` skips `newTrack()`/`startSettingTrack()`/`settingEdit()`/`settingPath()` on `isMidi()` parts, and
   `end()` guards `performInitialPatching()` on `OutputType::SYNTH`. For pitched MIDI tracks (`OutputType::MIDI_OUT`,
-  which own a stock `MIDIParamCollection`), `ComposeSong::node()` and `base()` write mapped controls from
-  `midiRouting.routing().ccs` (`ownsControl()` resolves duplicate CC assignments so only the first control in
-  `SoundControl` order writes to a `MIDIParam`) via `midiCcToAutoParam()` (`(cc - 64) << 25`, round-tripping through
-  stock `MIDIParamCollection::autoparamValueToCC()` + 64, including CC 1 mod wheel); Kit MIDI clips have no stock
+  which own a stock `MIDIParamCollection`), `ComposeSong::node()` and `base()` write mapped controls from `midiCcs_`
+  (`ownsControl()` resolves duplicate CC assignments so only the first control in `SoundControl` order writes to a
+  `MIDIParam`) via `midiCcToAutoParam()` (`(cc - 64) << 25`, round-tripping through stock
+  `MIDIParamCollection::autoparamValueToCC()` + 64, including CC 1 mod wheel); Kit MIDI clips have no stock
   `MIDIParamCollection`, so they write no `<midiParams>`. `midi_out_songs_emu.py` verifies saved Compose and
   Capture MIDI XMLs off its card clone (`golden_song.capture_song_summary()` keys `<midi>` by `(tag, channel, suffix)`
   and `check_midi_clip_cc_automation()` checks `<midiParams>`).

@@ -145,23 +145,11 @@ void PerformAdapter::reportLog(bool stopped) const {
 }
 #endif
 
-uint16_t PerformAdapter::routedMidiChannels() const {
+uint16_t PerformAdapter::routedMidiChannels(bool ccOnly) const {
 	uint16_t channels = 0;
 	for (const Roster* roster : {&sink_.roster, &sink_.outgoing}) {
 		for (const PartOutput& part : roster->parts) {
-			if (part.isMidi()) {
-				channels |= static_cast<uint16_t>(1U << part.midiRoute.stockChannel());
-			}
-		}
-	}
-	return channels;
-}
-
-uint16_t PerformAdapter::routedMidiCcChannels() const {
-	uint16_t channels = 0;
-	for (const Roster* roster : {&sink_.roster, &sink_.outgoing}) {
-		for (const PartOutput& part : roster->parts) {
-			if (part.midiSendsCcs) {
+			if (ccOnly ? part.midiSendsCcs : part.isMidi()) {
 				channels |= static_cast<uint16_t>(1U << part.midiRoute.stockChannel());
 			}
 		}
@@ -170,39 +158,26 @@ uint16_t PerformAdapter::routedMidiCcChannels() const {
 }
 
 void PerformAdapter::dropSong() {
-	// Only on leaving Perform does each routed channel of the playing and outgoing rosters get its mapped CCs reset to
-	// 64 once (for parts with controls) followed by All Notes Off (CC 123), once per channel (spec §10.8). Stop, flush
-	// and drain sent per-note note-offs only.
-	const uint16_t channels = leaveMidiChannels_ | routedMidiChannels();
-	const uint16_t ccChannels = leaveMidiCcChannels_ | routedMidiCcChannels();
+	// Only on leaving Perform does each routed channel of the playing and outgoing rosters get its owned mapped CCs
+	// reset to 64 once (for parts with controls) followed by All Notes Off (CC 123), once per channel (spec §10.8).
+	// Stop, flush and drain sent per-note note-offs only.
+	const uint16_t channels = leaveMidiChannels_ | routedMidiChannels(false);
+	const uint16_t ccChannels = leaveMidiCcChannels_ | routedMidiChannels(true);
 	leaveMidiChannels_ = 0;
 	leaveMidiCcChannels_ = 0;
-	if (ccChannels != 0) {
-		const MidiCcMap ccs = midiRouting.routing().ccs;
-		uint8_t resetCcs[kNumSoundControls];
-		int32_t resetCount = 0;
-		for (int32_t c = 0; c < kNumSoundControls; c++) {
-			const MidiCc cc = ccs.cc(static_cast<SoundControl>(c));
-			if (cc.mapped() && std::find(resetCcs, resetCcs + resetCount, cc.ccNumber()) == resetCcs + resetCount) {
-				resetCcs[resetCount++] = cc.ccNumber();
-			}
-		}
-		for (int32_t ch = 0; ch < 16; ch++) {
-			if ((ccChannels & (1U << ch)) != 0) {
-				for (int32_t i = 0; i < resetCount; i++) {
-					midiEngine.sendCC(MIDISource{}, ch, resetCcs[i], perform::kMidiCcHome, kMIDIOutputFilterNoMPE);
+	const MidiCcMap ccs = midiRouting.routing().ccs;
+	for (int32_t ch = 0; ch < 16; ch++) {
+		if ((ccChannels & (1U << ch)) != 0) {
+			for (int32_t c = 0; c < kNumSoundControls; c++) {
+				const auto control = static_cast<SoundControl>(c);
+				if (ccs.ownsControl(control)) {
+					midiEngine.sendCC(MIDISource{}, ch, ccs.cc(control).ccNumber(), perform::kMidiCcHome,
+					                  kMIDIOutputFilterNoMPE);
 				}
 			}
-			if ((channels & (1U << ch)) != 0) {
-				midiEngine.sendAllNotesOff(MIDISource{}, ch, kMIDIOutputFilterNoMPE);
-			}
 		}
-	}
-	else {
-		for (int32_t ch = 0; ch < 16; ch++) {
-			if ((channels & (1U << ch)) != 0) {
-				midiEngine.sendAllNotesOff(MIDISource{}, ch, kMIDIOutputFilterNoMPE);
-			}
+		if ((channels & (1U << ch)) != 0) {
+			midiEngine.sendAllNotesOff(MIDISource{}, ch, kMIDIOutputFilterNoMPE);
 		}
 	}
 	soundControls.forget();

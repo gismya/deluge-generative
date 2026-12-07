@@ -158,8 +158,8 @@ struct MidiCcMap {
 	constexpr void resetDefaults() { xorDefault = {}; }
 	[[nodiscard]] constexpr bool isDefault() const { return xorDefault == std::array<uint8_t, kNumSoundControls>{}; }
 
-	/// Compose/Capture: true when `control` is mapped and no earlier SoundControl maps to the same CC number, so two
-	/// lanes never interleave nodes on one MIDIParam.
+	/// True when `control` is mapped and no earlier SoundControl maps to the same CC number (first-control-owns rule,
+	/// spec §10.8): used in Perform, the PART page, leave reset, Compose, and Capture.
 	[[nodiscard]] constexpr bool ownsControl(SoundControl control) const {
 		const MidiCc mine = cc(control);
 		if (!mine.mapped()) {
@@ -242,6 +242,9 @@ struct MidiRouting {
 
 /// Writes 0..119 into `out` as decimal digits, null-terminated (no libc stdio).
 void formatMidiCcNumber(uint8_t cc, char (&out)[4]);
+
+/// Formats `cc` as decimal 0..119 in `out`, or returns `"off"` when unmapped.
+[[nodiscard]] const char* formatMidiCcValue(MidiCc cc, char (&out)[4]);
 
 /// Fixed MIDI note for a Drums or FX Kit lane (spec §10.8): General MIDI drum map for Drums, white keys from middle C
 /// for FX. Returns -1 for Lane::None or out of range.

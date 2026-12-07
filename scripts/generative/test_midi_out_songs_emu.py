@@ -260,6 +260,15 @@ class VerifyComposeSongs(unittest.TestCase):
         )
         self.assertFalse(results[0][1])
 
+        # Post-leave live CC 71 instead of header CC 74 fails.
+        wrong_cc = good.replace("<cc>74</cc>", "<cc>71</cc>")
+        results = []
+        mod.verify_capture_song(
+            FakeFat({mod.CAPTURE_SONG: wrong_cc}),
+            lambda name, ok: results.append((name, ok)),
+        )
+        self.assertFalse(results[0][1])
+
         # Post-leave ch 6 instead of header ch 2 fails.
         wrong = good.replace('channel="1"', 'channel="5"').replace(
             'midiChannel="1"', 'midiChannel="5"'

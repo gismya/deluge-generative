@@ -462,8 +462,8 @@ void PerformAdapter::leave(LeaveEnded ended, perform::LeaveOption keep) {
 	}
 	// Snapshot routed channels before endPlayback() can commit a queued transition and retire the old roster
 	// (spec §10.8: each routed channel gets mapped CCs reset to 64 and CC 123 once on leave).
-	leaveMidiChannels_ = routedMidiChannels();
-	leaveMidiCcChannels_ = routedMidiCcChannels();
+	leaveMidiChannels_ = routedMidiChannels(false);
+	leaveMidiCcChannels_ = routedMidiChannels(true);
 	if (playbackHandler.playbackState) {
 		playbackHandler.endPlayback(); // the view's playbackEnded() stops the piece
 	}

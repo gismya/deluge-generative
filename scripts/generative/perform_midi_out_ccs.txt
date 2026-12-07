@@ -131,7 +131,8 @@ expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
 expect event gen_midi_part part=3 ch=6 kit=1 since=mark within=10
 
-# Start in Groove (SHIFT+PLAY): initial mapped CCs go out once at 64 on ch 10 & ch 2; OFF (75) and FX (ch 6) send none.
+# Start in Groove (SHIFT+PLAY): initial mapped CCs go out once at 64 on ch 10 & ch 2 BEFORE step 0's notes;
+# OFF (75) and FX (ch 6) send none. Sequential expects (no since=mark after the first) prove every CC precedes note_on.
 midi_clear
 mark now
 button SHIFT down
@@ -145,15 +146,16 @@ expect playing=true within=5
 expect event gen_section GROOVE 0 within=10
 
 expect midi cc ch=10 cc=74 val=64 since=mark within=10
-expect midi cc ch=10 cc=72 val=64 since=mark within=5
-expect midi cc ch=10 cc=76 val=64 since=mark within=5
-expect midi cc ch=10 cc=91 val=64 since=mark within=5
-expect midi cc ch=10 cc=1 val=64 since=mark within=5
-expect midi cc ch=2 cc=74 val=64 since=mark within=5
-expect midi cc ch=2 cc=72 val=64 since=mark within=5
-expect midi cc ch=2 cc=76 val=64 since=mark within=5
-expect midi cc ch=2 cc=91 val=64 since=mark within=5
-expect midi cc ch=2 cc=1 val=64 since=mark within=5
+expect midi cc ch=10 cc=72 val=64 within=5
+expect midi cc ch=10 cc=76 val=64 within=5
+expect midi cc ch=10 cc=91 val=64 within=5
+expect midi cc ch=10 cc=1 val=64 within=5
+expect midi cc ch=2 cc=74 val=64 within=5
+expect midi cc ch=2 cc=72 val=64 within=5
+expect midi cc ch=2 cc=76 val=64 within=5
+expect midi cc ch=2 cc=91 val=64 within=5
+expect midi cc ch=2 cc=1 val=64 within=5
+expect midi note_on ch=10 note=36 within=5
 expect no_midi cc ch=10 cc=75 since=mark within=0.5
 expect no_midi cc ch=2 cc=75 since=mark within=0.5
 expect no_midi cc ch=6 since=mark within=0.5
@@ -214,6 +216,29 @@ screenshot midi_out_part_live_bars
 midi_clear
 expect no_midi cc ch=2 cc=74 within=1
 
+# ---- 4b. Mid-play remap: unmapping Brightness clears its bar, remapping to CC 71 sends live 96 & PART bar agrees ----
+midi_clear
+mark now
+midi_out cc brightness off
+expect event gen_midi_out_cc brightness=off decay=72 drive=76 space=91 wobble=1 thin=off since=mark within=5
+expect event gen_part_midi_bars part=1 bri=-99 dec=-32 dri=32 spa=-32 wob=0 thi=-99 since=mark within=5
+expect no_midi cc ch=2 cc=74 since=mark within=0.5
+
+midi_clear
+mark now
+midi_out cc brightness 71
+expect event gen_midi_out_cc brightness=71 decay=72 drive=76 space=91 wobble=1 thin=off since=mark within=5
+expect midi cc ch=2 cc=71 val=96 since=mark within=5
+expect midi cc ch=10 cc=71 val=96 since=mark within=5
+expect event gen_part_midi_bars part=1 bri=32 dec=-32 dri=32 spa=-32 wob=0 thi=-99 since=mark within=5
+
+# Direct remap mid-play (71 -> 74) also sends live 96 on the new CC on the next tick.
+midi_clear
+mark now
+midi_out cc brightness 74
+expect event gen_midi_out_cc brightness=74 decay=72 drive=76 space=91 wobble=1 thin=off since=mark within=5
+expect midi cc ch=2 cc=74 val=96 since=mark within=5
+
 # Return Energy to default (-8 detents = -800 units -> 1600 -> CC 64) before forcing Break so Throw spikes Space to 127.
 midi_clear
 mark now
@@ -231,6 +256,48 @@ pad 17 6 up
 expect midi cc ch=2 cc=91 val=127 within=25
 expect no_midi cc ch=2 cc=91 val=127 within=0.5
 expect event gen_section BREAK 0 since=mark within=25
+
+# ---- 5b. Shared CC (first-control-owns rule): map Decay -> 74 (same as Brightness) ----
+# Stop, share CC 74 between Brightness and Decay, start in Groove: CC 74 goes out ONCE at step 0, Decay bar stays empty,
+# and raising Energy sends Brightness's value (96), never Decay's (32).
+button PLAY down
+wait 50
+button PLAY up
+expect playing=false within=5
+
+mark now
+midi_out cc decay 74
+expect event gen_midi_out_cc brightness=74 decay=74 drive=76 space=91 wobble=1 thin=off since=mark within=5
+expect event gen_part_midi_bars part=1 bri=0 dec=-99 dri=0 spa=0 wob=0 thi=-99 since=mark within=5
+
+midi_clear
+mark now
+button SHIFT down
+wait 50
+button PLAY down
+wait 50
+button PLAY up
+wait 50
+button SHIFT up
+expect playing=true within=5
+expect event gen_section GROOVE 0 since=mark within=10
+expect midi cc ch=2 cc=74 val=64 since=mark within=10
+expect no_midi cc ch=2 cc=74 within=0.5
+
+midi_clear
+mark now
+encoder 4 8 fast
+expect event /^gen_macro_landed macro=0 units=2400 / since=mark within=10
+expect midi cc ch=2 cc=74 val=96 since=mark within=10
+expect no_midi cc ch=2 cc=74 val=32 since=mark within=0.5
+expect no_midi cc ch=2 cc=74 within=0.5
+expect event gen_part_midi_bars part=1 bri=32 dec=-99 dri=32 spa=-32 wob=0 thi=-99 since=mark within=5
+
+# Restore Decay to 72 and Energy to default before leaving.
+midi_out cc decay 72
+expect event gen_midi_out_cc brightness=74 decay=72 drive=76 space=91 wobble=1 thin=off within=5
+encoder 4 -8 fast
+expect event /^gen_macro_landed macro=0 units=1600 / within=10
 
 # ---- 6. Leaving Perform resets each mapped CC to 64 once before CC 123 (never OFF CC 75, never on FX ch 6) ----
 midi_clear

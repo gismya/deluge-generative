@@ -132,6 +132,14 @@ void formatMidiCcNumber(uint8_t cc, char (&out)[4]) {
 	out[i] = '\0';
 }
 
+const char* formatMidiCcValue(MidiCc cc, char (&out)[4]) {
+	if (!cc.mapped()) {
+		return "off";
+	}
+	formatMidiCcNumber(cc.ccNumber(), out);
+	return out;
+}
+
 void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing) {
 	writer.openTag(kMidiRoutingTag);
 	writer.endAttributes();
@@ -154,14 +162,9 @@ void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing) {
 			continue;
 		}
 		char num[4];
-		const char* value = "off";
-		if (cc.mapped()) {
-			formatMidiCcNumber(cc.ccNumber(), num);
-			value = num;
-		}
 		writer.openTag("cc");
 		writer.attribute("control", midiCcControlName(control));
-		writer.attribute("number", value);
+		writer.attribute("number", formatMidiCcValue(cc, num));
 		writer.closeEmptyTag();
 	}
 	writer.closeTag(kMidiRoutingTag);

@@ -1463,13 +1463,8 @@ void reportMidiOutCc() {
 		const auto control = static_cast<SoundControl>(c);
 		const MidiCc cc = ccs.cc(control);
 		char num[4];
-		const char* value = "off";
-		if (cc.mapped()) {
-			formatMidiCcNumber(cc.ccNumber(), num);
-			value = num;
-		}
 		int n = snprintf(buf + used, sizeof(buf) - used, "%s%s=%s", used == 0 ? "" : " ", midiCcControlName(control),
-		                 value);
+		                 formatMidiCcValue(cc, num));
 		if (n > 0 && static_cast<size_t>(n) < sizeof(buf) - used) {
 			used += static_cast<size_t>(n);
 		}

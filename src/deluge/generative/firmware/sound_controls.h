@@ -73,8 +73,11 @@ public:
 	/// Perform (spec §10.8): sends any pending MIDI sound-control CCs whose 7-bit value changed since last sent,
 	/// coalesced at most once per control per step (called before NoteOn on that step and at tick end).
 	void flushMidiCcs();
-	/// The live 7-bit CC value (0..127) of `control` on MIDI part `part` (64 while stopped or unbound), for the PART
-	/// page bars (spec §10.8).
+	/// Called when the device's sound-control CC map changes while playing (spec §10.8): marks active MIDI sets dirty
+	/// so newly mapped or remapped controls send their current value on the next tick.
+	void midiCcMapChanged();
+	/// The 7-bit CC value (0..127) last sent on `control`'s current owned CC for MIDI part `part` (64 while stopped,
+	/// unbound, shadowed, or before a send on the current CC), for the PART page bars (spec §10.8).
 	[[nodiscard]] uint8_t midiLiveValue(int32_t part, SoundControl control) const;
 	/// Stop, the piece's end or leaving: every param the controls moved goes back to its home at once.
 	void restoreHomes();

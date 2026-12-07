@@ -178,16 +178,29 @@ void SoundControls::begin(const Roster& roster, const Genre& genre) {
 
 void SoundControls::bindMidiPart(const Roster& roster, int32_t part) {
 	const PartOutput& out = roster.parts[part];
-	if (!out.midiSendsCcs || midiSetCount_ >= kMaxParts) {
+	if (!out.midiSendsCcs) {
 		return;
+	}
+	MidiSet* slot = nullptr;
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		if (midiSets_[i].part == part) {
+			slot = &midiSets_[i];
+			break;
+		}
+	}
+	if (slot == nullptr) {
+		if (midiSetCount_ >= kMaxParts) {
+			return;
+		}
+		slot = &midiSets_[midiSetCount_++];
 	}
 	MidiSet set{};
 	set.part = static_cast<uint8_t>(part);
 	set.channel = static_cast<int8_t>(out.midiRoute.stockChannel());
 	std::fill_n(set.lastSentCc, kNumSoundControls, MidiCc::kOff);
-	// Every mapped CC sends once at step 0 with its initial value (spec §10.8).
+	// Every owned mapped CC sends once at step 0 with its initial value (spec §10.8).
 	set.dirtyMask = static_cast<uint8_t>((1U << kNumSoundControls) - 1U);
-	midiSets_[midiSetCount_++] = set;
+	*slot = set;
 	midiDirty_ |= kMidiDirtyActive;
 }
 
@@ -300,6 +313,13 @@ void SoundControls::rebindPart(const Roster& roster, const Genre& genre, int32_t
 	}
 	setCount_ = sets;
 	boundCount_ = bound;
+	int32_t midiSets = 0;
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		if (midiSets_[i].part != part) {
+			midiSets_[midiSets++] = midiSets_[i];
+		}
+	}
+	midiSetCount_ = midiSets;
 	// The new sound's homes are its preset's, and each control plays the offset it had on the old one (spec §11.6).
 	const int32_t firstNew = setCount_;
 	bindPart(roster, genre, part);
@@ -667,18 +687,37 @@ void SoundControls::flushMidiSets(MidiSet* sets, int32_t count, bool skipOwned) 
 			if ((mask & (1U << c)) == 0) {
 				continue;
 			}
-			const MidiCc cc = ccs.cc(static_cast<SoundControl>(c));
-			if (!cc.mapped()) {
+			const auto control = static_cast<SoundControl>(c);
+			if (!ccs.ownsControl(control)) {
 				set.lastSentCc[c] = MidiCc::kOff;
 				continue;
 			}
+			const uint8_t ccNum = ccs.cc(control).ccNumber();
 			const uint8_t val = perform::midiCcValue(set.offset[c]);
-			if (set.lastSentCc[c] == cc.ccNumber() && set.lastSentVal[c] == val) {
+			if (set.lastSentCc[c] == ccNum && set.lastSentVal[c] == val) {
 				continue;
 			}
-			midiEngine.sendCC(MIDISource{}, set.channel, cc.ccNumber(), val, kMIDIOutputFilterNoMPE);
-			set.lastSentCc[c] = cc.ccNumber();
+			midiEngine.sendCC(MIDISource{}, set.channel, ccNum, val, kMIDIOutputFilterNoMPE);
+			set.lastSentCc[c] = ccNum;
 			set.lastSentVal[c] = val;
+		}
+	}
+}
+
+void SoundControls::midiCcMapChanged() {
+	if (midiSetCount_ > 0) {
+		constexpr auto kAll = static_cast<uint8_t>((1U << kNumSoundControls) - 1U);
+		for (int32_t i = 0; i < midiSetCount_; i++) {
+			midiSets_[i].dirtyMask = kAll;
+		}
+		midiDirty_ |= kMidiDirtyActive;
+	}
+	constexpr auto kSpace = static_cast<int32_t>(SoundControl::Space);
+	constexpr auto kSpaceBit = static_cast<uint8_t>(1U << kSpace);
+	for (int32_t i = 0; i < outgoingMidiSetCount_; i++) {
+		if (outgoingMidiSets_[i].lastSentCc[kSpace] != MidiCc::kOff) {
+			outgoingMidiSets_[i].dirtyMask |= kSpaceBit;
+			midiDirty_ |= kMidiDirtyOutgoing;
 		}
 	}
 }
@@ -698,9 +737,15 @@ void SoundControls::flushMidiCcs() {
 }
 
 uint8_t SoundControls::midiLiveValue(int32_t part, SoundControl control) const {
+	const MidiCcMap& ccs = midiRouting.routing().ccs;
+	if (!ccs.ownsControl(control)) {
+		return perform::kMidiCcHome;
+	}
+	const uint8_t ccNum = ccs.cc(control).ccNumber();
+	const auto c = static_cast<int32_t>(control);
 	for (int32_t i = 0; i < midiSetCount_; i++) {
 		if (midiSets_[i].part == part) {
-			return perform::midiCcValue(midiSets_[i].offset[static_cast<int32_t>(control)]);
+			return midiSets_[i].lastSentCc[c] == ccNum ? midiSets_[i].lastSentVal[c] : perform::kMidiCcHome;
 		}
 	}
 	return perform::kMidiCcHome;

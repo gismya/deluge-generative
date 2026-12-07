@@ -23,6 +23,7 @@
 #include "generative/firmware/card_text.h"
 #include "generative/firmware/recipe_files.h"
 #include "generative/firmware/runner.h"
+#include "generative/firmware/sound_controls.h"
 #include "gui/menu_item/generative/midi_out_menu.h"
 #include "hid/display/display.h"
 #include "io/midi/test_port.h"
@@ -142,6 +143,7 @@ bool MidiRoutingStore::setCc(SoundControl control, MidiCc cc) {
 	}
 	routing_.ccs.set(control, normalized);
 	dirty_ = true;
+	soundControls.midiCcMapChanged();
 	return true;
 }
 
@@ -189,12 +191,14 @@ void MidiRoutingStore::setCcForTest(SoundControl control, MidiCc cc) {
 	ensureLoaded();
 	loaded_ = true;
 	routing_.ccs.set(control, cc);
+	soundControls.midiCcMapChanged();
 }
 
 void MidiRoutingStore::resetCcsForTest() {
 	ensureLoaded();
 	loaded_ = true;
 	routing_.ccs.resetDefaults();
+	soundControls.midiCcMapChanged();
 }
 
 void MidiRoutingStore::clearForTest() {

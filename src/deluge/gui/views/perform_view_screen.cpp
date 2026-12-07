@@ -292,7 +292,7 @@ void PerformView::compose(Screen& screen) {
 				const MidiCcMap& ccs = firmware::midiRouting.routing().ccs;
 				for (int32_t c = 0; c < kNumSoundControls; c++) {
 					const auto control = static_cast<SoundControl>(c);
-					if (ccs.cc(control).mapped()) {
+					if (ccs.ownsControl(control)) {
 						in.levels[c].has = true;
 						in.levels[c].home = perform::midiCcToKnobPos(perform::kMidiCcHome);
 						in.levels[c].live =

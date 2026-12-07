@@ -18,7 +18,6 @@
 #include "generative/firmware/compose_song.h"
 #include "generative/core/output_settings.h"
 #include "generative/firmware/log_header.h"
-#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/settings_tracker.h"
 #include "generative/firmware/sound_controls.h"
 #include "generative/perform/riser_timing.h"
@@ -54,10 +53,11 @@ void flagAutomated(ParamManager& manager, int32_t collection, int32_t slot) {
 
 } // namespace
 
-void ComposeSong::prepare(Song* song, Roster& roster, const Genre& genre) {
+void ComposeSong::prepare(Song* song, Roster& roster, const Genre& genre, const MidiCcMap& midiCcs) {
 	song_ = song;
 	roster_ = &roster;
 	genre_ = &genre;
+	midiCcs_ = midiCcs;
 	error_ = Error::NONE;
 	notes_ = 0;
 	nodes_ = 0;
@@ -159,11 +159,10 @@ MIDIParamCollection* ComposeSong::midiCollectionFor(const compose::Automated& au
 	if (part.output == nullptr || part.clip == nullptr || part.output->type != OutputType::MIDI_OUT) {
 		return nullptr; // stock Kit clips hold no MIDIParamCollection
 	}
-	const MidiCcMap& ccs = midiRouting.routing().ccs;
-	if (!ccs.ownsControl(automated.control)) {
+	if (!midiCcs_.ownsControl(automated.control)) {
 		return nullptr;
 	}
-	ccOut = ccs.cc(automated.control).ccNumber();
+	ccOut = midiCcs_.cc(automated.control).ccNumber();
 	return part.clip->paramManager.getMIDIParamCollection();
 }
 
@@ -307,10 +306,15 @@ void ComposeSong::base(const compose::Automated& automated, int16_t value) {
 			return;
 		}
 		const int32_t paramVal = perform::midiCcToAutoParam(perform::midiCcValue(value));
-		MIDIParam* midiParam = collection->params.getOrCreateParamFromCC(cc, 0, paramVal != 0);
-		if (midiParam != nullptr) {
-			midiParam->param.setCurrentValueBasicForSetup(paramVal);
+		const bool allowCreation = paramVal != 0;
+		MIDIParam* midiParam = collection->params.getOrCreateParamFromCC(cc, 0, allowCreation);
+		if (midiParam == nullptr) {
+			if (allowCreation) {
+				fail(Error::INSUFFICIENT_RAM);
+			}
+			return;
 		}
+		midiParam->param.setCurrentValueBasicForSetup(paramVal);
 		return;
 	}
 	soundControls.writeBase(automated.part, automated.lane, automated.control, automated.extra, value);

@@ -85,6 +85,8 @@ public:
 	void pieceOpening() override;
 	/// Each part's MIDI route as the playing roster was built (spec §10.8, §17.2).
 	[[nodiscard]] PartMidiRoutes pieceMidiRoutes() const override;
+	/// The sound-control CC map when the piece opens (spec §10.8, §17.2).
+	[[nodiscard]] MidiCcMap pieceMidiCcs() const override;
 	/// The piece's header: the Current Recipe's picks, and the params of the song and of each part edited since they
 	/// loaded (spec §17.2).
 	void logPieceHeader(SteeringLog& log) override;
@@ -336,10 +338,9 @@ private:
 	void freeBlocks();
 	/// Swaps Perform's built song in, stopped (spec §14.3).
 	void swapIn(Song* song, const Roster& roster);
-	/// Bitmask of stock MIDI channels (0..15) routed in the playing and outgoing rosters.
-	[[nodiscard]] uint16_t routedMidiChannels() const;
-	/// Bitmask of stock MIDI channels (0..15) routed to MIDI parts that send sound-control CCs (pitched + Drums).
-	[[nodiscard]] uint16_t routedMidiCcChannels() const;
+	/// Bitmask of stock MIDI channels (0..15) routed in the playing and outgoing rosters; when `ccOnly`, only parts
+	/// that send sound-control CCs (pitched + Drums).
+	[[nodiscard]] uint16_t routedMidiChannels(bool ccOnly = false) const;
 	/// Forgets Perform's song, roster and Generator, as the teardown starts.
 	void dropSong();
 	/// The teardown's task couldn't start: Perform's song is still whole and current, and Perform carries on.

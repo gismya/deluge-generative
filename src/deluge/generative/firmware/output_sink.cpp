@@ -20,6 +20,7 @@
 
 #include "generative/firmware/adapter_timing.h"
 #include "generative/firmware/log_header.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_adapter.h"
 #include "generative/firmware/settings_tracker.h"
 #include "generative/firmware/sidechain_pump.h"
@@ -308,6 +309,10 @@ PartMidiRoutes OutputSink::pieceMidiRoutes() const {
 		routes.parts[p] = roster.parts[p].midiRoute;
 	}
 	return routes;
+}
+
+MidiCcMap OutputSink::pieceMidiCcs() const {
+	return midiRouting.routing().ccs;
 }
 
 void OutputSink::logPieceHeader(SteeringLog& log) {
