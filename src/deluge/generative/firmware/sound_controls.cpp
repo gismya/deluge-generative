@@ -715,10 +715,10 @@ void SoundControls::midiCcMapChanged() {
 	constexpr auto kSpace = static_cast<int32_t>(SoundControl::Space);
 	constexpr auto kSpaceBit = static_cast<uint8_t>(1U << kSpace);
 	for (int32_t i = 0; i < outgoingMidiSetCount_; i++) {
-		if (outgoingMidiSets_[i].lastSentCc[kSpace] != MidiCc::kOff) {
-			outgoingMidiSets_[i].dirtyMask |= kSpaceBit;
-			midiDirty_ |= kMidiDirtyOutgoing;
-		}
+		outgoingMidiSets_[i].dirtyMask |= kSpaceBit;
+	}
+	if (outgoingMidiSetCount_ > 0) {
+		midiDirty_ |= kMidiDirtyOutgoing;
 	}
 }
 

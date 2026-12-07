@@ -131,8 +131,9 @@ expect event gen_midi_part part=0 ch=10 kit=1 since=mark within=10
 expect event gen_midi_part part=1 ch=2 kit=0 since=mark within=10
 expect event gen_midi_part part=3 ch=6 kit=1 since=mark within=10
 
-# Start in Groove (SHIFT+PLAY): initial mapped CCs go out once at 64 on ch 10 & ch 2 BEFORE step 0's notes;
-# OFF (75) and FX (ch 6) send none. Sequential expects (no since=mark after the first) prove every CC precedes note_on.
+# Start in Groove (SHIFT+PLAY): initial mapped CCs go out once at 64 on ch 10 & ch 2; OFF (75) and FX (ch 6)
+# send none. The firmware flushes them before step 0's notes (OutputSink::play), but these expects can't prove
+# that order: an expect skips messages that don't match, so the note_on below may be a later step's kick.
 midi_clear
 mark now
 button SHIFT down
