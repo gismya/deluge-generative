@@ -21,7 +21,7 @@ user's standing rules: follow them without asking again. Where this differs from
   Read AGENTS.md, this file's briefs, CODING_STANDARDS.md and (for hardware) the deluge-hardware-test skill first.
   - Spec issue: #<spec>. Tickets are its sub-issues.
   - Integration branch: `<integration>`, its draft PR into `generative`: #<PR>. Use it as `--base`.
-  - Your branch: `<milestone>/<ticket>-<slug>`. PR body: `Part of #<spec>`, a `Closes #<ticket>` line per ticket.
+  - Your branch: `<integration>-<ticket>-<slug>`. PR body: `Part of #<spec>`, a `Closes #<ticket>` line per ticket.
   - The orchestrator's worktrees (never touch): <paths>.
   - The Deluge: <what's on the card, the build it was flashed with, anything odd about it now>.
   - Size and budget rules: <limits this milestone may move, and how (e.g. H18 in spec §20)>.
@@ -32,9 +32,10 @@ user's standing rules: follow them without asking again. Where this differs from
 
 ## Implementers
 
-- A fresh implementer per ticket group, in its own worktree on `<milestone>/<ticket>-<slug>` from the integration
-  tip. Run the first wave of unblocked tickets in parallel; after that, **one implementer at a time** (fewer build
-  clashes, less risk of hitting the session limit).
+- A fresh implementer per ticket group, in its own worktree on `<integration>-<ticket>-<slug>` from the integration
+  tip (not `<integration>/...`: git can't hold branches `x` and `x/y` at once). Run the first wave of unblocked
+  tickets in parallel; after that, **one implementer at a time** (fewer build clashes, less risk of hitting the
+  session limit).
 - Pass each implementer the NITs earlier reviews left in the code it will touch.
 - Implementers don't close, edit or comment on tickets: you do.
 
