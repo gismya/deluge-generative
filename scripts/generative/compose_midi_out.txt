@@ -1,6 +1,6 @@
 # MIDI out 3 (#583, spec §10.8, §15.3, §15.4, §15.6): Compose writes MIDI parts as stock MIDI tracks and MIDI Kits.
 # Section 1: Acid techno golden case with Drums -> ch 10 and Bass -> ch 2. Saves SONGS/MIDICOMP.XML, reloads in stock
-# arranger view, and verifies MIDI playback (GM drum notes on ch 10, Acid notes on ch 2, no CCs, balanced note-offs).
+# arranger view, and verifies MIDI playback (GM drum notes on ch 10, Acid notes on ch 2, the Brightness CC 74 automation on ch 2 and no CCs on the Kit's ch 10, balanced note-offs).
 # Section 2: Melodic techno golden case with two pitched parts (Bass and Lead/Arp) sharing channel 1. Saves
 # SONGS/MIDISHRD.XML, reloads in stock (verifying both tracks and clip instances survive via distinct channel suffixes),
 # and verifies both parts' notes play on channel 1.
@@ -22,6 +22,9 @@
 # covers: src/deluge/io/midi/cable_types/din.cpp
 
 start_state
+# The card's saved MIDI OUT.XML may hold routes or CCs (a real Deluge): start from every row OFF and default CCs.
+midi_out clear
+expect event gen_midi_out off within=5
 expect playing=false
 
 # ---- 1. Acid techno golden case with Drums -> ch 10 and Bass -> ch 2 ----

@@ -16,7 +16,8 @@
  */
 
 // MIDI routing (spec §10.8): twelve rows (six roles × first and second part in a roster), each OFF or MIDI channel
-// 1–16, stored in `GENERATIVE/MIDI OUT.XML`. Portable, so the harness tests the same mapping and file format.
+// 1–16, and the CC each sound control sends (OFF or 0–119), stored in `GENERATIVE/MIDI OUT.XML`. Portable, so the
+// harness tests the same mapping and file format.
 //
 //   <?xml version="1.0" encoding="UTF-8"?>
 //   <midiOut>
@@ -26,9 +27,14 @@
 //   	<route
 //   		row="pad2"
 //   		channel="3" />
+//   	<cc
+//   		control="thin"
+//   		number="off" />
 //   </midiOut>
 //
-// When every row is OFF the file holds no <route> elements (`<midiOut>\n</midiOut>`).
+// A row that is OFF has no <route> element, and a control on its default CC has no <cc> element, so with every row
+// OFF and every CC at its default the file is `<midiOut>\n</midiOut>`. A file without <cc> elements (written before
+// the CCs existed) loads with the default CCs.
 
 #pragma once
 
@@ -301,11 +307,13 @@ public:
 	virtual void closeTag(const char* tag) = 0;
 };
 
-/// Writes `routing` as a `GENERATIVE/MIDI OUT.XML` document: one `<route>` per routed row; none when all OFF.
+/// Writes `routing` as a `GENERATIVE/MIDI OUT.XML` document: one `<route>` per routed row and one `<cc>` per control
+/// whose CC isn't its default.
 void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing);
 
-/// Parses `GENERATIVE/MIDI OUT.XML` into `out`. Returns false on malformed XML, unknown or duplicate row, or channel
-/// outside 1..16, leaving `out` with every row OFF.
+/// Parses `GENERATIVE/MIDI OUT.XML` into `out`. Returns false on malformed XML, an unknown or duplicate row or
+/// control, a channel outside 1..16, or a CC that is neither `off` nor 0..119, leaving `out` with every row OFF and
+/// every CC at its default. A control with no `<cc>` element keeps its default CC.
 [[nodiscard]] bool parseMidiRouting(std::string_view text, MidiRouting& out);
 
 } // namespace deluge::generative

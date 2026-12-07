@@ -1,6 +1,7 @@
 // The driver-side mapping of a sound control onto params (spec §11.2): which targets each engine's controls move,
 // with what range in menu units, and the value a target takes for an offset from its home.
 
+#include "generative/core/genre.h"
 #include "generative/perform/sound_mapping.h"
 
 #include "cppspec.hpp"
@@ -12,6 +13,17 @@ using namespace deluge::generative;
 using namespace deluge::generative::perform;
 
 namespace {
+
+constexpr bool midiSetSendsCcMatchesLayout() {
+	for (int32_t r = 0; r < kNumRoles; r++) {
+		const auto role = static_cast<Role>(r);
+		if (midiSetSendsCc(role, Lane::None) != controlSetLayout(role).own) {
+			return false;
+		}
+	}
+	return true;
+}
+static_assert(midiSetSendsCcMatchesLayout(), "midiSetSendsCc() must match controlSetLayout().own for every role");
 
 /// A standard param's value at a menu value (0–50), as the stock menus write it.
 int32_t menu(int32_t value) {

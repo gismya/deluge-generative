@@ -19,22 +19,10 @@
 #include "generative/core/genre.h"
 #include "generative/core/palette.h"
 #include "generative/core/xml_tags.h"
-#include "generative/perform/sound_mapping.h"
 
 namespace deluge::generative {
 
 namespace {
-
-constexpr bool midiSetSendsCcMatchesLayout() {
-	for (int32_t r = 0; r < kNumRoles; r++) {
-		const auto role = static_cast<Role>(r);
-		if (perform::midiSetSendsCc(role, Lane::None) != controlSetLayout(role).own) {
-			return false;
-		}
-	}
-	return true;
-}
-static_assert(midiSetSendsCcMatchesLayout(), "midiSetSendsCc() must match controlSetLayout().own for every role");
 
 constexpr const char* kRowNames[MidiRouting::kRows] = {
     "drums", "bass", "chords", "pad", "lead", "fx", "drums2", "bass2", "chords2", "pad2", "lead2", "fx2",
@@ -43,19 +31,6 @@ constexpr const char* kRowNames[MidiRouting::kRows] = {
 constexpr const char* kControlNames[kNumSoundControls] = {
     "brightness", "decay", "drive", "space", "wobble", "thin",
 };
-
-/// Writes 1..16 into `out` as decimal digits, null-terminated (no libc stdio).
-void formatChannel(uint8_t channel, char (&out)[4]) {
-	if (channel >= 10) {
-		out[0] = static_cast<char>('0' + channel / 10);
-		out[1] = static_cast<char>('0' + channel % 10);
-		out[2] = '\0';
-	}
-	else {
-		out[0] = static_cast<char>('0' + channel);
-		out[1] = '\0';
-	}
-}
 
 } // namespace
 
@@ -149,7 +124,7 @@ void writeMidiRouting(MidiRoutingWriter& writer, const MidiRouting& routing) {
 			continue;
 		}
 		char ch[4];
-		formatChannel(route.uiChannel(), ch);
+		formatMidiCcNumber(route.uiChannel(), ch);
 		writer.openTag("route");
 		writer.attribute("row", midiRoutingRowName(r));
 		writer.attribute("channel", ch);
