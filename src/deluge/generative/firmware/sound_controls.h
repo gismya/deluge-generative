@@ -67,14 +67,26 @@ public:
 	/// that param.
 	std::optional<int32_t> moveHome(uint8_t part, Lane lane, uint16_t key, int32_t home);
 	/// A Control event: each param the control moves ramps to home + the offset over `rampTicks` internal ticks, or
-	/// jumps there on a snap (spec §11.7).
+	/// jumps there on a snap (spec §11.7). On a MIDI part, records the updated part-level/kit-wide offset for the
+	/// step's coalesced CC send (spec §10.8).
 	void apply(const Event& event, int32_t rampTicks);
+	/// Perform (spec §10.8): sends any pending MIDI sound-control CCs whose 7-bit value changed since last sent,
+	/// coalesced at most once per control per step (called before NoteOn on that step and at tick end).
+	void flushMidiCcs();
+	/// Called when the device's sound-control CC map changes while playing (spec §10.8): marks active MIDI sets dirty
+	/// so newly mapped or remapped controls send their current value on the next tick.
+	void midiCcMapChanged();
+	/// The 7-bit CC value (0..127) last sent on `control`'s current owned CC for MIDI part `part` (64 while stopped,
+	/// unbound, shadowed, or before a send on the current CC), for the PART page bars (spec §10.8).
+	[[nodiscard]] uint8_t midiLiveValue(int32_t part, SoundControl control) const;
 	/// Stop, the piece's end or leaving: every param the controls moved goes back to its home at once.
 	void restoreHomes();
 	/// Perform's song is going: forgets every bound param without touching it.
 	void forget() {
 		setCount_ = 0;
 		boundCount_ = 0;
+		midiSetCount_ = 0;
+		midiDirty_ = 0;
 		mirror_ = Mirror{};
 		forgetOutgoing();
 	}
@@ -90,6 +102,8 @@ public:
 	void forgetOutgoing() {
 		outgoingSetCount_ = 0;
 		outgoingBoundCount_ = 0;
+		outgoingMidiSetCount_ = 0;
+		midiDirty_ &= ~kMidiDirtyOutgoing;
 		outgoingMirror_ = Mirror{};
 	}
 
@@ -286,10 +300,31 @@ private:
 	/// restoreHomes() on `sets`, whose params are in `params`, and `mirror`'s row.
 	static void restoreIn(const Set* sets, int32_t count, const Bound* params, const Mirror& mirror);
 
+	/// A MIDI part's sound-control CC state (spec §10.8): pitched part-level or Drums kit-wide controls.
+	struct MidiSet {
+		uint8_t part = 0;
+		int8_t channel = -1; ///< stock 0..15
+		int16_t offset[kNumSoundControls] = {};
+		uint8_t lastSentCc[kNumSoundControls] = {};
+		uint8_t lastSentVal[kNumSoundControls] = {};
+		uint8_t dirtyMask = 0;
+	};
+	static constexpr uint8_t kMidiDirtyActive = 1U << 0;
+	static constexpr uint8_t kMidiDirtyOutgoing = 1U << 1;
+
+	/// Binds `part`'s MIDI CC set if `roster.parts[part].midiSendsCcs` is set.
+	void bindMidiPart(const Roster& roster, int32_t part);
+	/// Whether any active MidiSet owns stock MIDI channel `channel`.
+	[[nodiscard]] bool activeMidiOwnsChannel(int8_t channel) const;
+	/// Flushes dirty controls on `sets`, skipping channels owned by active sets when `skipOwned` is true.
+	void flushMidiSets(MidiSet* sets, int32_t count, bool skipOwned);
+
 	Set sets_[kMaxControlSets];
 	int32_t setCount_ = 0;
 	Bound bound_[kMaxControlSets * kMaxParamsPerSet];
 	int32_t boundCount_ = 0;
+	MidiSet midiSets_[kMaxParts];
+	int32_t midiSetCount_ = 0;
 	/// The outgoing roster's sets after a start step, each with only its Space params (keepOutgoingSpace()).
 	static constexpr int32_t kMaxSpaceParams = perform::maxParamsFor(SoundControl::Space, kMaxNumPatchCables);
 	static_assert(perform::throwDelayFits(kMaxNumPatchCables), "a set's delay Throw fits its Space and set params");
@@ -297,6 +332,9 @@ private:
 	int32_t outgoingSetCount_ = 0;
 	Bound outgoingBound_[kMaxControlSets * kMaxSpaceParams];
 	int32_t outgoingBoundCount_ = 0;
+	MidiSet outgoingMidiSets_[kMaxParts];
+	int32_t outgoingMidiSetCount_ = 0;
+	uint8_t midiDirty_ = 0;
 	Mirror mirror_;
 	Mirror outgoingMirror_; ///< The outgoing roster's, with its sets.
 	/// setHome() is writing the param: the player edit it makes keeps the home it set.

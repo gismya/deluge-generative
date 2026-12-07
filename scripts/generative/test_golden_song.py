@@ -314,10 +314,41 @@ class SongNotes(unittest.TestCase):
                 sounds,
                 midi_routes={"DRUMS": 10, "ACID": 2},
             )
+        # Valid <midiParams> is allowed on pitched MIDI clips (#586) and checked by check_midi_clip_cc_automation.
+        auto_val = "0x000000001000000000000000200000008000000C"
+        with_cc = self._midi_song(
+            acid_midi_params=(
+                f"<midiParams><param><cc>74</cc><value>{auto_val}</value></param></midiParams>"
+            )
+        )
+        self.assertEqual(
+            g.check_midi_clip_cc_automation(with_cc, ui_channel=2),
+            {"-1": [74]},
+        )
+        # Missing required automated CC fails.
+        with self.assertRaisesRegex(g.GoldenError, "missing automated CC"):
+            g.check_midi_clip_cc_automation(
+                self._midi_song(
+                    acid_midi_params="<midiParams><param><cc>74</cc><value>0x00000000</value></param></midiParams>"
+                ),
+                ui_channel=2,
+            )
+        # Unexpected CC outside allowed_ccs fails.
+        with self.assertRaisesRegex(g.GoldenError, "unexpected CC 99"):
+            g.check_midi_clip_cc_automation(
+                self._midi_song(
+                    acid_midi_params=(
+                        f"<midiParams><param><cc>74</cc><value>{auto_val}</value></param>"
+                        f"<param><cc>99</cc><value>{auto_val}</value></param></midiParams>"
+                    )
+                ),
+                ui_channel=2,
+            )
+        # Malformed <midiParams> fails in song_notes() too.
         with self.assertRaisesRegex(g.GoldenError, "midiParams"):
             g.song_notes(
                 self._midi_song(
-                    acid_midi_params='<midiParams><param cc="74" value="0x00000000" /></midiParams>'
+                    acid_midi_params="<midiParams><param><cc>74</cc><value>bad</value></param></midiParams>"
                 ),
                 ["DRUMS", "ACID", "DRONE", "FX"],
                 sounds,

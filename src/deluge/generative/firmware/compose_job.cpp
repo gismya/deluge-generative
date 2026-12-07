@@ -148,6 +148,7 @@ public:
 #endif
 		Song* song = nullptr;
 		const PartMidiRoutes routes = midiRouting.routing().routesFor(*recipe.genre);
+		const MidiCcMap midiCcs = midiRouting.routing().ccs;
 		error_ = buildPerformSong(recipe, currentRecipe.sounds, currentRecipe.palette(), routes, &song, &work_->roster,
 		                          chunks, &soundsMissing_);
 		if (error_ != Error::NONE) {
@@ -158,7 +159,7 @@ public:
 #if ENABLE_SYSEX_TEST
 		setupDone_ = freeGeneral();
 #endif
-		const JobOutcome outcome = render(recipe, song, chunks);
+		const JobOutcome outcome = render(recipe, song, midiCcs, chunks);
 		if (outcome != JobOutcome::Done) {
 			work_->writer.abandon();
 			deletePrivateSong(song); // the private song goes at once; nothing else changed (spec §14.5)
@@ -272,10 +273,10 @@ private:
 
 	/// Steps the core to the song's end, writing it into `song`, a step at a time between the runner's yields. Stops on
 	/// BACK, or when the SDRAM reserve is reached (spec §15.9).
-	JobOutcome render(const Recipe& recipe, Song* song, Chunks& chunks) {
+	JobOutcome render(const Recipe& recipe, Song* song, const MidiCcMap& midiCcs, Chunks& chunks) {
 		ComposeWork& work = *work_;
 		const int32_t target = compose::targetSteps(seconds_, recipe.tempo);
-		work.writer.prepare(song, work.roster, *recipe.genre);
+		work.writer.prepare(song, work.roster, *recipe.genre, midiCcs);
 		bool skipIntro = false;
 #if ENABLE_SYSEX_TEST
 		skipIntro = TestPort::goldenHeld(); // the firmware check builds the golden case from the Groove (spec §21.3)

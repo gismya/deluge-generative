@@ -88,12 +88,104 @@ struct PartMidiRoutes {
 	constexpr bool operator==(const PartMidiRoutes&) const = default;
 };
 
-/// The player's twelve-row MIDI routing setting (spec §10.8): DRUMS..FX (0..5), then DRUMS 2..FX 2 (6..11).
+/// One sound control's MIDI CC mapping: OFF or CC 0..119 (spec §10.8).
+struct MidiCc {
+	static constexpr uint8_t kMinNumber = 0;
+	static constexpr uint8_t kMaxNumber = 119;
+	static constexpr uint8_t kOff = 0xFF;
+
+	uint8_t value = kOff; ///< 0..119 = CC number, kOff = OFF.
+
+	[[nodiscard]] static constexpr MidiCc off() { return {kOff}; }
+	[[nodiscard]] static constexpr MidiCc number(int32_t cc) {
+		return cc >= kMinNumber && cc <= kMaxNumber ? MidiCc{static_cast<uint8_t>(cc)} : off();
+	}
+	[[nodiscard]] static constexpr MidiCc fromRaw(uint8_t raw) { return raw <= kMaxNumber ? MidiCc{raw} : off(); }
+	/// Menu integer value: -1 for OFF, 0..119 for CC 0..119.
+	[[nodiscard]] static constexpr MidiCc fromMenuValue(int32_t menuValue) { return number(menuValue); }
+
+	[[nodiscard]] constexpr bool mapped() const { return value <= kMaxNumber; }
+	[[nodiscard]] constexpr bool isOff() const { return !mapped(); }
+	[[nodiscard]] constexpr uint8_t raw() const { return mapped() ? value : kOff; }
+	[[nodiscard]] constexpr uint8_t ccNumber() const { return mapped() ? value : kOff; }
+	/// Menu integer value: -1 for OFF, 0..119 for CC 0..119.
+	[[nodiscard]] constexpr int32_t menuValue() const { return mapped() ? static_cast<int32_t>(value) : -1; }
+
+	constexpr bool operator==(const MidiCc&) const = default;
+};
+static_assert(sizeof(MidiCc) == 1);
+
+/// Default CC number for each sound control (spec §10.8).
+[[nodiscard]] constexpr MidiCc defaultMidiCc(SoundControl control) {
+	switch (control) {
+	case SoundControl::Brightness:
+		return MidiCc::number(74);
+	case SoundControl::Decay:
+		return MidiCc::number(72);
+	case SoundControl::Drive:
+		return MidiCc::number(76);
+	case SoundControl::Space:
+		return MidiCc::number(91);
+	case SoundControl::Wobble:
+		return MidiCc::number(1);
+	case SoundControl::Thin:
+		return MidiCc::number(75);
+	}
+	return MidiCc::off();
+}
+
+/// Device-wide CC numbers for the six sound controls (spec §10.8). Stored as `raw ^ default` so zero-initialized
+/// memory (including `.sdram_bss`) holds the defaults without a boot-time constructor.
+struct MidiCcMap {
+	std::array<uint8_t, kNumSoundControls> xorDefault = {};
+
+	[[nodiscard]] constexpr MidiCc cc(SoundControl control) const {
+		const auto i = static_cast<int32_t>(control);
+		if (i < 0 || i >= kNumSoundControls) {
+			return MidiCc::off();
+		}
+		return MidiCc::fromRaw(static_cast<uint8_t>(xorDefault[i] ^ defaultMidiCc(control).raw()));
+	}
+
+	constexpr void set(SoundControl control, MidiCc value) {
+		const auto i = static_cast<int32_t>(control);
+		if (i >= 0 && i < kNumSoundControls) {
+			const MidiCc norm = value.mapped() ? value : MidiCc::off();
+			xorDefault[i] = static_cast<uint8_t>(norm.raw() ^ defaultMidiCc(control).raw());
+		}
+	}
+
+	constexpr void resetDefaults() { xorDefault = {}; }
+	[[nodiscard]] constexpr bool isDefault() const { return xorDefault == std::array<uint8_t, kNumSoundControls>{}; }
+
+	/// True when `control` is mapped and no earlier SoundControl maps to the same CC number (first-control-owns rule,
+	/// spec §10.8): used in Perform, the PART page, leave reset, Compose, and Capture.
+	[[nodiscard]] constexpr bool ownsControl(SoundControl control) const {
+		const MidiCc mine = cc(control);
+		if (!mine.mapped()) {
+			return false;
+		}
+		const auto idx = static_cast<int32_t>(control);
+		for (int32_t earlier = 0; earlier < idx; earlier++) {
+			if (cc(static_cast<SoundControl>(earlier)) == mine) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	constexpr bool operator==(const MidiCcMap&) const = default;
+};
+static_assert(sizeof(MidiCcMap) == kNumSoundControls);
+
+/// The player's twelve-row MIDI routing setting and six sound-control CC numbers (spec §10.8): DRUMS..FX (0..5),
+/// then DRUMS 2..FX 2 (6..11).
 struct MidiRouting {
 	static constexpr int32_t kRows = kNumRoles * 2;
 	static constexpr int32_t kMaxFileBytes = 2048;
 
 	std::array<MidiRoute, kRows> rows = {};
+	MidiCcMap ccs = {};
 
 	[[nodiscard]] static constexpr int32_t rowIndex(Role role, bool second) {
 		return static_cast<int32_t>(role) + (second ? kNumRoles : 0);
@@ -128,7 +220,10 @@ struct MidiRouting {
 		}
 		return false;
 	}
-	constexpr void clear() { rows = {}; }
+	constexpr void clear() {
+		rows = {};
+		ccs.resetDefaults();
+	}
 
 	constexpr bool operator==(const MidiRouting&) const = default;
 };
@@ -138,6 +233,18 @@ struct MidiRouting {
 
 /// Row index 0..11 for `name` (case-insensitive), or -1 if unknown.
 [[nodiscard]] int32_t findMidiRoutingRow(std::string_view name);
+
+/// Stable XML and test-port name for a SoundControl ("brightness", ..., "thin"), or "" out of range.
+[[nodiscard]] const char* midiCcControlName(SoundControl control);
+
+/// SoundControl index 0..5 for `name` (case-insensitive), or -1 if unknown.
+[[nodiscard]] int32_t findMidiCcControl(std::string_view name);
+
+/// Writes 0..119 into `out` as decimal digits, null-terminated (no libc stdio).
+void formatMidiCcNumber(uint8_t cc, char (&out)[4]);
+
+/// Formats `cc` as decimal 0..119 in `out`, or returns `"off"` when unmapped.
+[[nodiscard]] const char* formatMidiCcValue(MidiCc cc, char (&out)[4]);
 
 /// Fixed MIDI note for a Drums or FX Kit lane (spec §10.8): General MIDI drum map for Drums, white keys from middle C
 /// for FX. Returns -1 for Lane::None or out of range.

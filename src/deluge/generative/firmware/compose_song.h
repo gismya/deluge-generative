@@ -28,6 +28,7 @@
 
 class AutoParam;
 class InstrumentClip;
+class MIDIParamCollection;
 class NoteRow;
 class ParamManager;
 class Song;
@@ -51,9 +52,10 @@ public:
 
 class ComposeSong final : public compose::SongWriter {
 public:
-	/// Before the driver's begin(): the private song and the roster buildPerformSong() made for it. Binds the parts'
-	/// sound controls (soundControls, which only Perform uses otherwise) for the automation.
-	void prepare(Song* song, Roster& roster, const Genre& genre);
+	/// Before the driver's begin(): the private song, the roster buildPerformSong() made for it, and the sound-control
+	/// CC map snapshot (Compose: taken at start; Capture: from the piece header). Binds the parts' sound controls
+	/// (soundControls, which only Perform uses otherwise) for the automation.
+	void prepare(Song* song, Roster& roster, const Genre& genre, const MidiCcMap& midiCcs);
 	/// Capture (spec §17.6), after prepare(): the piece's header (for restoring header snapshots on setting-triggered
 	/// new tracks), its picks, and its genre's palette, for new tracks which read the card through `chunks`; `host`
 	/// hears of splits.
@@ -152,9 +154,12 @@ private:
 	/// it had none, so the clip plays its old value before `tick`.
 	bool writeEdit(AutoParam& param, ParamManager& manager, int32_t collection, int32_t slot, int32_t start,
 	               int32_t tick, int32_t from, int32_t value);
-	/// Whether `part` is one of the genre's parts and routed to MIDI (§10.8): it gets no automation, no Output
-	/// settings and no setting tracks.
+	/// Whether `part` is one of the genre's parts and routed to MIDI (§10.8): it gets no Output settings or setting
+	/// tracks, and pitched MIDI parts write mapped sound controls as stock MIDI clip CC automation (§15.6).
 	[[nodiscard]] bool midiPart(int32_t part) const;
+	/// The MIDIParamCollection and CC number (`ccOut`) to automate for `automated` on a pitched MIDI part, or nullptr
+	/// if per-lane, extra-lane, Kit MIDI, unmapped (OFF), or shadowed by an earlier control on the same CC.
+	[[nodiscard]] MIDIParamCollection* midiCollectionFor(const compose::Automated& automated, uint8_t& ccOut) const;
 	/// Where `target`'s clip starts now: a part's newest segment, or the song's start for the song's params.
 	[[nodiscard]] int32_t startOf(uint8_t target) const;
 	void remember(const Command& edit);
@@ -174,6 +179,7 @@ private:
 	Song* song_ = nullptr;
 	Roster* roster_ = nullptr;
 	const Genre* genre_ = nullptr;
+	MidiCcMap midiCcs_; ///< Sound-control CC map for pitched MIDI tracks (spec §10.8, §15.6).
 	Error error_ = Error::NONE;
 	uint32_t notes_ = 0;
 	uint32_t nodes_ = 0;

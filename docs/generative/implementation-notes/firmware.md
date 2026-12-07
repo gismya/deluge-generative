@@ -158,8 +158,8 @@ otherwise.
 - `cardLog` lives in `.sdram_bss` (its three `FIL`s are 1.7 KB): zeroed at boot, never constant-initialised, so every
   member must read right as zero until `enter()` resets it (`taskAdded_`, not a `-1` task id).
 - A piece's file is its image: `PieceInfo` (the genre as its index in `allGenres()` and its version, the pointer
-  can't be stored; `kFormat = 5` since #582 added `PartMidiRoutes` to `PieceStart`, 1 byte a part, after #448 part 3's
-  `2`, #493's `3` and #555's `4`), header
+  can't be stored; `kFormat = 6` since #586 added `MidiCcMap` to `PieceStart`, 6 bytes, after #582's `5`
+  (`PartMidiRoutes`, 1 byte a part), #448 part 3's `2`, #493's `3` and #555's `4`), header
   records, records. The task rewrites the info at each flush with `bytes` = what reached the card, always a step's end,
   which `readImage()` trusts after a power-off; past it the last step may be torn. `CardLog::enter()` holds back
   `kAdoptReserve` (4) slots when adopting marked files so a full folder still leaves room to log the new set.
@@ -231,3 +231,18 @@ otherwise.
   `view.activeModControllableModelStack` stays unbound (guarded in `bindKnobs()`, `onSong()` in
   `perform_view_performance.cpp`, and `followedSongParam()` in `perform_midi.cpp`) while `midiMacroPart_` keeps F8
   Part bias working.
+- MIDI-out sound-control CCs (#586, spec §10.8, §11.1): `MidiCcMap` (`core/midi_routing.h`) stores each control's CC
+  XOR'd with its default (74, 72, 76, 91, 1, 75), so zero-filled `.sdram_bss` (`midiRouting`) holds the exact defaults
+  before `load()` runs and old `MIDI OUT.XML` files without `<cc>` load cleanly. `PartOutput::midiSendsCcs` (fits in
+  existing padding, `sizeof(PartOutput)` unchanged) is true for pitched MIDI parts and Drums, false for FX.
+  `SoundControls` holds `MidiSet` per playing part (`midiSets_`) plus `outgoingMidiSets_` for outgoing transition Throws
+  (skipped if the incoming roster owns the same channel). `apply()` updates `offset` and sets `dirtyMask` without
+  sending; `flushMidiCcs()` sends changed 7-bit values via `midiEngine.sendCC()` (coalesced once per control per step),
+  honoring `MidiCcMap::ownsControl()` (first control in enum order owns a shared CC; unowned/unmapped controls clear
+  `lastSentCc` to `MidiCc::kOff`), called before `NoteOn` on `event.tick >= 0` in `OutputSink::play()` and at
+  end-of-tick in `PerformAdapter::tick()` when `driver_.clock() >= 0`. `begin()` seeds `offset = 0`, `dirtyMask = 0x3F`,
+  `lastSentCc = MidiCc::kOff` so step 0 sends every owned CC once at its step-0 value before step 0's notes. Remapping a
+  CC mid-play calls `SoundControls::midiCcMapChanged()`, marking active sets dirty so the new CC sends its current value
+  on the next tick, and `midiLiveValue()` returns `lastSentVal` only when `lastSentCc` matches the control's current
+  owned CC (home 64 until sent). On leave, `PerformAdapter::leave()` snapshots `routedMidiChannels(true)` into
+  `leaveMidiCcChannels_` and `dropSong()` sends each owned mapped CC = 64 once per channel before CC 123 (All Notes Off).

@@ -51,6 +51,9 @@ struct PartOutput {
 	/// The MIDI route snapshotted when this part's roster was built (spec §10.8): OFF = internal sound, 1..16 = MIDI
 	/// output channel. A MIDI Kit is still OutputType::KIT, so the Output type alone can't tell.
 	MidiRoute midiRoute;
+	/// Whether this MIDI part sends sound-control CCs (pitched parts + Drums kit-wide; false for FX and non-MIDI).
+	/// Fits in trailing padding after midiRoute so sizeof(PartOutput) stays unchanged.
+	bool midiSendsCcs = false;
 
 	[[nodiscard]] bool isMidi() const { return midiRoute.routed(); }
 

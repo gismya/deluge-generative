@@ -1,9 +1,10 @@
-# MIDI out 3 (#583, spec §10.8, §17.2, §17.6): Capture builds MIDI parts from the piece header's routes (format 5),
-# not the live routing at leave, and a key change on a pitched MIDI part cuts clips onto the same MIDI track
-# (ComposeSong::cutClip() via setInstrument() -> setNonAudioInstrument()).
-# Enters Perform with Drums -> ch 10 and Bass -> ch 2, plays from Groove, triggers a key change so Bass's clip cuts,
-# changes live routing to Bass -> ch 6 and Drums -> OFF before leaving, Captures LAST, reloads the saved song in stock,
-# and verifies MIDI playback on the header's channels (ch 10 and ch 2, none on ch 6).
+# MIDI out 3 (#583, #586, spec §10.8, §17.2, §17.6): Capture builds MIDI parts from the piece header's routes and
+# sound-control CC map (format 6), not the live routing or CC map at leave, and a key change on a pitched MIDI part
+# cuts clips onto the same MIDI track (ComposeSong::cutClip() via setInstrument() -> setNonAudioInstrument()).
+# Enters Perform with Drums -> ch 10 and Bass -> ch 2 (default CCs: Brightness=74), plays from Groove, triggers a key
+# change so Bass's clip cuts, changes live routing to Bass -> ch 6 / Drums -> OFF and live Brightness CC to 71 before
+# leaving, Captures LAST, reloads the saved song in stock, and verifies MIDI playback on the header's channels and CCs
+# (ch 10, ch 2, CC 74; none on ch 6 or CC 71).
 # writes: SONGS/GEN ACID TECHNO 0000001 LIVE.XML
 # runs-via: python3 scripts/generative/midi_out_songs_emu.py
 # needs: midi_out_songs_emu.py (runs on card fixtures/generative_pack and checks the saved Capture song XML)
@@ -93,10 +94,12 @@ expect event /^gen_key root=\d+ scale=\d+ phrase_line=yes$/ within=40 since=mark
 midi_clear
 expect midi note_on ch=2 within=10
 
-# ---- 3. Change live routing BEFORE leaving Perform: Capture must ignore this and use the header's routes ----
+# ---- 3. Change live routing and Brightness CC BEFORE leaving Perform: Capture must use the header's routes & CCs ----
 midi_out drums off
 midi_out bass 6
 expect event gen_midi_out bass=6 within=5
+midi_out cc brightness 71
+expect event gen_midi_out_cc brightness=71 decay=72 drive=76 space=91 wobble=1 thin=75 within=5
 
 # Leave Perform keeping LAST (first option in leave menu when unmarked: keep=3).
 mark now
@@ -123,15 +126,17 @@ expect root_ui=arranger within=10
 expect playing=false
 
 midi_clear
+mark now
 button PLAY down
 wait 50
 button PLAY up
 expect playing=true within=5
-expect midi note_on ch=10 note=36 within=10
-expect midi note_on ch=2 within=10
-expect no_midi note_on ch=6 within=0.5
-expect no_midi cc ch=10 within=0.5
-expect no_midi cc ch=2 within=0.5
+expect midi note_on ch=10 note=36 since=mark within=10
+expect midi note_on ch=2 since=mark within=10
+expect midi cc ch=2 cc=74 since=mark within=10
+expect no_midi cc ch=2 cc=71 since=mark within=0.5
+expect no_midi note_on ch=6 since=mark within=0.5
+expect no_midi cc ch=10 since=mark within=0.5
 button PLAY down
 wait 50
 button PLAY up
@@ -139,5 +144,7 @@ expect playing=false within=5
 expect midi_balanced ch=10 min=2 within=5
 expect midi_balanced ch=2 min=2 within=5
 
+midi_out cc reset
+expect event gen_midi_out_cc brightness=74 decay=72 drive=76 space=91 wobble=1 thin=75 within=5
 midi_out clear
 expect event gen_midi_out off within=5

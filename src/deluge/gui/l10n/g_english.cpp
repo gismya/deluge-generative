@@ -255,6 +255,7 @@ PLACE_SDRAM_DATA Language english{
         {STRING_FOR_DOUBLE_KICK, "DOUBLE KICK"},
         {STRING_FOR_PUMP, "PUMP"},
         {STRING_FOR_MIDI_OUT, "MIDI out"},
+        {STRING_FOR_MIDI_OUT_CCS, "CCs"},
         {STRING_FOR_MIDI_ROW_DRUMS, "Drums"},
         {STRING_FOR_MIDI_ROW_BASS, "Bass"},
         {STRING_FOR_MIDI_ROW_CHORDS, "Chords"},

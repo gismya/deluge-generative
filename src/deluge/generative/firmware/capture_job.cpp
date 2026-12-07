@@ -222,7 +222,7 @@ private:
 		restoreSnapshot(piece, work_->roster, *genre_, *building_);
 
 		CaptureWork& work = *work_;
-		work.writer.prepare(building_, work.roster, *genre_);
+		work.writer.prepare(building_, work.roster, *genre_, start.midiCcs);
 		work.writer.prepareCapture(piece, picks, picksPalette(), chunks, *this);
 		work.driver.beginReplay(work.generator, piece, work.writer);
 		expected_ = std::max<int32_t>(piece.spanEnd() / kStepsPerBar, 1);

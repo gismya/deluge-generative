@@ -17,9 +17,11 @@
 
 #include "generative/firmware/sound_controls.h"
 #include "definitions.h"
+#include "generative/firmware/midi_routing.h"
 #include "generative/firmware/perform_song.h"
 #include "generative/perform/riser_timing.h"
 #include "gui/l10n/l10n.h"
+#include "io/midi/midi_engine.h"
 #include "io/midi/test_port.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/kit.h"
@@ -163,6 +165,8 @@ bool SoundControls::makeSet(const Roster& roster, const Genre& genre, int32_t p,
 void SoundControls::begin(const Roster& roster, const Genre& genre) {
 	setCount_ = 0;
 	boundCount_ = 0;
+	midiSetCount_ = 0;
+	midiDirty_ &= ~kMidiDirtyActive;
 	mirror_ = Mirror{};
 	// The sets in the order the core lays them out (spec §11.1): a part's own, kit-wide then each lane on Drums, or
 	// each FX lane.
@@ -172,7 +176,39 @@ void SoundControls::begin(const Roster& roster, const Genre& genre) {
 	TEST_EVENT("gen_controls sets=%ld params=%ld", static_cast<long>(setCount_), static_cast<long>(boundCount_));
 }
 
+void SoundControls::bindMidiPart(const Roster& roster, int32_t part) {
+	const PartOutput& out = roster.parts[part];
+	if (!out.midiSendsCcs) {
+		return;
+	}
+	MidiSet* slot = nullptr;
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		if (midiSets_[i].part == part) {
+			slot = &midiSets_[i];
+			break;
+		}
+	}
+	if (slot == nullptr) {
+		if (midiSetCount_ >= kMaxParts) {
+			return;
+		}
+		slot = &midiSets_[midiSetCount_++];
+	}
+	MidiSet set{};
+	set.part = static_cast<uint8_t>(part);
+	set.channel = static_cast<int8_t>(out.midiRoute.stockChannel());
+	std::fill_n(set.lastSentCc, kNumSoundControls, MidiCc::kOff);
+	// Every owned mapped CC sends once at step 0 with its initial value (spec §10.8).
+	set.dirtyMask = static_cast<uint8_t>((1U << kNumSoundControls) - 1U);
+	*slot = set;
+	midiDirty_ |= kMidiDirtyActive;
+}
+
 void SoundControls::bindPart(const Roster& roster, const Genre& genre, int32_t part) {
+	if (roster.parts[part].isMidi()) {
+		bindMidiPart(roster, part);
+		return;
+	}
 	bindMirror(roster, part);
 	for (int32_t l = 0; l < controlSetsOf(genre.parts[part]) && setCount_ < kMaxControlSets; l++) {
 		Set set;
@@ -277,6 +313,13 @@ void SoundControls::rebindPart(const Roster& roster, const Genre& genre, int32_t
 	}
 	setCount_ = sets;
 	boundCount_ = bound;
+	int32_t midiSets = 0;
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		if (midiSets_[i].part != part) {
+			midiSets_[midiSets++] = midiSets_[i];
+		}
+	}
+	midiSetCount_ = midiSets;
 	// The new sound's homes are its preset's, and each control plays the offset it had on the old one (spec §11.6).
 	const int32_t firstNew = setCount_;
 	bindPart(roster, genre, part);
@@ -604,6 +647,108 @@ void SoundControls::armRamp(const Set& set, const Bound& bound, int32_t value, i
 
 void SoundControls::apply(const Event& event, int32_t rampTicks) {
 	applyIn(sets_, setCount_, bound_, mirror_, event, rampTicks);
+	if (event.lane == Lane::None) {
+		for (int32_t i = 0; i < midiSetCount_; i++) {
+			MidiSet& set = midiSets_[i];
+			if (set.part != event.part) {
+				continue;
+			}
+			const auto c = static_cast<int32_t>(event.control);
+			set.offset[c] = static_cast<int16_t>(event.controlOffset());
+			set.dirtyMask |= static_cast<uint8_t>(1U << c);
+			midiDirty_ |= kMidiDirtyActive;
+			return;
+		}
+	}
+}
+
+bool SoundControls::activeMidiOwnsChannel(int8_t channel) const {
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		if (midiSets_[i].channel == channel) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void SoundControls::flushMidiSets(MidiSet* sets, int32_t count, bool skipOwned) {
+	const MidiCcMap ccs = midiRouting.routing().ccs;
+	for (int32_t i = 0; i < count; i++) {
+		MidiSet& set = sets[i];
+		const uint8_t mask = set.dirtyMask;
+		if (mask == 0) {
+			continue;
+		}
+		set.dirtyMask = 0;
+		if (skipOwned && activeMidiOwnsChannel(set.channel)) {
+			continue;
+		}
+		for (int32_t c = 0; c < kNumSoundControls; c++) {
+			if ((mask & (1U << c)) == 0) {
+				continue;
+			}
+			const auto control = static_cast<SoundControl>(c);
+			if (!ccs.ownsControl(control)) {
+				set.lastSentCc[c] = MidiCc::kOff;
+				continue;
+			}
+			const uint8_t ccNum = ccs.cc(control).ccNumber();
+			const uint8_t val = perform::midiCcValue(set.offset[c]);
+			if (set.lastSentCc[c] == ccNum && set.lastSentVal[c] == val) {
+				continue;
+			}
+			midiEngine.sendCC(MIDISource{}, set.channel, ccNum, val, kMIDIOutputFilterNoMPE);
+			set.lastSentCc[c] = ccNum;
+			set.lastSentVal[c] = val;
+		}
+	}
+}
+
+void SoundControls::midiCcMapChanged() {
+	if (midiSetCount_ > 0) {
+		constexpr auto kAll = static_cast<uint8_t>((1U << kNumSoundControls) - 1U);
+		for (int32_t i = 0; i < midiSetCount_; i++) {
+			midiSets_[i].dirtyMask = kAll;
+		}
+		midiDirty_ |= kMidiDirtyActive;
+	}
+	constexpr auto kSpace = static_cast<int32_t>(SoundControl::Space);
+	constexpr auto kSpaceBit = static_cast<uint8_t>(1U << kSpace);
+	for (int32_t i = 0; i < outgoingMidiSetCount_; i++) {
+		outgoingMidiSets_[i].dirtyMask |= kSpaceBit;
+	}
+	if (outgoingMidiSetCount_ > 0) {
+		midiDirty_ |= kMidiDirtyOutgoing;
+	}
+}
+
+void SoundControls::flushMidiCcs() {
+	const uint8_t dirty = midiDirty_;
+	if (dirty == 0) {
+		return;
+	}
+	midiDirty_ = 0;
+	if ((dirty & kMidiDirtyActive) != 0) {
+		flushMidiSets(midiSets_, midiSetCount_, false);
+	}
+	if ((dirty & kMidiDirtyOutgoing) != 0) {
+		flushMidiSets(outgoingMidiSets_, outgoingMidiSetCount_, true);
+	}
+}
+
+uint8_t SoundControls::midiLiveValue(int32_t part, SoundControl control) const {
+	const MidiCcMap& ccs = midiRouting.routing().ccs;
+	if (!ccs.ownsControl(control)) {
+		return perform::kMidiCcHome;
+	}
+	const uint8_t ccNum = ccs.cc(control).ccNumber();
+	const auto c = static_cast<int32_t>(control);
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		if (midiSets_[i].part == part) {
+			return midiSets_[i].lastSentCc[c] == ccNum ? midiSets_[i].lastSentVal[c] : perform::kMidiCcHome;
+		}
+	}
+	return perform::kMidiCcHome;
 }
 
 void SoundControls::keepOutgoingSpace() {
@@ -623,11 +768,31 @@ void SoundControls::keepOutgoingSpace() {
 		}
 		outgoingSets_[outgoingSetCount_++] = set;
 	}
+	for (int32_t i = 0; i < midiSetCount_; i++) {
+		MidiSet set = midiSets_[i];
+		set.dirtyMask = 0; // only sends if an outgoing Throw moves Space on an unowned channel
+		outgoingMidiSets_[outgoingMidiSetCount_++] = set;
+	}
 }
 
 void SoundControls::applyOutgoing(const Event& event, int32_t rampTicks) {
 	if (event.control == SoundControl::Space) {
 		applyIn(outgoingSets_, outgoingSetCount_, outgoingBound_, outgoingMirror_, event, rampTicks);
+		if (event.lane == Lane::None) {
+			constexpr auto kSpace = static_cast<int32_t>(SoundControl::Space);
+			for (int32_t i = 0; i < outgoingMidiSetCount_; i++) {
+				MidiSet& set = outgoingMidiSets_[i];
+				if (set.part != event.part) {
+					continue;
+				}
+				if (!activeMidiOwnsChannel(set.channel)) {
+					set.offset[kSpace] = static_cast<int16_t>(event.controlOffset());
+					set.dirtyMask |= static_cast<uint8_t>(1U << kSpace);
+					midiDirty_ |= kMidiDirtyOutgoing;
+				}
+				return;
+			}
+		}
 	}
 }
 
@@ -951,6 +1116,8 @@ void SoundControls::restoreHomes() {
 	restoreIn(sets_, setCount_, bound_, mirror_);
 	setCount_ = 0;
 	boundCount_ = 0;
+	midiSetCount_ = 0;
+	midiDirty_ &= ~kMidiDirtyActive;
 	mirror_ = Mirror{};
 }
 

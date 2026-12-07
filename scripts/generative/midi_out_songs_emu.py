@@ -61,6 +61,9 @@ CAPTURE_SONG = "SONGS/GEN ACID TECHNO 0000001 LIVE.XML"
 CAPTURE_MIDI_CHANNEL = 2
 CAPTURE_FORBIDDEN_CHANNELS = (6,)
 CAPTURE_KIT_ROUTES = {"DRUMS": 10}
+CAPTURE_HEADER_CCS = golden_song.DEFAULT_MIDI_CCS
+CAPTURE_REQUIRED_CCS = (74,)
+CAPTURE_FORBIDDEN_CCS = (71,)
 
 
 def log(msg):
@@ -79,8 +82,9 @@ def verify_compose_songs(fat, check):
         matched = golden_song.check_midi_compose_song(
             comp_xml, acid_golden, MIDICOMP_ROUTES
         )
+        ccs = golden_song.check_midi_clip_cc_automation(comp_xml, ui_channel=2)
         check(
-            f"{MIDICOMP_SONG}: MIDI track + MIDI Kit match {MIDICOMP_GENRE} golden ({matched} notes)",
+            f"{MIDICOMP_SONG}: MIDI track + MIDI Kit match {MIDICOMP_GENRE} golden ({matched} notes, CCs {ccs})",
             True,
         )
     except (OSError, KeyError, ET.ParseError, golden_song.GoldenError) as exc:
@@ -98,8 +102,9 @@ def verify_compose_songs(fat, check):
         matched = golden_song.check_midi_compose_song(
             shrd_xml, melodic_golden, MIDISHRD_ROUTES
         )
+        ccs = golden_song.check_midi_clip_cc_automation(shrd_xml, ui_channel=1)
         check(
-            f"{MIDISHRD_SONG}: shared-channel MIDI tracks match {MIDISHRD_GENRE} golden ({matched} notes)",
+            f"{MIDISHRD_SONG}: shared-channel MIDI tracks match {MIDISHRD_GENRE} golden ({matched} notes, CCs {ccs})",
             True,
         )
     except (OSError, KeyError, ET.ParseError, golden_song.GoldenError) as exc:
@@ -117,9 +122,22 @@ def verify_capture_song(fat, check):
             forbidden_channels=CAPTURE_FORBIDDEN_CHANNELS,
             midi_kit_routes=CAPTURE_KIT_ROUTES,
         )
+        ccs = golden_song.check_midi_clip_cc_automation(
+            cap_xml,
+            ui_channel=CAPTURE_MIDI_CHANNEL,
+            required_ccs=CAPTURE_REQUIRED_CCS,
+            allowed_ccs=CAPTURE_HEADER_CCS,
+        )
+        for bad_cc in CAPTURE_FORBIDDEN_CCS:
+            for suffix, found in ccs.items():
+                if bad_cc in found:
+                    raise golden_song.GoldenError(
+                        f"MIDI track ch {CAPTURE_MIDI_CHANNEL} suffix {suffix} used live CC {bad_cc} instead of header CCs"
+                    )
         check(
-            f"{CAPTURE_SONG}: header routes (ch {CAPTURE_MIDI_CHANNEL} + Drums ch 10) kept, "
-            f"{clips} cut clips / {instances} instances ({notes} notes) on MIDI track",
+            f"{CAPTURE_SONG}: header routes (ch {CAPTURE_MIDI_CHANNEL} + Drums ch 10) & header CCs kept "
+            f"(no live CC {CAPTURE_FORBIDDEN_CCS[0]}), "
+            f"{clips} cut clips / {instances} instances ({notes} notes, CCs {ccs}) on MIDI track",
             True,
         )
     except (OSError, KeyError, ET.ParseError, golden_song.GoldenError) as exc:

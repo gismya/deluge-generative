@@ -257,8 +257,7 @@ def song_notes(song_xml, parts, sounds, midi_routes=None):
                 raise GoldenError(
                     f"{part}'s MIDI clip has inKeyMode={clip.get('inKeyMode')!r}, expected '1'"
                 )
-            if clip.find("midiParams") is not None:
-                raise GoldenError(f"{part}'s MIDI clip unexpectedly has <midiParams>")
+            clip_midi_param_ccs(clip)
             drums = []
         else:
             clip = next(
@@ -521,10 +520,88 @@ def check_midi_compose_song(song_xml, golden_text, midi_routes):
     return len(song_lines) // 2
 
 
+DEFAULT_MIDI_CCS = (74, 72, 76, 91, 1, 75)
+
+
+def clip_midi_param_ccs(clip):
+    """Returns {cc: automated_bool} for each <param> in `clip`'s <midiParams> (empty dict if absent).
+    A param is automated when its <value> hex string holds nodes past the 8-hex-digit current value."""
+    out = {}
+    mp = clip.find("midiParams")
+    if mp is None:
+        return out
+    for param in mp.findall("param"):
+        cc_el = param.find("cc")
+        val_el = param.find("value")
+        cc_text = cc_el.text if cc_el is not None else param.get("cc")
+        val_text = val_el.text if val_el is not None else param.get("value")
+        if cc_text is None or val_text is None:
+            raise GoldenError("malformed <midiParams><param> without cc/value")
+        try:
+            cc = int(cc_text.strip())
+        except ValueError as exc:
+            raise GoldenError(f"non-numeric <midiParams> cc {cc_text!r}") from exc
+        val = val_text.strip()
+        if not val.startswith("0x") or len(val) < 10:
+            raise GoldenError(f"malformed <midiParams> value for CC {cc}: {val!r}")
+        out[cc] = len(val) > 10
+    return out
+
+
+def check_midi_clip_cc_automation(
+    song_xml, ui_channel, required_ccs=(74,), allowed_ccs=DEFAULT_MIDI_CCS
+):
+    """Checks that every <midi> track on `ui_channel` (1..16) writes stock <midiParams> CC automation (#586,
+    spec §10.8, §15.6): every CC in `required_ccs` has automated nodes on at least one clip of the track, and no
+    clip holds a CC outside `allowed_ccs`. Returns {suffix: sorted_automated_ccs}."""
+    root = ET.fromstring(song_xml)
+    instruments = root.find("instruments")
+    clips = root.find("sessionClips")
+    stock_ch = str(ui_channel - 1)
+    allowed = set(allowed_ccs)
+    midi_tracks = [
+        inst
+        for inst in instruments
+        if inst.tag == "midi" and inst.get("channel") == stock_ch
+    ]
+    if not midi_tracks:
+        raise GoldenError(
+            f"no <midi> track on channel {ui_channel} (stock {stock_ch}) for CC check"
+        )
+    summary = {}
+    for inst in midi_tracks:
+        suffix = inst.get("suffix") or "-1"
+        track_clips = [
+            c
+            for c in clips
+            if c.tag == "instrumentClip"
+            and c.get("midiChannel") == stock_ch
+            and (c.get("midiChannelSuffix") or "-1") == suffix
+        ]
+        automated = set()
+        for clip in track_clips:
+            for cc, is_auto in clip_midi_param_ccs(clip).items():
+                if cc not in allowed:
+                    raise GoldenError(
+                        f"<midi channel={stock_ch!r} suffix={suffix!r}> clip has unexpected CC {cc} "
+                        f"(allowed {sorted(allowed)})"
+                    )
+                if is_auto:
+                    automated.add(cc)
+        missing = [cc for cc in required_ccs if cc not in automated]
+        if missing:
+            raise GoldenError(
+                f"<midi channel={stock_ch!r} suffix={suffix!r}> missing automated CC(s) {missing} "
+                f"(found automated {sorted(automated)})"
+            )
+        summary[suffix] = sorted(automated)
+    return summary
+
+
 def check_shared_channel_tracks(song_xml, ui_channel, expected_count):
     """Checks that `song_xml` has `expected_count` distinct <midi> tracks on `ui_channel` (1..16), each with a unique
-    suffix, at least one arranger clipInstance, and at least one matching <instrumentClip> with notes and no
-    <midiParams>. Returns [(suffix, clip_count, instance_count)] in instrument order."""
+    suffix, at least one arranger clipInstance, and at least one matching <instrumentClip> with notes.
+    Returns [(suffix, clip_count, instance_count)] in instrument order."""
     capture_song_summary(song_xml)
     root = ET.fromstring(song_xml)
     instruments = root.find("instruments")
@@ -570,10 +647,7 @@ def check_shared_channel_tracks(song_xml, ui_channel, expected_count):
                 raise GoldenError(
                     f"<midi channel={stock_ch!r} suffix={suffix!r}> clip has inKeyMode={clip.get('inKeyMode')!r}"
                 )
-            if clip.find("midiParams") is not None:
-                raise GoldenError(
-                    f"<midi channel={stock_ch!r} suffix={suffix!r}> clip unexpectedly has <midiParams>"
-                )
+            clip_midi_param_ccs(clip)
         if sum(_clip_note_count(c) for c in track_clips) == 0:
             raise GoldenError(
                 f"<midi channel={stock_ch!r} suffix={suffix!r}> clips have no notes"
@@ -654,10 +728,7 @@ def check_midi_capture_song(
     total_notes = 0
     sounding_clips = 0
     for clip in track_clips:
-        if clip.find("midiParams") is not None:
-            raise GoldenError(
-                f"Capture <midi channel={stock_ch!r}> clip unexpectedly has <midiParams>"
-            )
+        clip_midi_param_ccs(clip)
         clip_notes = _clip_note_count(clip)
         if clip_notes > 0:
             sounding_clips += 1

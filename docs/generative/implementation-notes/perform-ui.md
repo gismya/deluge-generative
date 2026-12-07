@@ -261,3 +261,11 @@ otherwise.
   (nullptr): a toggle path that falls through to the page's `target.allowed[...] =` hangs the firmware.
   `Submenu::selectButtonPress()` is `final`, so a row that must not open refuses in `checkPermissionToBeginSession()`
   (the sound editor asks it before entering).
+- MIDI OUT ▸ CCS and MIDI PART page bars (#586, spec §10.8, §13.6): `MIDI OUT ▸` (`gui/menu_item/generative/midi_out_menu.*`)
+  ends with `CCS ▸` (`MidiCcSubmenu`, 6 `MidiCcRow : Integer` items with `-1 = OFF` and `0..119`, saved to
+  `GENERATIVE/MIDI OUT.XML` when the MIDI OUT menu closes). `PerformView::renderPartPage()` (`perform_view_screen.cpp`)
+  keeps the 6 control labels on MIDI parts: owned mapped controls (`ccs.ownsControl(control)`) on parts that send CCs
+  draw home at 64 (`midiCcToKnobPos(64)`) and the live tick at `SoundControls::midiLiveValue()` (the value last sent on
+  that control's current CC, or home until sent), while OFF controls, shadowed duplicate-CC controls, and FX leave their
+  bar areas empty; `gen_part_midi_bars` reports the rendered state in test builds. CLIP page fader pads stay dark on
+  MIDI parts.

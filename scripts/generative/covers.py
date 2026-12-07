@@ -230,6 +230,8 @@ BUILDERS = {
     "gen_menu": (),
     "gen_menu_cancel_change": (),
     "gen_midi_out": ("src/deluge/generative/core/midi_routing.*",),
+    "gen_midi_out_cc": ("src/deluge/generative/core/midi_routing.*",),
+    "gen_midi_out_cc_row": ("src/deluge/generative/core/midi_routing.*",),
     "gen_midi_out_load": (),
     "gen_midi_out_row": ("src/deluge/generative/core/midi_routing.*",),
     "gen_octave_landed": (),

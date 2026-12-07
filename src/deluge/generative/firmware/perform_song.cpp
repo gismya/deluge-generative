@@ -646,6 +646,7 @@ Error buildMidiTrack(Song* song, MidiRoute route, PartOutput* out) {
 	}
 	out->output = midi;
 	out->midiRoute = route;
+	out->midiSendsCcs = true;
 	Error error = link(song, midi, &out->clip);
 	if (error != Error::NONE) {
 		*out = PartOutput{};
@@ -685,6 +686,7 @@ Error buildMidiKit(Song* song, const PartSpec& part, MidiRoute route, PartOutput
 	}
 	out->output = kit;
 	out->midiRoute = route;
+	out->midiSendsCcs = perform::midiSetSendsCc(part.role, Lane::None);
 	Error error = link(song, kit, &out->clip);
 	if (error != Error::NONE) {
 		*out = PartOutput{};

@@ -269,6 +269,7 @@ void PerformDriver::openPiece(NoteSink& sink) {
 	start.onDrop = generator_->arc().opensOnDrop();
 	start.held = generator_->arc().held();
 	start.midiRoutes = sink.pieceMidiRoutes();
+	start.midiCcs = sink.pieceMidiCcs();
 	sink.pieceOpening();
 	log_->beginPiece(start);
 	if (log_->logging()) {

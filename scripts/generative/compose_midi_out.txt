@@ -54,18 +54,20 @@ expect event /^song_loaded path=SONGS\/MIDICOMP\.XML ms=\d+ outputs=[34] instanc
 expect root_ui=arranger within=10
 expect playing=false
 
-# Stock arranger playback sends GM drum notes on ch 10 and Acid notes on ch 2 (F2=41, G1=31), with no CCs.
+# Stock arranger playback sends GM drum notes on ch 10 (Kit clip has no CC params) and Acid notes + CC 74 automation
+# on ch 2 (F2=41, G1=31).
 midi_clear
+mark now
 button PLAY down
 wait 50
 button PLAY up
 expect playing=true within=5
-expect midi note_on ch=10 note=36 within=10
-expect midi note_on ch=10 note=42 within=10
-expect midi note_on ch=2 note=41 within=10
-expect midi note_on ch=2 note=31 within=10
-expect no_midi cc ch=10 within=0.5
-expect no_midi cc ch=2 within=0.5
+expect midi note_on ch=10 note=36 since=mark within=10
+expect midi note_on ch=10 note=42 since=mark within=10
+expect midi note_on ch=2 note=41 since=mark within=10
+expect midi note_on ch=2 note=31 since=mark within=10
+expect midi cc ch=2 cc=74 since=mark within=10
+expect no_midi cc ch=10 since=mark within=0.5
 button PLAY down
 wait 50
 button PLAY up
@@ -105,16 +107,17 @@ expect event /^song_loaded path=SONGS\/MIDISHRD\.XML ms=\d+ outputs=4 instances=
 expect root_ui=arranger within=10
 expect playing=false
 
-# Both ARP (G4=67, D5=74) and BASS (G1=31, G2=43) play on channel 1 from the reloaded stock song.
+# Both ARP (G4=67, D5=74) and BASS (G1=31, G2=43) play on channel 1 from the reloaded stock song, with CC 74 automation.
 midi_clear
+mark now
 button PLAY down
 wait 50
 button PLAY up
 expect playing=true within=5
-expect midi note_on ch=1 note=67 within=10
-expect midi note_on ch=1 note=31 within=10
-expect midi note_on ch=1 note=43 within=10
-expect no_midi cc ch=1 within=0.5
+expect midi note_on ch=1 note=67 since=mark within=10
+expect midi note_on ch=1 note=31 since=mark within=10
+expect midi note_on ch=1 note=43 since=mark within=10
+expect midi cc ch=1 cc=74 since=mark within=10
 button PLAY down
 wait 50
 button PLAY up
