@@ -20,10 +20,12 @@
 
 #include "generative/core/genre.h"
 #include "generative/core/midi_routing.h"
+#include "generative/perform/menu_rows.h"
 
 #include "cppspec.hpp"
 
 #include <array>
+#include <cstdio>
 #include <string>
 
 using namespace deluge::generative;
@@ -205,6 +207,81 @@ describe midi_routing("MIDI routing", $ {
 			expect(routing.routeFor(synthetic, 0)).to_equal(MidiRoute::channel(7));
 			expect(routing.routeFor(synthetic, 1)).to_equal(MidiRoute::channel(8));
 			expect(routing.routeFor(synthetic, 2)).to_equal(MidiRoute::channel(8));
+		});
+	});
+
+	context("MIDI OUT row labels (spec §10.8)", _ {
+		it("names Acid techno's ACID on BASS, and Goa's ACID on BASS 2 and ARP on LEAD 2", _ {
+			std::array<char, 32> names{};
+			const int32_t bass = MidiRouting::rowIndex(Role::Bass, false);
+			const int32_t bass2 = MidiRouting::rowIndex(Role::Bass, true);
+			const int32_t lead2 = MidiRouting::rowIndex(Role::Lead, true);
+
+			midiRowPartNames(genres::technoAcid, bass, names);
+			expect(std::string(names.data())).to_equal(std::string("ACID"));
+			midiRowPartNames(genres::technoAcid, bass2, names);
+			expect(std::string(names.data())).to_equal(std::string(""));
+
+			midiRowPartNames(genres::psytranceGoa, bass, names);
+			expect(std::string(names.data())).to_equal(std::string("")); // its part is named BASS
+			midiRowPartNames(genres::psytranceGoa, bass2, names);
+			expect(std::string(names.data())).to_equal(std::string("ACID"));
+			midiRowPartNames(genres::psytranceGoa, lead2, names);
+			expect(std::string(names.data())).to_equal(std::string("ARP"));
+		});
+
+		it("joins a third part of a role onto the second row, truncates to fit, and is empty out of range", _ {
+			static constexpr PartSpec kThreeLeads[] = {
+			    {.role = Role::Lead, .name = "LEAD"},
+			    {.role = Role::Lead, .name = "ARP"},
+			    {.role = Role::Lead, .name = "HOOK"},
+			};
+			Genre synthetic = genres::technoAcid;
+			synthetic.parts = kThreeLeads;
+			std::array<char, 32> names{};
+
+			midiRowPartNames(synthetic, MidiRouting::rowIndex(Role::Lead, false), names);
+			expect(std::string(names.data())).to_equal(std::string(""));
+			midiRowPartNames(synthetic, MidiRouting::rowIndex(Role::Lead, true), names);
+			expect(std::string(names.data())).to_equal(std::string("ARP+HOOK"));
+
+			std::array<char, 4> small{};
+			midiRowPartNames(synthetic, MidiRouting::rowIndex(Role::Lead, true), small);
+			expect(std::string(small.data())).to_equal(std::string("ARP"));
+
+			names[0] = 'x';
+			midiRowPartNames(synthetic, -1, names);
+			expect(std::string(names.data())).to_equal(std::string(""));
+			names[0] = 'x';
+			midiRowPartNames(synthetic, MidiRouting::kRows, names);
+			expect(std::string(names.data())).to_equal(std::string(""));
+		});
+
+		it("fits every genre's row labels, `ROW (NAMES)`, on a menu row before a channel value", _ {
+			// The English row names as the OLED draws them; the l10n strings are these in mixed case.
+			constexpr const char* kShown[MidiRouting::kRows] = {
+			    "DRUMS",   "BASS",   "CHORDS",   "PAD",   "LEAD",   "FX",
+			    "DRUMS 2", "BASS 2", "CHORDS 2", "PAD 2", "LEAD 2", "FX 2",
+			};
+			for (const Genre* genre : allGenres()) {
+				for (int32_t r = 0; r < MidiRouting::kRows; r++) {
+					std::array<char, 64> names{};
+					midiRowPartNames(*genre, r, names);
+					std::string label = kShown[r];
+					if (names[0] != '\0') {
+						label += " (";
+						label += names.data();
+						label += ")";
+					}
+					if (static_cast<int32_t>(label.size()) > kMidiRowLabelMaxChars) {
+						std::printf("%s: %s\n", genre->name, label.c_str());
+					}
+					expect(static_cast<int32_t>(label.size()) <= kMidiRowLabelMaxChars).to_be_true();
+				}
+			}
+			// The longest label fits with "OFF", the widest channel value, at its right.
+			expect(perform::menuRowFits(kMidiRowLabelMaxChars, 3, false)).to_be_true();
+			expect(perform::menuRowFits(kMidiRowLabelMaxChars + 1, 3, false)).to_be_false();
 		});
 	});
 

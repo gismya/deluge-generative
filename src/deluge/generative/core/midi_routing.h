@@ -41,6 +41,7 @@
 #include "generative/core/types.h"
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace deluge::generative {
@@ -233,6 +234,14 @@ struct MidiRouting {
 
 	constexpr bool operator==(const MidiRouting&) const = default;
 };
+
+/// The longest MIDI OUT row name with its part names (`CHORDS 2 (...)`) that fits a menu row before a channel value.
+constexpr int32_t kMidiRowLabelMaxChars = 16;
+
+/// Writes the names of `genre`'s parts that take row `row` into `out` (spec §10.8, **Where it's set**), for the MIDI
+/// OUT menu's row label: joined with "+" in roster order, leaving out a part named as its role (BASS on the BASS row).
+/// Writes "" if no part takes the row, or each one is named as its role. Truncates to fit `out`, null included.
+void midiRowPartNames(const Genre& genre, int32_t row, std::span<char> out);
 
 /// Stable XML and test-port name for row 0..11 ("drums", ..., "fx", "drums2", ..., "fx2"), or "" out of range.
 [[nodiscard]] const char* midiRoutingRowName(int32_t row);

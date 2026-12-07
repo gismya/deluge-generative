@@ -13,6 +13,7 @@
 # covers: src/deluge/gui/views/perform_view.cpp
 # covers: src/deluge/gui/menu_item/generative/source_rows.cpp
 # covers: src/deluge/gui/menu_item/generative/genre_rows.cpp
+# covers: src/deluge/gui/menu_item/generative/row_value.h
 # covers: src/deluge/generative/core/genres/techno.cpp
 # covers: src/deluge/gui/l10n/english.json
 # covers: src/deluge/gui/l10n/g_english.cpp
@@ -67,6 +68,23 @@ wait 200
 # Closing a row editor back to the MIDI OUT list does not write the file yet
 mark now
 expect no_event gen_midi_out_save since=mark within=1
+
+# The rows name the parts of the genre the menu opens on that take them under another name: with no Recipe yet, the
+# default genre's (Acid techno: BASS (ACID), PAD (DRONE)), spec §10.8. A row editor's title shows the same name.
+screenshot midi_out_rows_acid_techno
+encoder 3 1
+button SELECT_ENC down
+wait 50
+button SELECT_ENC up
+wait 200
+screenshot midi_out_row_bass_acid
+mark now
+button BACK down
+wait 50
+button BACK up
+wait 200
+expect no_event gen_midi_out_row since=mark within=1
+encoder 3 -1
 
 # Row 9 (PAD 2) -> 3
 encoder 3 9
