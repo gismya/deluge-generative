@@ -205,6 +205,7 @@ void MidiRoutingStore::clearForTest() {
 	routing_.clear();
 	loaded_ = true;
 	dirty_ = false;
+	soundControls.midiCcMapChanged();
 }
 
 void MidiRoutingStore::resetForTest() {

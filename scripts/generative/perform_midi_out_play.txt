@@ -34,6 +34,9 @@
 # covers: src/deluge/io/midi/cable_types/din.cpp
 
 start_state
+# The card's saved MIDI OUT.XML may hold routes or CCs (a real Deluge): start from every row OFF and default CCs.
+midi_out clear
+expect event gen_midi_out off within=5
 
 # ---- 1. Route Drums -> ch 10 and Bass -> ch 2; routed parts load no sound and play MIDI notes ----
 midi_out drums 10

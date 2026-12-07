@@ -636,7 +636,7 @@ int32_t freeMidiChannelSuffix(Song* song, int32_t channel) {
 }
 
 /// Builds a pitched MIDI part as a stock MIDIInstrument on `route`'s channel, with no card loads (spec §10.8).
-Error buildMidiTrack(Song* song, MidiRoute route, PartOutput* out) {
+Error buildMidiTrack(Song* song, const PartSpec& part, MidiRoute route, PartOutput* out) {
 	const int32_t channel = route.stockChannel();
 	const int32_t suffix = freeMidiChannelSuffix(song, channel);
 	auto* midi = static_cast<MIDIInstrument*>(
@@ -646,7 +646,7 @@ Error buildMidiTrack(Song* song, MidiRoute route, PartOutput* out) {
 	}
 	out->output = midi;
 	out->midiRoute = route;
-	out->midiSendsCcs = true;
+	out->midiSendsCcs = perform::midiSetSendsCc(part.role, Lane::None);
 	Error error = link(song, midi, &out->clip);
 	if (error != Error::NONE) {
 		*out = PartOutput{};
@@ -774,7 +774,8 @@ Error buildPartOutput(Song* song, const Genre& genre, int32_t part, const SoundP
 		if (soundsMissing != nullptr) {
 			*soundsMissing = 0;
 		}
-		const Error error = spec.synth() ? buildMidiTrack(song, route, out) : buildMidiKit(song, spec, route, out);
+		const Error error =
+		    spec.synth() ? buildMidiTrack(song, spec, route, out) : buildMidiKit(song, spec, route, out);
 		if (error == Error::NONE) {
 			TEST_EVENT("gen_midi_part part=%ld ch=%u kit=%d", static_cast<long>(part),
 			           static_cast<unsigned>(route.uiChannel()), spec.synth() ? 0 : 1);

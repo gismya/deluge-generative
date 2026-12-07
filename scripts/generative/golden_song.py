@@ -493,8 +493,8 @@ def check_midi_compose_song(song_xml, golden_text, midi_routes):
     """Validates a Compose song with MIDI routing against a harness golden.
 
     Checks capture_song_summary(), confirms every routed MIDI instrument has valid clipInstances, extracts all notes
-    via song_notes(..., midi_routes=midi_routes) (checking MIDI Kit rows/notes, MIDI channels/suffixes, inKeyMode, and
-    absence of <midiParams>), and requires the dumped note stream to match the golden note-for-note. Returns the number
+    via song_notes(..., midi_routes=midi_routes) (checking MIDI Kit rows/notes, MIDI channels/suffixes and inKeyMode),
+    and requires the dumped note stream to match the golden note-for-note. Returns the number
     of matched notes."""
     capture_song_summary(song_xml)
     golden = Golden(golden_text)
@@ -662,8 +662,9 @@ def check_midi_capture_song(
     """Checks a saved Capture song whose pitched MIDI part was routed to `ui_channel` (1..16) in the piece header and
     cut by a key change (spec §10.8, §17.6): exactly one <midi> track on `ui_channel`, no <midi> track on any
     `forbidden_channels` (e.g. a post-leave route), at least `min_clips` matching <instrumentClip>s (each with notes)
-    and arranger clipInstances on that track, no <midiParams>, and every routed MIDI Kit in `midi_kit_routes` present
-    with its fixed MIDI rows, clipInstances and a clip with notes, none in key mode. Returns (clip_count, instance_count, note_count)."""
+    and arranger clipInstances on that track, and every routed MIDI Kit in `midi_kit_routes` present with its fixed
+    MIDI rows, clipInstances and a clip with notes, none in key mode. check_midi_clip_cc_automation() checks the CCs.
+    Returns (clip_count, instance_count, note_count)."""
     capture_song_summary(song_xml)
     root = ET.fromstring(song_xml)
     instruments = root.find("instruments")

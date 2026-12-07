@@ -389,7 +389,8 @@ constexpr uint8_t kMidiCcMax = 127;
 
 /// Whether a MIDI part of `role` sends CCs for a control set on `lane` (spec §10.8): pitched parts send part-level
 /// controls (`Lane::None`), Drums sends its kit-wide controls (`Lane::None`), and per-lane controls stay off (so FX,
-/// which has no kit-wide set, sends none). Checked against controlSetLayout() by static_assert in midi_routing.cpp.
+/// which has no kit-wide set, sends none). Checked against controlSetLayout() by static_assert in
+/// sound_mapping_spec.cpp.
 [[nodiscard]] constexpr bool midiSetSendsCc(Role role, Lane lane) {
 	return lane == Lane::None && role != Role::FX;
 }

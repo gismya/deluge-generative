@@ -711,7 +711,12 @@ bool buttonFromName(const char* name, uint8_t* value) {
 ///                               dmaRecordBootStates() and reportBootDma())
 ///   report midi_out             gen_midi_out off|<row>=<ch> ...: the active MIDI routing (loads from card if needed)
 ///   midi_out <row> <off|1..16>  sets one MIDI routing row in memory (does not write the card) and reports gen_midi_out
-///   midi_out clear              sets every MIDI routing row to OFF in memory and reports gen_midi_out off
+///   midi_out clear              sets every MIDI routing row to OFF and every CC to its default in memory, and
+///                               reports gen_midi_out off
+///   report midi_out_cc          gen_midi_out_cc brightness=<n|off> ... thin=<n|off>: the CC each sound control sends
+///   midi_out cc <control> <off|0..119>  sets one control's CC in memory (does not write the card) and reports
+///                               gen_midi_out_cc; <control> is brightness, decay, drive, space, wobble or thin
+///   midi_out cc reset           sets every control's CC to its default in memory and reports gen_midi_out_cc
 ///   save song <name>            saves the current song as SONGS/<name>.XML (the rest of the line), see saveSong()
 ///   check recipe <name>|*       reads RECIPES/<name>.XML back against the Current Recipe, see checkRecipe()
 ///   next recipe <field> <value> seam S7: sets one field of the Recipe and seed the next roll takes, see

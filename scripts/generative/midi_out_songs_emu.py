@@ -5,12 +5,14 @@
 Boots the test-port firmware once on the Generative pack card overlay (fixtures/generative_pack), runs the MIDI-out
 Compose (and Capture) probe script(s), keeps the card clone long enough to read back every saved song XML, and checks:
   - SONGS/MIDICOMP.XML (Acid techno golden case, Drums ch 10 + Bass ch 2): MIDI track + MIDI Kit of fixed GM notes,
-    inKeyMode=1 on pitched MIDI, no <midiParams>, clipInstances present, and notes matching techno-acid's golden.
+    inKeyMode=1 on pitched MIDI, <midiParams> CC automation on the MIDI track, clipInstances present, and notes
+    matching techno-acid's golden.
   - SONGS/MIDISHRD.XML (Melodic techno golden case, Bass ch 1 + Lead ch 1): two distinct <midi> tracks on channel 1
     with different suffixes, each with its own clip and clipInstances, and notes matching techno-melodic's golden.
   - SONGS/GEN ACID TECHNO 0000001 LIVE.XML (Capture with Drums ch 10 + Bass ch 2 in header, key change cutting Bass's
     clip, live routing changed to Drums OFF + Bass ch 6 before leave): header routes preserved (ch 10 Kit + ch 2 MIDI
-    track, nothing on ch 6) and >= 2 cut clips + clipInstances on the MIDI track.
+    track, nothing on ch 6), >= 2 cut clips + clipInstances on the MIDI track, and the header's CC 74 automation, not
+    the live CC 71 set before leave.
 
 Picked by check_all.py through its # covers: lines (like preset_emu.py). Prints PASS/FAIL lines and ends with
 "N checks, M failed".
@@ -27,6 +29,7 @@ Picked by check_all.py through its # covers: lines (like preset_emu.py). Prints 
 # covers: src/deluge/generative/firmware/compose_song.*
 # covers: src/deluge/generative/firmware/capture_job.*
 # covers: src/deluge/generative/firmware/sound_controls.cpp
+# covers: src/deluge/generative/perform/sound_mapping.*
 # covers: src/deluge/generative/firmware/log_header.*
 # covers: src/deluge/generative/firmware/settings_tracker.*
 # covers: scripts/generative/compose_midi_out.txt
