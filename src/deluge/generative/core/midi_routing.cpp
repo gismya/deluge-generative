@@ -63,6 +63,37 @@ PartMidiRoutes MidiRouting::routesFor(const Genre& genre) const {
 	return out;
 }
 
+void midiRowPartNames(const Genre& genre, int32_t row, std::span<char> out) {
+	if (out.empty()) {
+		return;
+	}
+	out[0] = '\0';
+	if (row < 0 || row >= MidiRouting::kRows) {
+		return;
+	}
+	const std::string_view roleName = kRowNames[MidiRouting::rowIndex(MidiRouting::rowRole(row), false)];
+	size_t length = 0;
+	auto append = [&](std::string_view text) {
+		for (char c : text) {
+			if (length + 1 < out.size()) {
+				out[length++] = c;
+			}
+		}
+	};
+	const int32_t count = partCount(genre);
+	for (int32_t p = 0; p < count; p++) {
+		const std::string_view name = genre.parts[p].name;
+		if (MidiRouting::rowFor(genre, p) != row || equalsIgnoringCase(name, roleName)) {
+			continue;
+		}
+		if (length > 0) {
+			append("+");
+		}
+		append(name);
+	}
+	out[length] = '\0';
+}
+
 const char* midiRoutingRowName(int32_t row) {
 	return row >= 0 && row < MidiRouting::kRows ? kRowNames[row] : "";
 }

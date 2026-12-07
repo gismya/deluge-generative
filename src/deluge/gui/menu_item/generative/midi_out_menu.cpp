@@ -20,6 +20,7 @@
 #include "generative/core/midi_routing.h"
 #include "generative/firmware/midi_routing.h"
 #include "gui/l10n/l10n.h"
+#include "gui/menu_item/generative/genre_rows.h"
 #include "gui/menu_item/generative/row_value.h"
 #include "gui/menu_item/integer.h"
 #include "gui/menu_item/selection.h"
@@ -33,12 +34,14 @@
 namespace deluge::gui::menu_item::generative {
 
 using deluge::generative::formatMidiCcNumber;
+using deluge::generative::kMidiRowLabelMaxChars;
 using deluge::generative::kNumSoundControls;
 using deluge::generative::MidiCc;
 using deluge::generative::midiCcControlName;
 using deluge::generative::MidiRoute;
 using deluge::generative::MidiRouting;
 using deluge::generative::midiRoutingRowName;
+using deluge::generative::midiRowPartNames;
 using deluge::generative::SoundControl;
 using deluge::generative::firmware::midiRouting;
 
@@ -62,10 +65,20 @@ constexpr std::array<l10n::String, kNumSoundControls> kCcStrings = {
     l10n::String::STRING_FOR_SPACE,      l10n::String::STRING_FOR_WOBBLE, l10n::String::STRING_FOR_THIN,
 };
 
-/// One row of MIDI OUT ▸: a stock Selection of OFF and channels 1 to 16.
+/// One row of MIDI OUT ▸: a stock Selection of OFF and channels 1 to 16. Its name adds the current genre's parts that
+/// take the row, `BASS (ACID)`, so the player sees which row routes which part (spec §10.8, **Where it's set**).
 class MidiRouteRow final : public Selection {
 public:
 	explicit MidiRouteRow(int32_t row) : Selection(kRowStrings[row]), row_(row) {}
+
+	[[nodiscard]] std::string_view getName() const override { return label(); }
+	[[nodiscard]] std::string_view getTitle() const override { return label(); }
+
+	/// As MenuItem::renderOLED(), with the title side-scrolling when it's wider than the screen.
+	void renderOLED() override {
+		drawScrollingTitle(getTitle());
+		drawPixelsForOled();
+	}
 
 	deluge::vector<std::string_view> getOptions(OptType /*optType*/) override {
 		deluge::vector<std::string_view> options;
@@ -102,7 +115,31 @@ private:
 		return route.routed() ? kChannelLabels[route.uiChannel() - 1] : l10n::get(l10n::String::STRING_FOR_OFF);
 	}
 
+	/// The row's name, then ` (NAMES)` when parts of the genre the menu would open on take it under other names.
+	[[nodiscard]] std::string_view label() const {
+		std::array<char, kMidiRowLabelMaxChars + 1> names{};
+		midiRowPartNames(genreToOpenOn(), row_, names);
+		const std::string_view rowName = l10n::getView(kRowStrings[row_]);
+		size_t length = 0;
+		auto append = [&](std::string_view text) {
+			for (char c : text) {
+				if (length + 1 < label_.size()) {
+					label_[length++] = c;
+				}
+			}
+		};
+		append(rowName);
+		if (names[0] != '\0') {
+			append(" (");
+			append(names.data());
+			append(")");
+		}
+		label_[length] = '\0';
+		return {label_.data(), length};
+	}
+
 	int32_t row_;
+	mutable std::array<char, 2 * kMidiRowLabelMaxChars + 1> label_{};
 };
 
 /// One row of MIDI OUT ▸ CCS: OFF (-1) or CC number 0..119.
