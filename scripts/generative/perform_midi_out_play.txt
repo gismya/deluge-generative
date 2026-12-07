@@ -256,6 +256,9 @@ expect no_midi cc ch=2 cc=123 since=mark within=0.5
 
 # ---- 4. Every part routed -> zero audio voices sound (gen_h16 voices=0) ----
 start_state
+# start_state reloads the card's MIDI OUT.XML: clear it again, or a saved second-row route or CC leaks in.
+midi_out clear
+expect event gen_midi_out off within=5
 midi_out drums 10
 midi_out bass 2
 midi_out chords 3
