@@ -1,11 +1,22 @@
 #include "CppUTest/TestHarness.h"
 #include "modulation/arpeggiator.h"
 
-// The real constructor (arpeggiator.cpp) reads the current Song and FlashStorage, so the tests stub it: each test sets
-// every field it checks.
+// The real constructor (arpeggiator.cpp) reads the current Song and FlashStorage, so the tests stub it. Like the real
+// one, it fills every array, so a clone never copies uninitialised values.
 ArpeggiatorSettings::ArpeggiatorSettings() {
 	syncType = SYNC_TYPE_EVEN;
 	syncLevel = SYNC_LEVEL_16TH;
+	lockedNoteProbabilityValues.fill(0);
+	lockedBassProbabilityValues.fill(0);
+	lockedSwapProbabilityValues.fill(0);
+	lockedGlideProbabilityValues.fill(0);
+	lockedChordProbabilityValues.fill(0);
+	lockedRatchetProbabilityValues.fill(0);
+	lockedReverseProbabilityValues.fill(0);
+	lockedSpreadVelocityValues.fill(0);
+	lockedSpreadGateValues.fill(0);
+	lockedSpreadOctaveValues.fill(0);
+	notePattern.fill(0);
 }
 
 namespace {
@@ -29,7 +40,6 @@ TEST(ArpeggiatorSettingsTests, cloneKeepsNotePattern) {
 		source.notePattern[i] = static_cast<int8_t>(PATTERN_MAX_BUFFER_SIZE - 1 - i);
 	}
 	ArpeggiatorSettings clone;
-	clone.notePattern.fill(0);
 
 	clone.cloneFrom(&source);
 
@@ -63,16 +73,6 @@ TEST(ArpeggiatorSettingsTests, cloneKeepsRandomizerLockState) {
 	fillFrom(source.lockedSpreadOctaveValues, -10);
 
 	ArpeggiatorSettings clone;
-	clone.lockedNoteProbabilityValues.fill(0);
-	clone.lockedBassProbabilityValues.fill(0);
-	clone.lockedSwapProbabilityValues.fill(0);
-	clone.lockedGlideProbabilityValues.fill(0);
-	clone.lockedReverseProbabilityValues.fill(0);
-	clone.lockedChordProbabilityValues.fill(0);
-	clone.lockedRatchetProbabilityValues.fill(0);
-	clone.lockedSpreadVelocityValues.fill(0);
-	clone.lockedSpreadGateValues.fill(0);
-	clone.lockedSpreadOctaveValues.fill(0);
 
 	clone.cloneFrom(&source);
 

@@ -69,6 +69,9 @@ public:
 
 	uint32_t getPhaseIncrement(int32_t arpRate);
 
+	// Every field read or written for a preset must be copied in cloneFrom (arpeggiator_settings.cpp): a preset's
+	// settings reach its clip only through a clone.
+
 	// Main settings
 	ArpPreset preset{ArpPreset::OFF};
 	ArpMode mode{ArpMode::OFF};
