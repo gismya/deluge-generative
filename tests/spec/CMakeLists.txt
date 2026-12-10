@@ -39,6 +39,17 @@ target_link_libraries(deluge_spec PUBLIC eyalroz_printf argon)
 
 target_include_directories(deluge_spec PUBLIC ../../src/deluge ../../src ../32bit_unit_test/mocks/ ${simde_SOURCE_DIR}/simde)
 
+# Freeverb's constructor once ran update() before it set the fields update() reads (reverb_spec, "the Freeverb
+# constructor"). A read of an unset float shows up as an out-of-range float-to-int conversion, so this file aborts on one.
+# Only freeverb.cpp: process() is inline and runs in the specs' own files, unchecked.
+set(freeverb_sanitize_flags
+  -fsanitize=float-cast-overflow,signed-integer-overflow
+  -fno-sanitize-recover=float-cast-overflow,signed-integer-overflow
+)
+set_source_files_properties(../../src/deluge/dsp/reverb/freeverb/freeverb.cpp
+  PROPERTIES COMPILE_OPTIONS "${freeverb_sanitize_flags}")
+target_link_options(deluge_spec INTERFACE ${freeverb_sanitize_flags})
+
 # Turns every DelayLine read outside its own reserved region into a hard failure.
 # Compiled out of the firmware; see dsp/reverb/fx_engine.hpp.
 target_compile_definitions(deluge_spec PUBLIC DELUGE_DSP_BOUNDS_CHECK=1)
