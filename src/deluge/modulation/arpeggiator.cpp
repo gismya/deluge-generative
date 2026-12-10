@@ -1617,39 +1617,6 @@ uint32_t ArpeggiatorSettings::getPhaseIncrement(int32_t arpRate) {
 	return phaseIncrement;
 }
 
-void ArpeggiatorSettings::cloneFrom(ArpeggiatorSettings const* other) {
-	// Static params
-	preset = other->preset;
-	mode = other->mode;
-	octaveMode = other->octaveMode;
-	noteMode = other->noteMode;
-	chordTypeIndex = other->chordTypeIndex;
-	numOctaves = other->numOctaves;
-	numStepRepeats = other->numStepRepeats;
-	includeInKitArp = other->includeInKitArp;
-	randomizerLock = other->randomizerLock;
-	syncType = other->syncType;
-	syncLevel = other->syncLevel;
-	mpeVelocity = other->mpeVelocity;
-	// Automatable params
-	rate = other->rate;
-	gate = other->gate;
-	rhythm = other->rhythm;
-	sequenceLength = other->sequenceLength;
-	chordPolyphony = other->chordPolyphony;
-	ratchetAmount = other->ratchetAmount;
-	noteProbability = other->noteProbability;
-	bassProbability = other->bassProbability;
-	swapProbability = other->swapProbability;
-	glideProbability = other->glideProbability;
-	reverseProbability = other->reverseProbability;
-	chordProbability = other->chordProbability;
-	ratchetProbability = other->ratchetProbability;
-	spreadVelocity = other->spreadVelocity;
-	spreadGate = other->spreadGate;
-	spreadOctave = other->spreadOctave;
-}
-
 bool ArpeggiatorSettings::readCommonTagsFromFile(Deserializer& reader, char const* tagName,
                                                  Song* songToConvertSyncLevel) {
 	if (!strcmp(tagName, "numOctaves")) {

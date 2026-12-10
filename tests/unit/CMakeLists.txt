@@ -74,6 +74,8 @@ file(GLOB_RECURSE deluge_SOURCES
         ../../src/deluge/io/midi/midi_queue.cpp
         # For FFT magnitude tests
         ../../src/deluge/util/fast_pythag.cpp
+        # ArpeggiatorSettings::cloneFrom (the constructor is stubbed in arpeggiator_settings_tests.cpp)
+        ../../src/deluge/modulation/arpeggiator_settings.cpp
 )
 
 add_executable(UnitTests
@@ -101,6 +103,7 @@ add_executable(UnitTests
         fast_pythag_tests.cpp
         tick_interpolation_tests.cpp
         output_margin_tests.cpp
+        arpeggiator_settings_tests.cpp
 )
 add_test(NAME UnitTests
         COMMAND UnitTests)
