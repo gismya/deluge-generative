@@ -111,14 +111,17 @@ public:
 private:
 	void update();
 
+	// update() reads roomsize, damp and width, and the constructor's first setter runs it before the others are set:
+	// start them at their initial values, not at whatever the memory held (Reverb::setModel emplaces over the
+	// previous model).
 	int32_t gain;
-	float roomsize;
-	float damp;
+	float roomsize = (initialroom * scaleroom) + offsetroom;
+	float damp = initialdamp * scaledamp;
 	float wet;
 	float wet1;
 	int32_t wet2;
 	float dry;
-	float width;
+	float width = initialwidth;
 
 	// The following are all declared inline
 	// to remove the need for dynamic allocation

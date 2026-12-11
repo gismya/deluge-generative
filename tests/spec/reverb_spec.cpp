@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <memory>
+#include <new>
 #include <vector>
 
 #ifndef DELUGE_DSP_BOUNDS_CHECK
@@ -326,6 +328,24 @@ describe reverb("Reverb", $ {
 
 		it("clips the Digital tail instead of inverting it", _ {
 			expect(overdriveSignDisagreement<rv::Digital>()).to_be_less_than(0.5);
+		});
+	});
+
+	context("the Freeverb constructor", _ {
+		it("reads no parameter before it sets it", _ {
+			// setModel() emplaces a Freeverb over the previous model's bytes, and the constructor's first setter runs
+			// update(), which reads roomsize, damp and width. Build one over NaN bytes: freeverb.cpp builds with
+			// UBSan's float-cast-overflow check here (CMakeLists.txt), so a read of an unset field aborts the run.
+			static_assert(alignof(rv::Freeverb) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__);
+			auto storage = std::make_unique_for_overwrite<std::byte[]>(sizeof(rv::Freeverb));
+			std::fill_n(storage.get(), sizeof(rv::Freeverb), std::byte{0xFF});
+			auto* model = new (storage.get()) rv::Freeverb();
+
+			expect(model->getRoomSize()).to_be_within(0.001f).of(0.5f);
+			expect(model->getDamping()).to_be_within(0.001f).of(0.5f);
+			expect(model->getWidth()).to_equal(1.f);
+			expect(model->getWet()).to_be_within(0.001f).of(1.f / 3);
+			model->~Freeverb();
 		});
 	});
 
