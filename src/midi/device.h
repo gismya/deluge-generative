@@ -42,10 +42,27 @@ enum class DeviceKind : uint8_t { Din, Upstream, Hosted };
 /// (cable 2, SysEx).
 enum class UpstreamPort : uint8_t { Midi, Mpe, Sysex };
 
+/// @brief Where a hosted device's later port's input goes: to the device's first port (as it always has), to the
+/// port itself, or nowhere.
+enum class InputMode : uint8_t { Merged, Separate, Off };
+
+/// @brief The input mode saved as @p value; an unknown one is Merged.
+[[nodiscard]] constexpr InputMode input_mode_of(int32_t value) {
+	switch (value) {
+	case static_cast<int32_t>(InputMode::Separate):
+		return InputMode::Separate;
+	case static_cast<int32_t>(InputMode::Off):
+		return InputMode::Off;
+	default:
+		return InputMode::Merged;
+	}
+}
+
 /// @brief A device's settings: plain, saved.
 struct DeviceSettings {
 	bool send_clock = true;
-	bool send_notes = true; ///< Channel messages (notes, CCs, bend...) go to it.
+	bool send_notes = true;                   ///< Channel messages (notes, CCs, bend...) go to it.
+	InputMode input_mode = InputMode::Merged; ///< A hosted device's port after the first: where its input goes.
 	bool receive_clock = true;
 	bool relative = false;         ///< Receives relative CCs (MIDI takeover).
 	bool thru = false;             ///< Its input is sent on to the outputs.

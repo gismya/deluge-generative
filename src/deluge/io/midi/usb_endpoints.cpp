@@ -43,6 +43,19 @@ bool sent_midi(std::string_view name) {
 	return name != "Synthstrom MIDI Foot Controller" && name != "LUMI Keys BLOCK";
 }
 
+/// What a hosted device's later cable is called: the device's name and its jack's ("SQ-1 CTRL"), the jack's alone when
+/// it already starts with the device's, else the device's and the cable's number ("SQ-1 2").
+std::string port_name(const std::string& device, const char (&jack)[DELUGE_USB_CABLE_NAME_BYTES], uint8_t cable) {
+	const std::string_view name{jack, static_cast<size_t>(std::find(std::begin(jack), std::end(jack), '\0') - jack)};
+	if (name.empty()) {
+		return device + " " + std::to_string(cable + 1);
+	}
+	if (name.starts_with(device)) {
+		return std::string{name};
+	}
+	return device + " " + std::string{name};
+}
+
 /// The hosted slot behind @p port, if it is one.
 std::optional<uint8_t> slot_of(DelugeMidiPort port) {
 	for (uint8_t slot = 0; slot < MAX_NUM_USB_MIDI_DEVICES; slot++) {
@@ -117,11 +130,11 @@ bool UsbEndpoints::connect(uint8_t slot, const DelugeMidiEndpoint& endpoint) {
 	connection.canHaveMIDISent = endpoint.cables_to_device > 0 && sent_midi(device->name());
 	const bool maySend = connection.canHaveMIDISent != 0;
 	for (uint8_t cable = 0; cable < cables; cable++) {
-		// Each cable towards the device after the first is a device of its own, "SQ-1 2", with a route to that cable.
-		// The rest (the first, and cables only from the device) are the first's: input from every cable counts as it.
+		// Each cable after the first is a device of its own, named for its jack ("SQ-1 CTRL") or else its number
+		// ("SQ-1 2"); a cable towards the device has a route to it. Its input goes where its input mode says.
 		Device* port = device;
-		if (cable > 0 && cable < endpoint.cables_to_device) {
-			std::string portName = device->name() + " " + std::to_string(cable + 1);
+		if (cable > 0) {
+			std::string portName = port_name(device->name(), endpoint.cable_names[cable], cable);
 			port = MIDIDeviceManager::getOrCreateHostedMIDIDeviceFromDetails(&portName, endpoint.vendor_id,
 			                                                                 endpoint.product_id, cable);
 			if (port == nullptr) {
@@ -130,7 +143,9 @@ bool UsbEndpoints::connect(uint8_t slot, const DelugeMidiEndpoint& endpoint) {
 		}
 		connection.cable[cable] = port;
 		if (port != device || cable == 0) {
-			(void)port->routes().add({.port = connection.port, .group = cable, .may_send = maySend});
+			if (cable == 0 || cable < endpoint.cables_to_device) { // the first keeps its route, even a source's
+				(void)port->routes().add({.port = connection.port, .group = cable, .may_send = maySend});
+			}
 			MIDIDeviceManager::connectedNow(*port, slot);
 		}
 	}

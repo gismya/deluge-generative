@@ -41,6 +41,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -606,6 +607,46 @@ void leg_endpoint_ports() {
 	connect_routines();
 }
 
+// A later cable is named for its jack, prefixed with the device's name unless the jack's already starts with it; a
+// cable only from the device is a port with no route. A later port's input counts as the first port's (merged), as
+// its own (separate), or is dropped (off).
+void leg_endpoint_port_input() {
+	fresh();
+	DelugeMidiEndpoint seam = endpoint("MO-EP-JACKS", 3, 2, 0x1209, 0x0ec6);
+	std::strncpy(seam.cable_names[1], "CTRL", DELUGE_USB_CABLE_NAME_BYTES - 1);
+	std::strncpy(seam.cable_names[2], "MO-EP-JACKS IN3", DELUGE_USB_CABLE_NAME_BYTES - 1);
+	deluge_host_usb_endpoint_attach(5, &seam);
+	connect_routines();
+	deluge::midi::Device* first = hosted_named("MO-EP-JACKS");
+	deluge::midi::Device* ctrl = hosted_named("MO-EP-JACKS CTRL");
+	deluge::midi::Device* in3 = hosted_named("MO-EP-JACKS IN3");
+	Bytes got{static_cast<uint8_t>(first != nullptr), static_cast<uint8_t>(ctrl != nullptr),
+	          static_cast<uint8_t>(in3 != nullptr)};
+	if (first != nullptr && ctrl != nullptr && in3 != nullptr) {
+		got.push_back(static_cast<uint8_t>(ctrl->routes().entries().size()));
+		got.push_back(static_cast<uint8_t>(in3->routes().entries().size()));
+		const auto note_on_cable_1 = [](uint8_t note) {
+			endpoint_in(5, {{0x19, 0x90, note, 0x40}});
+			drain(5);
+		};
+		note_on_cable_1(0x40); // merged, the default
+		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x40)));
+		got.push_back(static_cast<uint8_t>(ctrl->group().held(0, 0x40)));
+		ctrl->settings().input_mode = deluge::midi::InputMode::Separate;
+		note_on_cable_1(0x41);
+		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x41)));
+		got.push_back(static_cast<uint8_t>(ctrl->group().held(0, 0x41)));
+		ctrl->settings().input_mode = deluge::midi::InputMode::Off;
+		note_on_cable_1(0x42);
+		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x42)));
+		got.push_back(static_cast<uint8_t>(ctrl->group().held(0, 0x42)));
+		ctrl->settings().input_mode = deluge::midi::InputMode::Merged;
+	}
+	check("ENDPOINT-PORT-INPUT", got, {1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0});
+	deluge_host_usb_endpoint_detach(5);
+	connect_routines();
+}
+
 // A device with several cables is one device: what the app sends it goes once, on its first cable.
 void leg_endpoint_one_cable() {
 	fresh();
@@ -940,6 +981,7 @@ constexpr void (*kLegs[])() = {leg_din_kinds,
                                leg_endpoint_cables,
                                leg_endpoint_one_cable,
                                leg_endpoint_ports,
+                               leg_endpoint_port_input,
                                leg_endpoint_source,
                                leg_role_computer_devices,
                                leg_role_return,

@@ -252,6 +252,30 @@ void set_device_send_notes(const MenuContext& ctx, int32_t value) {
 	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.send_notes = value != 0; });
 }
 
+int32_t get_device_input_mode(const MenuContext& ctx) {
+	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
+	return settings ? settings->input_mode : 0;
+}
+
+void set_device_input_mode(const MenuContext& ctx, int32_t value) {
+	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.input_mode = static_cast<uint8_t>(value); });
+}
+
+bool relevant_device_later_port(const MenuContext& ctx) {
+	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
+	return settings && settings->later_port;
+}
+
+bool relevant_device_input(const MenuContext& ctx) {
+	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
+	return !settings || !settings->later_port || settings->input_mode == 1;
+}
+
+bool relevant_device_output(const MenuContext& ctx) {
+	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
+	return !settings || settings->sends;
+}
+
 int32_t get_device_receive_clock(const MenuContext& ctx) {
 	// `DeviceReceiveClock::readCurrentValue` (`origin/main:src/deluge/gui/menu_item/midi/device_receive_clock.h`).
 	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);

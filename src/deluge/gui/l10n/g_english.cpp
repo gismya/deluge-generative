@@ -232,6 +232,8 @@ PLACE_SDRAM_DATA Language english{
         {STRING_FOR_CLOCK_OUT, "Clock Out"},
         {STRING_FOR_CLOCK_IN, "Clock In"},
         {STRING_FOR_NOTES_OUT, "Notes Out"},
+        {STRING_FOR_MERGED, "Merged"},
+        {STRING_FOR_SEPARATE, "Separate"},
         {STRING_FOR_IS_RELATIVE, "Use Relative CC"},
         {STRING_FOR_RUN_SIGNAL, "Run signal"},
         {STRING_FOR_GATE_MODE_TITLE, "Gate out* mode"},

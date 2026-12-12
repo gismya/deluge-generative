@@ -136,6 +136,7 @@ public:
 		cable->settings().velocity_to_level = settings.velocity_to_level;
 		cable->settings().send_clock = settings.send_clock;
 		cable->settings().send_notes = settings.send_notes;
+		cable->settings().input_mode = deluge::midi::input_mode_of(settings.input_mode);
 		cable->settings().receive_clock = settings.receive_clock;
 		cable->settings().relative = settings.relative;
 		cable->settings().thru = settings.thru;
@@ -186,6 +187,10 @@ private:
 		    .velocity_to_level = cable.settings().velocity_to_level,
 		    .send_clock = cable.settings().send_clock,
 		    .send_notes = cable.settings().send_notes,
+		    .input_mode = static_cast<uint8_t>(cable.settings().input_mode),
+		    .later_port = cable.kind() == deluge::midi::DeviceKind::Hosted && cable.cable() != 0,
+		    .sends = cable.kind() != deluge::midi::DeviceKind::Hosted || cable.cable() == 0
+		             || !cable.routes().entries().empty(),
 		    .receive_clock = cable.settings().receive_clock,
 		    .relative = cable.settings().relative,
 		    .thru = cable.settings().thru,

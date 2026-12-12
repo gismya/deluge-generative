@@ -732,6 +732,14 @@ checkDevice:
 				device->settings().send_notes = reader.readTagOrAttributeValueInt() != 0;
 			}
 		}
+		else if (!strcmp(tagName, "inputMode")) {
+			if (!device && (!name.empty() || vendorId)) {
+				device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId, cable);
+			}
+			if (device) {
+				device->settings().input_mode = deluge::midi::input_mode_of(reader.readTagOrAttributeValueInt());
+			}
+		}
 		else if (!strcmp(tagName, "receiveClock")) {
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {

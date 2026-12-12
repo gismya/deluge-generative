@@ -102,6 +102,9 @@ void writeDefinitionAttributes(const Device& device, Serializer& writer) {
 	}
 	writer.writeAttribute("sendClock", settings.send_clock);
 	writer.writeAttribute("sendNotes", settings.send_notes);
+	if (device.kind() == DeviceKind::Hosted && device.cable() != 0) {
+		writer.writeAttribute("inputMode", static_cast<int32_t>(settings.input_mode));
+	}
 	writer.writeAttribute("receiveClock", settings.receive_clock);
 	writer.writeAttribute("is_relative", settings.relative);
 	writer.writeAttribute("midi_thru", static_cast<int32_t>(settings.thru));
@@ -136,6 +139,9 @@ void readDeviceFromFile(Device& device, Deserializer& reader) {
 		else if (!strcmp(tagName, "sendNotes")) {
 			settings.send_notes = reader.readTagOrAttributeValueInt() != 0;
 		}
+		else if (!strcmp(tagName, "inputMode")) {
+			settings.input_mode = deluge::midi::input_mode_of(reader.readTagOrAttributeValueInt());
+		}
 		else if (!strcmp(tagName, "receiveClock")) {
 			settings.receive_clock = reader.readTagOrAttributeValueInt();
 		}
@@ -152,8 +158,9 @@ void readDeviceFromFile(Device& device, Deserializer& reader) {
 bool deviceWorthWriting(const Device& device) {
 	const deluge::midi::DeviceSettings& settings = device.settings();
 	return portWorthWriting(device, Direction::In) || portWorthWriting(device, Direction::Out)
-	       || settings.velocity_to_level != 0 || !settings.send_clock || !settings.send_notes || !settings.receive_clock
-	       || settings.relative || settings.thru;
+	       || settings.velocity_to_level != 0 || !settings.send_clock || !settings.send_notes
+	       || settings.input_mode != deluge::midi::InputMode::Merged || !settings.receive_clock || settings.relative
+	       || settings.thru;
 }
 
 void writePorts(const Device& device, Serializer& writer) {
