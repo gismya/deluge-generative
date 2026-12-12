@@ -769,8 +769,8 @@ uint8_t usbCurrentlyInitialized = false;
 
 void MidiEngine::checkIncomingUsbSysex(uint8_t const* msg, int32_t ip, int32_t d, int32_t cableIdx) {
 	ConnectedUSBMIDIDevice* connected = &connectedUSBMIDIDevices[ip][d];
-	if (cableIdx > connectedUSBMIDIDevices[ip][d].maxPortConnected) {
-		// fallback to cable 0 since we don't support more than one port on hosted devices yet
+	if (cableIdx > connectedUSBMIDIDevices[ip][d].maxInputPortConnected) {
+		// A hosted device's ports all count as its port 0 for input
 		cableIdx = 0;
 	}
 	MIDICable& cable = *connectedUSBMIDIDevices[ip][d].cable[cableIdx];
@@ -963,8 +963,8 @@ void MidiEngine::checkIncomingUsbMidi() {
 							break;
 						}
 						// select appropriate device based on the cable number
-						if (cable > connectedUSBMIDIDevices[ip][d].maxPortConnected) {
-							// fallback to cable 0 since we don't support more than one port on hosted devices yet
+						if (cable > connectedUSBMIDIDevices[ip][d].maxInputPortConnected) {
+							// A hosted device's ports all count as its port 0 for input
 							cable = 0;
 						}
 						midiMessageReceived(*connectedUSBMIDIDevices[ip][d].cable[cable], statusType, channel, data1,

@@ -33,6 +33,7 @@ extern "C" {
 MIDICable::MIDICable() {
 	connectionFlags = 0;
 	sendClock = true;
+	sendNotes = true;
 	receiveClock = true;
 	is_relative = false;
 	midi_thru = midiEngine.midiThru;
@@ -135,6 +136,9 @@ resetBendRanges: // Have to reset pitch bend range for zone, according to MPE sp
 }
 
 bool MIDICable::wantsToOutputMIDIOnChannel(MIDIMessage message, int32_t filter) const {
+	if (!sendNotes) {
+		return false;
+	}
 	auto lowerLastMember = ports[MIDI_DIRECTION_OUTPUT_FROM_DELUGE].mpeLowerZoneLastMemberChannel;
 	auto upperLastMember = ports[MIDI_DIRECTION_OUTPUT_FROM_DELUGE].mpeUpperZoneLastMemberChannel;
 
@@ -180,7 +184,7 @@ void MIDICable::sendAllMCMs() {
 bool MIDICable::worthWritingToFile() {
 	return (ports[MIDI_DIRECTION_INPUT_TO_DELUGE].worthWritingToFile()
 	        || ports[MIDI_DIRECTION_OUTPUT_FROM_DELUGE].worthWritingToFile() || hasDefaultVelocityToLevelSet()
-	        || !sendClock || !receiveClock || is_relative || midi_thru);
+	        || !sendClock || !sendNotes || !receiveClock || is_relative || midi_thru);
 }
 
 void MIDICable::writePorts(Serializer& writer) {
@@ -206,6 +210,9 @@ void MIDICable::readFromFile(Deserializer& reader) {
 		else if (!strcmp(tagName, "sendClock")) {
 			sendClock = reader.readTagOrAttributeValueInt();
 		}
+		else if (!strcmp(tagName, "sendNotes")) {
+			sendNotes = reader.readTagOrAttributeValueInt();
+		}
 
 		else if (!strcmp(tagName, "receiveClock")) {
 			receiveClock = reader.readTagOrAttributeValueInt();
@@ -229,6 +236,7 @@ void MIDICable::writeDefinitionAttributesToFile(Serializer& writer) {
 		writer.writeAttribute("defaultVolumeVelocitySensitivity", defaultVelocityToLevel);
 	}
 	writer.writeAttribute("sendClock", sendClock);
+	writer.writeAttribute("sendNotes", sendNotes);
 	writer.writeAttribute("receiveClock", receiveClock);
 	writer.writeAttribute("is_relative", is_relative);
 	writer.writeAttribute("midi_thru", static_cast<int32_t>(midi_thru));

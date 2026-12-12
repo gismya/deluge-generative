@@ -40,6 +40,7 @@
 
 #include "deluge/deluge.h"
 #include "deluge/drivers/uart/uart.h"
+#include "deluge/io/midi/usb_midi_descriptor.h"
 
 /******************************************************************************
  Exported global variables
@@ -337,6 +338,7 @@ static void usb_hmidi_check_result(usb_utr_t* ptr, uint16_t unused, uint16_t sta
 #define USB_DEBUGPRINT_PP
 
 void giveDetailsOfDeviceBeingSetUp(int ip, char const* name, uint16_t vendorId, uint16_t productId);
+void giveNumPortsOfDeviceBeingSetUp(int ip, int numPorts);
 
 /******************************************************************************
  Function Name   : usb_hhid_enumeration_sequence
@@ -449,6 +451,8 @@ static void usb_hmidi_enumeration_sequence(usb_utr_t* mess)
             p_iftable = g_p_usb_hmidi_interface_table[mess->ip];
 
             desc_len = desc_len - (p_iftable - p_desc);
+
+            giveNumPortsOfDeviceBeingSetUp(USB_CFG_USE_USBIP, usbMidiCountPorts(p_iftable, desc_len));
 
             /* pipe information table set */
             retval = usb_hmidi_pipe_info(mess, p_iftable, g_usb_hmidi_speed[mess->ip], desc_len);

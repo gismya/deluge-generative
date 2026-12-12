@@ -108,6 +108,7 @@
 #include "gui/menu_item/midi/device_is_relative.h"
 #include "gui/menu_item/midi/device_receive_clock.h"
 #include "gui/menu_item/midi/device_send_clock.h"
+#include "gui/menu_item/midi/device_send_notes.h"
 #include "gui/menu_item/midi/device_send_thru.h"
 #include "gui/menu_item/midi/devices.h"
 #include "gui/menu_item/midi/follow/follow_channel.h"
@@ -1293,6 +1294,7 @@ Submenu midiCommandsMenu{
 midi::DefaultVelocityToLevel defaultVelocityToLevelMenu{STRING_FOR_VELOCITY};
 midi::DeviceSendClock device_send_clock_menu{STRING_FOR_CLOCK_OUT};
 midi::DeviceReceiveClock device_receive_clock_menu{STRING_FOR_CLOCK_IN};
+midi::DeviceSendNotes device_send_notes_menu{STRING_FOR_NOTES_OUT};
 midi::DeviceIsRelative device_is_relative_menu{STRING_FOR_IS_RELATIVE};
 midi::DeviceSendThru device_send_thru_menu{STRING_FOR_MIDI_THRU};
 midi::Device midiDeviceMenu{
@@ -1301,6 +1303,7 @@ midi::Device midiDeviceMenu{
         &mpe::directionSelectorMenu,
         &defaultVelocityToLevelMenu,
         &device_send_clock_menu,
+        &device_send_notes_menu,
         &device_receive_clock_menu,
         &device_is_relative_menu,
         &device_send_thru_menu,

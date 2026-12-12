@@ -58,6 +58,7 @@ struct USBDev {
 	String name{};
 	uint16_t vendorId;
 	uint16_t productId;
+	int32_t numPorts = 1;
 };
 std::array<USBDev, USB_NUM_USBIP> usbDeviceCurrentlyBeingSetUp{};
 
@@ -105,8 +106,13 @@ extern "C" void giveDetailsOfDeviceBeingSetUp(int32_t ip, char const* name, uint
 	uartPrintNumber(productId);
 }
 
-// name can be NULL, or an empty String
-MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_t vendorId, uint16_t productId) {
+extern "C" void giveNumPortsOfDeviceBeingSetUp(int32_t ip, int32_t numPorts) {
+	usbDeviceCurrentlyBeingSetUp[ip].numPorts = numPorts;
+}
+
+// name can be NULL, or an empty String. For port > 0 the name already carries the port suffix, e.g. "SQ-1 2".
+MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_t vendorId, uint16_t productId,
+                                                           uint8_t port) {
 
 	// Do we know any details about this device already?
 
@@ -136,7 +142,7 @@ MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_
 	for (int32_t i = 0; i < hostedMIDIDevices.getNumElements(); i++) {
 		auto* candidate = static_cast<MIDICableUSBHosted*>(hostedMIDIDevices.getElement(i));
 
-		if (candidate->vendorId == vendorId && candidate->productId == productId) {
+		if (candidate->vendorId == vendorId && candidate->productId == productId && candidate->portNumber == port) {
 			// Update its name - if we got one and it's different
 			if (gotAName && !candidate->name.equals(name)) {
 				hostedMIDIDevices.renameMember(i, name);
@@ -153,7 +159,7 @@ MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_
 	MIDICableUSBHosted* device = nullptr;
 
 	SpecificMidiDeviceType devType = getSpecificMidiDeviceType(vendorId, productId);
-	if (devType == SpecificMidiDeviceType::LUMI_KEYS) {
+	if (devType == SpecificMidiDeviceType::LUMI_KEYS && port == 0) {
 		void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(MIDIDeviceLumiKeys));
 		if (!memory) {
 			return nullptr;
@@ -177,6 +183,10 @@ MIDICableUSBHosted* getOrCreateHostedMIDIDeviceFromDetails(String* name, uint16_
 	}
 	device->vendorId = vendorId;
 	device->productId = productId;
+	device->portNumber = port;
+	// Extra ports start silent, so a device that gains them keeps sending what it sent before
+	device->sendClock = (port == 0);
+	device->sendNotes = (port == 0);
 
 	// Store record of this device
 	Error error = hostedMIDIDevices.insertElement(device, i); // We made sure, above, that there's space
@@ -227,13 +237,12 @@ void recountSmallestMPEZones() {
 
 // Create the midi device configuration and add to the USB midi array
 extern "C" void hostedDeviceConfigured(int32_t ip, int32_t midiDeviceNum) {
-	MIDICableUSBHosted* device = getOrCreateHostedMIDIDeviceFromDetails(&usbDeviceCurrentlyBeingSetUp[ip].name,
-	                                                                    usbDeviceCurrentlyBeingSetUp[ip].vendorId,
-	                                                                    usbDeviceCurrentlyBeingSetUp[ip].productId);
-
-	usbDeviceCurrentlyBeingSetUp[ip].name.clear(); // Save some memory. Not strictly necessary
+	USBDev& details = usbDeviceCurrentlyBeingSetUp[ip];
+	MIDICableUSBHosted* device =
+	    getOrCreateHostedMIDIDeviceFromDetails(&details.name, details.vendorId, details.productId, 0);
 
 	if (!device) {
+		details.name.clear();
 		return; // Only if ran out of RAM - i.e. very unlikely.
 	}
 
@@ -241,16 +250,34 @@ extern "C" void hostedDeviceConfigured(int32_t ip, int32_t midiDeviceNum) {
 	ConnectedUSBMIDIDevice* connectedDevice = &connectedUSBMIDIDevices[ip][midiDeviceNum];
 
 	connectedDevice->setup();
-	int32_t ports = connectedDevice->maxPortConnected;
-	for (int32_t i = 0; i <= ports; i++) {
-		connectedDevice->cable[i] = device;
+	connectedDevice->cable[0] = device;
+	int32_t numPorts = 1;
+	for (int32_t p = 1; p < details.numPorts; p++) {
+		// Each extra port is its own cable, named after the device: "SQ-1 2", "SQ-1 3"...
+		String portName;
+		portName.set(&device->name);
+		portName.concatenate(" ");
+		portName.concatenateInt(p + 1);
+		MIDICableUSBHosted* portCable =
+		    getOrCreateHostedMIDIDeviceFromDetails(&portName, details.vendorId, details.productId, p);
+		if (!portCable) {
+			break;
+		}
+		connectedDevice->cable[p] = portCable;
+		numPorts++;
 	}
+	connectedDevice->maxPortConnected = numPorts - 1;
+
+	details.name.clear(); // Save some memory. Not strictly necessary
+	details.numPorts = 1;
 
 	connectedDevice->sq = 0;
 	connectedDevice->canHaveMIDISent = (bool)strcmp(device->name.get(), "Synthstrom MIDI Foot Controller");
 	connectedDevice->canHaveMIDISent = (bool)strcmp(device->name.get(), "LUMI Keys BLOCK");
 
-	device->connectedNow(midiDeviceNum);
+	for (int32_t p = 0; p < numPorts; p++) {
+		connectedDevice->cable[p]->connectedNow(midiDeviceNum);
+	}
 	recountSmallestMPEZones(); // Must be called after setting device->connectionFlags
 
 	device->freshly_connected = true; // Used to trigger hookOnConnected from the input loop
@@ -304,6 +331,7 @@ extern "C" void configuredAsPeripheral(int32_t ip) {
 	connectedDevice->cable[1] = &upstreamUSBMIDICable2;
 	connectedDevice->cable[2] = &upstreamUSBMIDICable3;
 	connectedDevice->maxPortConnected = 2;
+	connectedDevice->maxInputPortConnected = 2;
 	connectedDevice->canHaveMIDISent = 1;
 
 	anyUSBSendingStillHappening[ip] = 0; // Initialize this. There's obviously nothing sending yet right now.
@@ -334,6 +362,7 @@ MIDICable* readDeviceReferenceFromFile(Deserializer& reader) {
 
 	uint16_t vendorId = 0;
 	uint16_t productId = 0;
+	uint8_t cable = 0;
 	String name;
 	MIDICable* device = nullptr;
 
@@ -347,6 +376,9 @@ MIDICable* readDeviceReferenceFromFile(Deserializer& reader) {
 		}
 		else if (!strcmp(tagName, "name")) {
 			reader.readTagOrAttributeValueString(&name);
+		}
+		else if (!strcmp(tagName, "cable")) {
+			cable = reader.readTagOrAttributeValueInt();
 		}
 		else if (!strcmp(tagName, "port")) {
 			char const* port = reader.readTagOrAttributeValue();
@@ -373,7 +405,7 @@ MIDICable* readDeviceReferenceFromFile(Deserializer& reader) {
 
 	// If we got something, go use it
 	if (!name.isEmpty() || vendorId) {
-		return getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId); // Will return NULL if error.
+		return getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId, cable); // Will return NULL if error.
 	}
 
 	return nullptr;
@@ -401,7 +433,7 @@ static MIDICable* readCableFromFlash(uint8_t const* memory) {
 	}
 	else {
 		uint16_t productId = *(uint16_t const*)(memory + 2);
-		cable = getOrCreateHostedMIDIDeviceFromDetails(nullptr, vendorId, productId);
+		cable = getOrCreateHostedMIDIDeviceFromDetails(nullptr, vendorId, productId, 0);
 	}
 
 	return cable;
@@ -571,6 +603,7 @@ void readAHostedDeviceFromFile(Deserializer& reader) {
 	String name;
 	uint16_t vendorId = 0;
 	uint16_t productId = 0;
+	uint8_t cable = 0;
 
 	char const* tagName;
 	while (*(tagName = reader.readNextTagOrAttributeName())) {
@@ -586,13 +619,16 @@ void readAHostedDeviceFromFile(Deserializer& reader) {
 		else if (!strcmp(tagName, "name")) {
 			reader.readTagOrAttributeValueString(&name);
 		}
+		else if (!strcmp(tagName, "cable")) {
+			cable = reader.readTagOrAttributeValueInt();
+		}
 		else if (!strcmp(tagName, "input")) {
 			whichPort = MIDI_DIRECTION_INPUT_TO_DELUGE;
 checkDevice:
 			if (!device) {
 				if (!name.isEmpty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -610,8 +646,8 @@ checkDevice:
 			// Sorry, I cloned this code from above.
 			if (!device) {
 				if (!name.isEmpty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -623,8 +659,8 @@ checkDevice:
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.isEmpty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -632,12 +668,20 @@ checkDevice:
 				device->sendClock = reader.readTagOrAttributeValueInt();
 			}
 		}
+		else if (!strcmp(tagName, "sendNotes")) {
+			if (!device && (!name.isEmpty() || vendorId)) {
+				device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId, cable);
+			}
+			if (device) {
+				device->sendNotes = reader.readTagOrAttributeValueInt();
+			}
+		}
 		else if (!strcmp(tagName, "receiveClock")) {
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.isEmpty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -649,8 +693,8 @@ checkDevice:
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.isEmpty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -662,8 +706,8 @@ checkDevice:
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (device == nullptr) {
 				if (!name.isEmpty() || vendorId != 0) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -751,6 +795,7 @@ void ConnectedUSBMIDIDevice::setup() {
 
 	// default to only a single port
 	maxPortConnected = 0;
+	maxInputPortConnected = 0;
 }
 ConnectedUSBMIDIDevice::ConnectedUSBMIDIDevice() {
 	currentlyWaitingToReceive = 0;
@@ -765,6 +810,7 @@ ConnectedUSBMIDIDevice::ConnectedUSBMIDIDevice() {
 	ringBufReadIdx = 0;
 
 	maxPortConnected = 0;
+	maxInputPortConnected = 0;
 }
 
 /*

@@ -22,6 +22,9 @@ void MIDICableUSBHosted::writeReferenceAttributesToFile(Serializer& writer) {
 	writer.writeAttribute("name", name.get());
 	writer.writeAttributeHex("vendorId", vendorId, 4);
 	writer.writeAttributeHex("productId", productId, 4);
+	if (portNumber != 0) {
+		writer.writeAttribute("cable", portNumber);
+	}
 }
 
 void MIDICableUSBHosted::writeToFlash(uint8_t* memory) {

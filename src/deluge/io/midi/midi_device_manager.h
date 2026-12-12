@@ -98,6 +98,8 @@ struct ConnectedUSBMIDIDevice {
 	uint32_t ringBufReadIdx;
 
 	uint8_t maxPortConnected;
+	// Highest cable whose input is told apart. A hosted device's ports all count as its port 0 for input.
+	uint8_t maxInputPortConnected;
 };
 
 #ifdef __cplusplus
