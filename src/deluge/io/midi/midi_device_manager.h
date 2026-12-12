@@ -83,7 +83,10 @@ deluge::midi::Device* readDeviceReferenceFromFile(Deserializer& reader);
 /// @param vendorId  USB vendor id.
 /// @param productId USB product id.
 /// @return The hosted device; `nullptr` if it cannot be made.
-deluge::midi::Device* getOrCreateHostedMIDIDeviceFromDetails(std::string* name, uint16_t vendorId, uint16_t productId);
+/// A hosted device's port by name, else by its USB ids and @p cable; made if unknown. For a port after the first
+/// (@p cable > 0) the name carries the port's number, e.g. "SQ-1 2".
+deluge::midi::Device* getOrCreateHostedMIDIDeviceFromDetails(std::string* name, uint16_t vendorId, uint16_t productId,
+                                                             uint8_t cable = 0);
 void readDeviceReferenceFromFlash(GlobalMIDICommand whichCommand, uint8_t const* memory);
 void writeDeviceReferenceToFlash(GlobalMIDICommand whichCommand, uint8_t* memory);
 void readMidiFollowDeviceReferenceFromFlash(MIDIFollowChannelType whichType, uint8_t const* memory);

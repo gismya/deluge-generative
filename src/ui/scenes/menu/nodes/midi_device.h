@@ -17,6 +17,7 @@
 ///     defaultVelocityToLevelMenu`; writes the cable's `defaultVelocityToLevel`.
 ///   - `device_send_clock` -- legacy `midi::DeviceSendClock device_send_clock_menu`; writes
 ///     the cable's `sendClock`.
+///   - `kDeviceSendNotes` -- new; writes the cable's `sendNotes`.
 ///   - `device_receive_clock` -- legacy `midi::DeviceReceiveClock device_receive_clock_menu`; writes
 ///     the cable's `receiveClock`.
 ///   - `device_is_relative` -- legacy `midi::DeviceIsRelative device_is_relative_menu`; writes
@@ -132,6 +133,12 @@ void set_device_velocity_to_level(const MenuContext& ctx, int32_t value);
 int32_t get_device_send_clock(const MenuContext& ctx);
 /// `midi::DeviceSendClock::writeCurrentValue`.
 void set_device_send_clock(const MenuContext& ctx, int32_t value);
+
+/// Whether channel messages (notes, CCs, bend...) go to the device. New: a hosted device's ports after the first start
+/// with it off.
+int32_t get_device_send_notes(const MenuContext& ctx);
+/// Sets the device's notes out.
+void set_device_send_notes(const MenuContext& ctx, int32_t value);
 
 /// `midi::DeviceReceiveClock::readCurrentValue` (`origin/main:src/deluge/gui/menu_item/midi/device_receive_clock.h`).
 int32_t get_device_receive_clock(const MenuContext& ctx);
@@ -295,6 +302,8 @@ inline constexpr Node device_default_velocity_to_level =
 
 inline constexpr Node device_send_clock =
     toggle_item(sid(deluge::l10n::String::STRING_FOR_CLOCK_OUT), get_device_send_clock, set_device_send_clock);
+inline constexpr Node kDeviceSendNotes =
+    toggle_item(sid(deluge::l10n::String::STRING_FOR_NOTES_OUT), get_device_send_notes, set_device_send_notes);
 inline constexpr Node device_receive_clock =
     toggle_item(sid(deluge::l10n::String::STRING_FOR_CLOCK_IN), get_device_receive_clock, set_device_receive_clock);
 inline constexpr Node device_is_relative =
@@ -302,11 +311,13 @@ inline constexpr Node device_is_relative =
 inline constexpr Node device_send_thru =
     toggle_item(sid(deluge::l10n::String::STRING_FOR_MIDI_THRU), get_device_send_thru, set_device_send_thru);
 
-/// `midiDeviceMenu`'s children, in the literal's own order (`origin/main:src/deluge/gui/ui/menus.cpp`).
+/// `midiDeviceMenu`'s children, in the literal's own order (`origin/main:src/deluge/gui/ui/menus.cpp`), with notes out
+/// added after clock out.
 inline constexpr const Node* kMidiDeviceChildren[] = {
-    &mpe_direction,      &device_default_velocity_to_level,
-    &device_send_clock,  &device_receive_clock,
-    &device_is_relative, &device_send_thru,
+    &mpe_direction,        &device_default_velocity_to_level,
+    &device_send_clock,    &kDeviceSendNotes,
+    &device_receive_clock, &device_is_relative,
+    &device_send_thru,
 };
 
 /// `midi::Device midiDeviceMenu` (`origin/main:src/deluge/gui/ui/menus.cpp`). See the file note on its title.

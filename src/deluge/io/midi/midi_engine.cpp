@@ -515,8 +515,10 @@ void MidiEngine::checkIncomingUsbMidi() {
 				    || device.cable[group] == nullptr) {
 					continue;
 				}
-				// The cable's device and its group (each device is one group until a device has several)
-				receivePacket(deluge::midi::group_of(*device.cable[group]), receivedPackets[i]);
+				// The cable's device and its group (each device is one group until a device has several). A hosted
+				// device's cables are all its first for input, whichever of its ports they send to.
+				deluge::midi::Device& from = d < 0 ? *device.cable[group] : *device.cable[0];
+				receivePacket(deluge::midi::group_of(from), receivedPackets[i]);
 			}
 		}
 	}

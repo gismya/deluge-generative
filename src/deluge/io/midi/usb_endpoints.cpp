@@ -113,15 +113,28 @@ bool UsbEndpoints::connect(uint8_t slot, const DelugeMidiEndpoint& endpoint) {
 	ConnectedUSBMIDIDevice& connection = connectedUSBMIDIDevices[kController][slot];
 	connection.setup();
 	connection.maxPortConnected = cables - 1;
-	for (uint8_t cable = 0; cable < cables; cable++) {
-		connection.cable[cable] = device;
-	}
 	// A device with no cables towards it (a source) has nothing to send on
 	connection.canHaveMIDISent = endpoint.cables_to_device > 0 && sent_midi(device->name());
-	(void)device->routes().add({.port = connection.port, .group = 0, .may_send = connection.canHaveMIDISent != 0});
-
-	MIDIDeviceManager::connectedNow(*device, slot);
-	MIDIDeviceManager::recountSmallestMPEZones();  // after the device's connection slots are set
+	const bool maySend = connection.canHaveMIDISent != 0;
+	for (uint8_t cable = 0; cable < cables; cable++) {
+		// Each cable towards the device after the first is a device of its own, "SQ-1 2", with a route to that cable.
+		// The rest (the first, and cables only from the device) are the first's: input from every cable counts as it.
+		Device* port = device;
+		if (cable > 0 && cable < endpoint.cables_to_device) {
+			std::string portName = device->name() + " " + std::to_string(cable + 1);
+			port = MIDIDeviceManager::getOrCreateHostedMIDIDeviceFromDetails(&portName, endpoint.vendor_id,
+			                                                                 endpoint.product_id, cable);
+			if (port == nullptr) {
+				port = device; // out of RAM: the cable is the first's, sent nothing of its own
+			}
+		}
+		connection.cable[cable] = port;
+		if (port != device || cable == 0) {
+			(void)port->routes().add({.port = connection.port, .group = cable, .may_send = maySend});
+			MIDIDeviceManager::connectedNow(*port, slot);
+		}
+	}
+	MIDIDeviceManager::recountSmallestMPEZones();  // after the devices' connection slots are set
 	device->connection().freshly_connected = true; // the routine runs its connect hook
 	markMappingDevicesChanged();
 

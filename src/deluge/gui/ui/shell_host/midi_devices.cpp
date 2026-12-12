@@ -135,6 +135,7 @@ public:
 		// field and marks the devices to be saved.
 		cable->settings().velocity_to_level = settings.velocity_to_level;
 		cable->settings().send_clock = settings.send_clock;
+		cable->settings().send_notes = settings.send_notes;
 		cable->settings().receive_clock = settings.receive_clock;
 		cable->settings().relative = settings.relative;
 		cable->settings().thru = settings.thru;
@@ -184,6 +185,7 @@ private:
 		MidiDeviceSettings s{
 		    .velocity_to_level = cable.settings().velocity_to_level,
 		    .send_clock = cable.settings().send_clock,
+		    .send_notes = cable.settings().send_notes,
 		    .receive_clock = cable.settings().receive_clock,
 		    .relative = cable.settings().relative,
 		    .thru = cable.settings().thru,

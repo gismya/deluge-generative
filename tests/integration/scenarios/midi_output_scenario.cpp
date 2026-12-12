@@ -563,6 +563,49 @@ void leg_endpoint_sink() {
 	connect_routines();
 }
 
+// Each cable towards a device after the first is a device of its own, "<name> 2", routed to that cable. It starts
+// with clock and notes off, so the device gets only what it got before; switched on, it gets them on its own cable.
+// Input from every cable still counts as the first's.
+void leg_endpoint_ports() {
+	fresh();
+	const DelugeMidiEndpoint seam = endpoint("MO-EP-PORTS", 2, 2, 0x1209, 0x0ec5);
+	deluge_host_usb_endpoint_attach(5, &seam);
+	connect_routines();
+	deluge::midi::Device* first = hosted_named("MO-EP-PORTS");
+	deluge::midi::Device* second = hosted_named("MO-EP-PORTS 2");
+	Bytes got{static_cast<uint8_t>(first != nullptr), static_cast<uint8_t>(second != nullptr)};
+	if (first != nullptr && second != nullptr) {
+		const auto routes = second->routes().entries();
+		got.push_back(static_cast<uint8_t>(routes.size()));
+		got.push_back(routes.empty() ? 0xFF : routes.front().group);
+		got.push_back(second->cable());
+
+		midiEngine.sendUsbMidi(Message::clock(), kMIDIOutputFilterNoMPE);
+		midiEngine.sendUsbMidi(Message::note_on(0, 0x3C, 0x40), kMIDIOutputFilterNoMPE);
+		drain(5);
+		const Bytes off = flatten(take_endpoint(5));
+		got.push_back(static_cast<uint8_t>(off == Bytes{0x0F, 0xF8, 0x00, 0x00, 0x09, 0x90, 0x3C, 0x40}));
+
+		second->settings().send_clock = true;
+		second->settings().send_notes = true;
+		midiEngine.sendUsbMidi(Message::clock(), kMIDIOutputFilterNoMPE);
+		midiEngine.sendUsbMidi(Message::note_on(0, 0x3C, 0x40), kMIDIOutputFilterNoMPE);
+		drain(5);
+		const Bytes on = flatten(take_endpoint(5));
+		got.push_back(static_cast<uint8_t>(
+		    on
+		    == Bytes{0x0F, 0xF8, 0x00, 0x00, 0x1F, 0xF8, 0x00, 0x00, 0x09, 0x90, 0x3C, 0x40, 0x19, 0x90, 0x3C, 0x40}));
+
+		endpoint_in(5, {{0x19, 0x90, 0x3E, 0x40}});
+		drain(5);
+		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x3E)));
+		got.push_back(static_cast<uint8_t>(second->group().held(0, 0x3E)));
+	}
+	check("ENDPOINT-PORTS", got, {1, 1, 1, 1, 1, 1, 1, 1, 0});
+	deluge_host_usb_endpoint_detach(5);
+	connect_routines();
+}
+
 // A device with several cables is one device: what the app sends it goes once, on its first cable.
 void leg_endpoint_one_cable() {
 	fresh();
@@ -896,6 +939,7 @@ constexpr void (*kLegs[])() = {leg_din_kinds,
                                leg_endpoint_sink,
                                leg_endpoint_cables,
                                leg_endpoint_one_cable,
+                               leg_endpoint_ports,
                                leg_endpoint_source,
                                leg_role_computer_devices,
                                leg_role_return,

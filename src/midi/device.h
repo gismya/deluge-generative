@@ -45,6 +45,7 @@ enum class UpstreamPort : uint8_t { Midi, Mpe, Sysex };
 /// @brief A device's settings: plain, saved.
 struct DeviceSettings {
 	bool send_clock = true;
+	bool send_notes = true; ///< Channel messages (notes, CCs, bend...) go to it.
 	bool receive_clock = true;
 	bool relative = false;         ///< Receives relative CCs (MIDI takeover).
 	bool thru = false;             ///< Its input is sent on to the outputs.
@@ -121,9 +122,17 @@ public:
 		device.settings_.receive_clock = port == UpstreamPort::Midi;
 		return device;
 	}
-	[[nodiscard]] static Device hosted(std::string name, uint16_t vendor_id, uint16_t product_id, bool thru) {
+	/// @brief One port of a hosted device: @p cable is its USB-MIDI cable. A port after the first starts sending
+	/// nothing, so a device that gains ports keeps getting what it got before.
+	[[nodiscard]] static Device hosted(std::string name, uint16_t vendor_id, uint16_t product_id, bool thru,
+	                                   uint8_t cable = 0) {
 		Device device{DeviceKind::Hosted, thru};
 		device.set_identity(std::move(name), vendor_id, product_id);
+		device.cable_ = cable;
+		if (cable != 0) {
+			device.settings_.send_clock = false;
+			device.settings_.send_notes = false;
+		}
 		return device;
 	}
 
@@ -132,6 +141,8 @@ public:
 	[[nodiscard]] const std::string& name() const { return name_; }
 	[[nodiscard]] constexpr uint16_t vendor_id() const { return vendor_id_; }
 	[[nodiscard]] constexpr uint16_t product_id() const { return product_id_; }
+	/// @brief A hosted device's USB-MIDI cable (its port on the device, from 0); 0 for the others.
+	[[nodiscard]] constexpr uint8_t cable() const { return cable_; }
 	/// @brief A hosted device takes the name and USB ids it is seen with.
 	void set_identity(std::string name, uint16_t vendor_id, uint16_t product_id) {
 		name_ = std::move(name);
@@ -167,16 +178,20 @@ private:
 	std::string name_;
 	uint16_t vendor_id_ = 0;
 	uint16_t product_id_ = 0;
+	uint8_t cable_ = 0;
 	GroupProtocol group_;
 };
 
 /// @brief Whether @p device wants @p message, sent for @p zone_filter's output zone or (none) for a channel.
-/// A system message goes to DIN always and to USB only with clock out on. A zone's message goes while that output zone
-/// is on; a channel's goes outside both output zones' channels.
+/// A system message goes to DIN always and to USB only with clock out on. A channel message goes only with notes out
+/// on. A zone's message goes while that output zone is on; a channel's goes outside both output zones' channels.
 [[nodiscard]] constexpr bool wants_output(const Device& device, const Message& message,
                                           std::optional<Zone> zone_filter) {
 	if (message.is_system()) {
 		return device.kind() == DeviceKind::Din || device.settings().send_clock;
+	}
+	if (!device.settings().send_notes) {
+		return false;
 	}
 	const MpeZones& out = device.group().zones(Direction::Out);
 	const uint8_t lower = out.lower_last_member();

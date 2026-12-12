@@ -34,6 +34,7 @@ struct MidiDeviceSettings {
 	///        `1 << 30`); 0 is none.
 	int32_t velocity_to_level{0};
 	bool send_clock{false};          ///< clock is sent to it
+	bool send_notes{false};          ///< channel messages (notes, CCs, bend...) are sent to it
 	bool receive_clock{false};       ///< clock is taken from it
 	bool relative{false};            ///< it sends relative CCs (MIDI takeover)
 	bool thru{false};                ///< its input is sent to its output

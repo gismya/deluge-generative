@@ -154,7 +154,8 @@ void slowRoutine() {
 }
 
 // name can be NULL, or an empty std::string
-Device* getOrCreateHostedMIDIDeviceFromDetails(std::string* name, uint16_t vendorId, uint16_t productId) {
+Device* getOrCreateHostedMIDIDeviceFromDetails(std::string* name, uint16_t vendorId, uint16_t productId,
+                                               uint8_t cable) {
 
 	// Do we know any details about this device already?
 
@@ -180,7 +181,7 @@ Device* getOrCreateHostedMIDIDeviceFromDetails(std::string* name, uint16_t vendo
 
 	// Ok, try searching by vendor / product id
 	for (Device* candidate : hostedMIDIDevices) {
-		if (candidate->vendor_id() == vendorId && candidate->product_id() == productId) {
+		if (candidate->vendor_id() == vendorId && candidate->product_id() == productId && candidate->cable() == cable) {
 			// Update its name - if we got one and it's different
 			if (gotAName && !(candidate->name() == *name)) {
 				std::erase(hostedMIDIDevices, candidate);
@@ -205,8 +206,8 @@ Device* getOrCreateHostedMIDIDeviceFromDetails(std::string* name, uint16_t vendo
 	if (!memory) {
 		return nullptr;
 	}
-	Device* device =
-	    new (memory) Device(Device::hosted(gotAName ? *name : std::string{}, vendorId, productId, midiEngine.midiThru));
+	Device* device = new (memory)
+	    Device(Device::hosted(gotAName ? *name : std::string{}, vendorId, productId, midiEngine.midiThru, cable));
 
 	// Store record of this device. We reserved space above, so this can't throw.
 	hostedMIDIDevices.insert(
@@ -318,6 +319,7 @@ Device* readDeviceReferenceFromFile(Deserializer& reader) {
 
 	uint16_t vendorId = 0;
 	uint16_t productId = 0;
+	uint8_t cable = 0;
 	std::string name;
 	Device* device = nullptr;
 
@@ -332,6 +334,9 @@ Device* readDeviceReferenceFromFile(Deserializer& reader) {
 		}
 		else if (!strcmp(tagName, "name")) {
 			reader.readTagOrAttributeValueString(name);
+		}
+		else if (!strcmp(tagName, "cable")) {
+			cable = reader.readTagOrAttributeValueInt();
 		}
 		else if (!strcmp(tagName, "port")) {
 			char const* port = reader.readTagOrAttributeValue();
@@ -359,7 +364,7 @@ Device* readDeviceReferenceFromFile(Deserializer& reader) {
 
 	// If we got something, go use it
 	if (!name.empty() || vendorId) {
-		return getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId); // Will return NULL if error.
+		return getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId, cable); // Will return NULL if error.
 	}
 
 	return nullptr;
@@ -655,6 +660,7 @@ void readAHostedDeviceFromFile(Deserializer& reader) {
 	std::string name;
 	uint16_t vendorId = 0;
 	uint16_t productId = 0;
+	uint8_t cable = 0;
 
 	char const* tagName;
 	while (*(tagName = reader.readNextTagOrAttributeName())) {
@@ -670,13 +676,16 @@ void readAHostedDeviceFromFile(Deserializer& reader) {
 		else if (!strcmp(tagName, "name")) {
 			reader.readTagOrAttributeValueString(name);
 		}
+		else if (!strcmp(tagName, "cable")) {
+			cable = reader.readTagOrAttributeValueInt();
+		}
 		else if (!strcmp(tagName, "input")) {
 			whichPort = MIDI_DIRECTION_INPUT_TO_DELUGE;
 checkDevice:
 			if (!device) {
 				if (!name.empty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -693,8 +702,8 @@ checkDevice:
 			// Sorry, I cloned this code from above.
 			if (!device) {
 				if (!name.empty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -706,8 +715,8 @@ checkDevice:
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.empty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -715,12 +724,20 @@ checkDevice:
 				device->settings().send_clock = reader.readTagOrAttributeValueInt();
 			}
 		}
+		else if (!strcmp(tagName, "sendNotes")) {
+			if (!device && (!name.empty() || vendorId)) {
+				device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId, cable);
+			}
+			if (device) {
+				device->settings().send_notes = reader.readTagOrAttributeValueInt() != 0;
+			}
+		}
 		else if (!strcmp(tagName, "receiveClock")) {
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.empty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -732,8 +749,8 @@ checkDevice:
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.empty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
@@ -745,8 +762,8 @@ checkDevice:
 			// this is actually not much duplicated code, just checks for nulls and then an attempt to create a device
 			if (!device) {
 				if (!name.empty() || vendorId) {
-					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId,
-					                                                productId); // Will return NULL if error.
+					device = getOrCreateHostedMIDIDeviceFromDetails(&name, vendorId, productId,
+					                                                cable); // Will return NULL if error.
 				}
 			}
 
