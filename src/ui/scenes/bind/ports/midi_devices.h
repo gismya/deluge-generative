@@ -28,21 +28,28 @@ struct MpeZones {
 	bool operator==(const MpeZones&) const = default;
 };
 
+/// @brief Where a hosted device's port's input goes. A later port's: into the device's first port's, its own, or
+///        nowhere. The first port's own: taken (Merged and Separate alike) or not, its later ports' merged input either
+///        way.
+enum class MidiInputMode : uint8_t { Merged, Separate, Off };
+
+/// @brief Which port of a hosted USB device a device is: none (not hosted), its first, or a later one.
+enum class HostedPort : uint8_t { None, First, Later };
+
 /// @brief What a device keeps for itself, which its menu edits.
 struct MidiDeviceSettings {
 	/// @brief The velocity-to-level cable amount a sound on it takes by default, Q2.30 (the menu's top value is
 	///        `1 << 30`); 0 is none.
 	int32_t velocity_to_level{0};
-	bool send_clock{false};          ///< clock is sent to it
-	bool send_notes{false};          ///< channel messages (notes, CCs, bend...) are sent to it
-	uint8_t input_mode{0};           ///< a later port's input: 0 to the device's first port, 1 its own, 2 none
-	bool later_port{false};          ///< read-only: a hosted device's port after the first
-	bool first_port{false};          ///< read-only: a hosted device's first port
-	bool sends{true};                ///< read-only: it has a cable towards it (a later port may not)
-	bool receive_clock{false};       ///< clock is taken from it
-	bool relative{false};            ///< it sends relative CCs (MIDI takeover)
-	bool thru{false};                ///< its input is sent to its output
-	std::array<MpeZones, 2> zones{}; ///< each port's MPE zones, by MidiDirection
+	bool send_clock{false};                          ///< clock is sent to it
+	bool send_notes{false};                          ///< channel messages (notes, CCs, bend...) are sent to it
+	MidiInputMode input_mode{MidiInputMode::Merged}; ///< where its input goes (a hosted device's port)
+	HostedPort hosted_port{HostedPort::None};        ///< read-only: which port of a hosted device it is, if one
+	bool sends{true};                                ///< read-only: it has a cable towards it (a later port may not)
+	bool receive_clock{false};                       ///< clock is taken from it
+	bool relative{false};                            ///< it sends relative CCs (MIDI takeover)
+	bool thru{false};                                ///< its input is sent to its output
+	std::array<MpeZones, 2> zones{};                 ///< each port's MPE zones, by MidiDirection
 	bool operator==(const MidiDeviceSettings&) const = default;
 };
 

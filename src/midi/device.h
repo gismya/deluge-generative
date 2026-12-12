@@ -147,10 +147,8 @@ public:
 		Device device{DeviceKind::Hosted, thru};
 		device.set_identity(std::move(name), vendor_id, product_id);
 		device.cable_ = cable;
-		if (cable != 0) {
-			device.settings_.send_clock = false;
-			device.settings_.send_notes = false;
-		}
+		device.settings_.send_clock = device.sends_by_default();
+		device.settings_.send_notes = device.sends_by_default();
 		return device;
 	}
 
@@ -161,6 +159,10 @@ public:
 	[[nodiscard]] constexpr uint16_t product_id() const { return product_id_; }
 	/// @brief A hosted device's USB-MIDI cable (its port on the device, from 0); 0 for the others.
 	[[nodiscard]] constexpr uint8_t cable() const { return cable_; }
+	/// @brief Whether it is a hosted device's port after the first.
+	[[nodiscard]] constexpr bool later_port() const { return kind_ == DeviceKind::Hosted && cable_ != 0; }
+	/// @brief Clock out's and notes out's default: on, but off on a later port.
+	[[nodiscard]] constexpr bool sends_by_default() const { return !later_port(); }
 	/// @brief A hosted device takes the name and USB ids it is seen with.
 	void set_identity(std::string name, uint16_t vendor_id, uint16_t product_id) {
 		name_ = std::move(name);

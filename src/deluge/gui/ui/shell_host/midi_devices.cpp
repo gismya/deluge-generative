@@ -20,9 +20,11 @@
 namespace deluge::gui::shell_host {
 namespace {
 
+using deluge::ui::scenes::bind::HostedPort;
 using deluge::ui::scenes::bind::LearnedBinding;
 using deluge::ui::scenes::bind::MidiDeviceSettings;
 using deluge::ui::scenes::bind::MidiDirection;
+using deluge::ui::scenes::bind::MidiInputMode;
 using project::FollowInput;
 using project::GlobalCommand;
 
@@ -136,7 +138,7 @@ public:
 		cable->settings().velocity_to_level = settings.velocity_to_level;
 		cable->settings().send_clock = settings.send_clock;
 		cable->settings().send_notes = settings.send_notes;
-		cable->settings().input_mode = deluge::midi::input_mode_of(settings.input_mode);
+		cable->settings().input_mode = deluge::midi::input_mode_of(std::to_underlying(settings.input_mode));
 		cable->settings().receive_clock = settings.receive_clock;
 		cable->settings().relative = settings.relative;
 		cable->settings().thru = settings.thru;
@@ -182,16 +184,21 @@ public:
 	}
 
 private:
+	[[nodiscard]] static HostedPort hosted_port_of(const deluge::midi::Device& cable) {
+		if (cable.kind() != deluge::midi::DeviceKind::Hosted) {
+			return HostedPort::None;
+		}
+		return cable.later_port() ? HostedPort::Later : HostedPort::First;
+	}
+
 	[[nodiscard]] static MidiDeviceSettings settings_of(const deluge::midi::Device& cable) {
 		MidiDeviceSettings s{
 		    .velocity_to_level = cable.settings().velocity_to_level,
 		    .send_clock = cable.settings().send_clock,
 		    .send_notes = cable.settings().send_notes,
-		    .input_mode = static_cast<uint8_t>(cable.settings().input_mode),
-		    .later_port = cable.kind() == deluge::midi::DeviceKind::Hosted && cable.cable() != 0,
-		    .first_port = cable.kind() == deluge::midi::DeviceKind::Hosted && cable.cable() == 0,
-		    .sends = cable.kind() != deluge::midi::DeviceKind::Hosted || cable.cable() == 0
-		             || !cable.routes().entries().empty(),
+		    .input_mode = static_cast<MidiInputMode>(cable.settings().input_mode),
+		    .hosted_port = hosted_port_of(cable),
+		    .sends = !cable.later_port() || !cable.routes().entries().empty(),
 		    .receive_clock = cable.settings().receive_clock,
 		    .relative = cable.settings().relative,
 		    .thru = cable.settings().thru,

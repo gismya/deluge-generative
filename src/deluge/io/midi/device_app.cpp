@@ -158,9 +158,9 @@ void readDeviceFromFile(Device& device, Deserializer& reader) {
 bool deviceWorthWriting(const Device& device) {
 	const deluge::midi::DeviceSettings& settings = device.settings();
 	return portWorthWriting(device, Direction::In) || portWorthWriting(device, Direction::Out)
-	       || settings.velocity_to_level != 0 || !settings.send_clock || !settings.send_notes
-	       || settings.input_mode != deluge::midi::InputMode::Merged || !settings.receive_clock || settings.relative
-	       || settings.thru;
+	       || settings.velocity_to_level != 0 || settings.send_clock != device.sends_by_default()
+	       || settings.send_notes != device.sends_by_default() || settings.input_mode != deluge::midi::InputMode::Merged
+	       || !settings.receive_clock || settings.relative || settings.thru;
 }
 
 void writePorts(const Device& device, Serializer& writer) {

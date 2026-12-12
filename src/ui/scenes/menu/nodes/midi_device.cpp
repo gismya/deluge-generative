@@ -37,6 +37,7 @@
 #include "ui/scenes/bind/ports/midi_devices.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -48,8 +49,10 @@ namespace deluge::ui::scenes::menu::nodes {
 
 namespace {
 
+using bind::HostedPort;
 using bind::MidiDeviceSettings;
 using bind::MidiDirection;
+using bind::MidiInputMode;
 using bind::MpeZones;
 using deluge::l10n::String;
 
@@ -252,37 +255,56 @@ void set_device_send_notes(const MenuContext& ctx, int32_t value) {
 	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.send_notes = value != 0; });
 }
 
-int32_t get_device_input_mode(const MenuContext& ctx) {
+namespace {
+/// The device's hosted port, none when there is no device.
+HostedPort hosted_port_of(const MenuContext& ctx) {
 	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
-	return settings ? settings->input_mode : 0;
+	return settings ? settings->hosted_port : HostedPort::None;
+}
+} // namespace
+
+size_t device_input_names(const MenuContext& ctx, std::span<std::string_view> out) {
+	static constexpr std::array kFirst{String::STRING_FOR_ON, String::STRING_FOR_OFF};
+	static constexpr std::array kLater{String::STRING_FOR_MERGED, String::STRING_FOR_SEPARATE, String::STRING_FOR_OFF};
+	const std::span<const String> names =
+	    hosted_port_of(ctx) == HostedPort::Later ? std::span<const String>{kLater} : std::span<const String>{kFirst};
+	const size_t count = std::min(names.size(), out.size());
+	for (size_t i = 0; i < count; i++) {
+		out[i] = deluge::ui::scenes::text_lookup(sid(names[i]));
+	}
+	return count;
 }
 
-void set_device_input_mode(const MenuContext& ctx, int32_t value) {
-	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.input_mode = static_cast<uint8_t>(value); });
-}
-
-int32_t get_device_input_on(const MenuContext& ctx) {
+int32_t get_device_input(const MenuContext& ctx) {
 	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
-	return settings && settings->input_mode == 2 ? 0 : 1;
+	if (!settings) {
+		return 0;
+	}
+	if (settings->hosted_port == HostedPort::Later) {
+		return std::to_underlying(settings->input_mode);
+	}
+	return settings->input_mode == MidiInputMode::Off ? 1 : 0; // On, Off
 }
 
-void set_device_input_on(const MenuContext& ctx, int32_t value) {
-	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.input_mode = value != 0 ? 0 : 2; });
+void set_device_input(const MenuContext& ctx, int32_t value) {
+	const bool later = hosted_port_of(ctx) == HostedPort::Later;
+	(void)edit_device(ctx, [value, later](MidiDeviceSettings& s) {
+		if (later) {
+			s.input_mode = static_cast<MidiInputMode>(std::clamp<int32_t>(value, 0, 2));
+		}
+		else {
+			s.input_mode = value != 0 ? MidiInputMode::Off : MidiInputMode::Merged;
+		}
+	});
 }
 
-bool relevant_device_first_port(const MenuContext& ctx) {
-	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
-	return settings && settings->first_port;
-}
-
-bool relevant_device_later_port(const MenuContext& ctx) {
-	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
-	return settings && settings->later_port;
+bool relevant_device_hosted(const MenuContext& ctx) {
+	return hosted_port_of(ctx) != HostedPort::None;
 }
 
 bool relevant_device_input(const MenuContext& ctx) {
 	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
-	return !settings || !settings->later_port || settings->input_mode == 1;
+	return !settings || settings->hosted_port != HostedPort::Later || settings->input_mode == MidiInputMode::Separate;
 }
 
 bool relevant_device_output(const MenuContext& ctx) {
