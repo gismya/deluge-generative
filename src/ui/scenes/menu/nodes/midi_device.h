@@ -18,6 +18,7 @@
 ///   - `device_send_clock` -- legacy `midi::DeviceSendClock device_send_clock_menu`; writes
 ///     the cable's `sendClock`.
 ///   - `kDeviceSendNotes` -- new; writes the cable's `sendNotes`.
+///   - `kDeviceInputOn` -- new, on a hosted device's first port only; writes the cable's `inputMode` (off or not).
 ///   - `kDeviceInputMode` -- new, on a hosted device's later port only; writes the cable's `inputMode`.
 ///   - `device_receive_clock` -- legacy `midi::DeviceReceiveClock device_receive_clock_menu`; writes
 ///     the cable's `receiveClock`.
@@ -146,6 +147,13 @@ void set_device_send_notes(const MenuContext& ctx, int32_t value);
 int32_t get_device_input_mode(const MenuContext& ctx);
 /// Sets the port's input mode.
 void set_device_input_mode(const MenuContext& ctx, int32_t value);
+/// Whether a hosted device's first port takes its own input (1) or drops it (0); its later ports' merged input comes
+/// either way. New.
+int32_t get_device_input_on(const MenuContext& ctx);
+/// Sets whether the first port takes its own input.
+void set_device_input_on(const MenuContext& ctx, int32_t value);
+/// Whether the device is a hosted device's first port: it has Input on or off.
+bool relevant_device_first_port(const MenuContext& ctx);
 /// Whether the device is a hosted device's port after the first: only such a port has an input mode.
 bool relevant_device_later_port(const MenuContext& ctx);
 /// Whether the device's input settings do anything: not on a later port whose input is merged or off.
@@ -328,6 +336,8 @@ inline constexpr std::array<uint16_t, 3> kDeviceInputModeNames{
 inline constexpr Node kDeviceInputMode =
     enumeration(sid(deluge::l10n::String::STRING_FOR_INPUT), kDeviceInputModeNames, get_device_input_mode,
                 set_device_input_mode, relevant_device_later_port);
+inline constexpr Node kDeviceInputOn = toggle_item(sid(deluge::l10n::String::STRING_FOR_INPUT), get_device_input_on,
+                                                   set_device_input_on, relevant_device_first_port);
 inline constexpr Node device_receive_clock =
     toggle_item(sid(deluge::l10n::String::STRING_FOR_CLOCK_IN), get_device_receive_clock, set_device_receive_clock,
                 relevant_device_input);
@@ -340,10 +350,11 @@ inline constexpr Node device_send_thru = toggle_item(sid(deluge::l10n::String::S
 /// `midiDeviceMenu`'s children, in the literal's own order (`origin/main:src/deluge/gui/ui/menus.cpp`), with notes out
 /// added after clock out and a later port's input mode before the input settings it hides while merged or off.
 inline constexpr const Node* kMidiDeviceChildren[] = {
-    &mpe_direction,      &device_default_velocity_to_level,
-    &device_send_clock,  &kDeviceSendNotes,
-    &kDeviceInputMode,   &device_receive_clock,
-    &device_is_relative, &device_send_thru,
+    &mpe_direction,        &device_default_velocity_to_level,
+    &device_send_clock,    &kDeviceSendNotes,
+    &kDeviceInputOn,       &kDeviceInputMode,
+    &device_receive_clock, &device_is_relative,
+    &device_send_thru,
 };
 
 /// `midi::Device midiDeviceMenu` (`origin/main:src/deluge/gui/ui/menus.cpp`). See the file note on its title.

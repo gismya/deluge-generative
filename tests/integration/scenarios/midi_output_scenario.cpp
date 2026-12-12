@@ -609,7 +609,7 @@ void leg_endpoint_ports() {
 
 // A later cable is named for its jack, prefixed with the device's name unless the jack's already starts with it; a
 // cable only from the device is a port with no route. A later port's input counts as the first port's (merged), as
-// its own (separate), or is dropped (off).
+// its own (separate), or is dropped (off). The first port's own input off drops only its own cable's.
 void leg_endpoint_port_input() {
 	fresh();
 	DelugeMidiEndpoint seam = endpoint("MO-EP-JACKS", 3, 2, 0x1209, 0x0ec6);
@@ -640,9 +640,16 @@ void leg_endpoint_port_input() {
 		note_on_cable_1(0x42);
 		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x42)));
 		got.push_back(static_cast<uint8_t>(ctrl->group().held(0, 0x42)));
+		// The first port's own input off: its own cable's note is dropped, the merged later port's still taken
 		ctrl->settings().input_mode = deluge::midi::InputMode::Merged;
+		first->settings().input_mode = deluge::midi::InputMode::Off;
+		endpoint_in(5, {{0x09, 0x90, 0x43, 0x40}});
+		note_on_cable_1(0x44);
+		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x43)));
+		got.push_back(static_cast<uint8_t>(first->group().held(0, 0x44)));
+		first->settings().input_mode = deluge::midi::InputMode::Merged;
 	}
-	check("ENDPOINT-PORT-INPUT", got, {1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0});
+	check("ENDPOINT-PORT-INPUT", got, {1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1});
 	deluge_host_usb_endpoint_detach(5);
 	connect_routines();
 }

@@ -189,6 +189,7 @@ private:
 		    .send_notes = cable.settings().send_notes,
 		    .input_mode = static_cast<uint8_t>(cable.settings().input_mode),
 		    .later_port = cable.kind() == deluge::midi::DeviceKind::Hosted && cable.cable() != 0,
+		    .first_port = cable.kind() == deluge::midi::DeviceKind::Hosted && cable.cable() == 0,
 		    .sends = cable.kind() != deluge::midi::DeviceKind::Hosted || cable.cable() == 0
 		             || !cable.routes().entries().empty(),
 		    .receive_clock = cable.settings().receive_clock,

@@ -102,7 +102,7 @@ void writeDefinitionAttributes(const Device& device, Serializer& writer) {
 	}
 	writer.writeAttribute("sendClock", settings.send_clock);
 	writer.writeAttribute("sendNotes", settings.send_notes);
-	if (device.kind() == DeviceKind::Hosted && device.cable() != 0) {
+	if (device.kind() == DeviceKind::Hosted) {
 		writer.writeAttribute("inputMode", static_cast<int32_t>(settings.input_mode));
 	}
 	writer.writeAttribute("receiveClock", settings.receive_clock);

@@ -261,6 +261,20 @@ void set_device_input_mode(const MenuContext& ctx, int32_t value) {
 	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.input_mode = static_cast<uint8_t>(value); });
 }
 
+int32_t get_device_input_on(const MenuContext& ctx) {
+	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
+	return settings && settings->input_mode == 2 ? 0 : 1;
+}
+
+void set_device_input_on(const MenuContext& ctx, int32_t value) {
+	(void)edit_device(ctx, [value](MidiDeviceSettings& s) { s.input_mode = value != 0 ? 0 : 2; });
+}
+
+bool relevant_device_first_port(const MenuContext& ctx) {
+	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
+	return settings && settings->first_port;
+}
+
 bool relevant_device_later_port(const MenuContext& ctx) {
 	const std::optional<MidiDeviceSettings> settings = device_settings(ctx);
 	return settings && settings->later_port;

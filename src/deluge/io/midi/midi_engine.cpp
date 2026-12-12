@@ -518,6 +518,9 @@ void MidiEngine::checkIncomingUsbMidi() {
 				// The cable's device and its group (each device is one group until a device has several). A hosted
 				// device's later port takes its input as its input mode says: as the first port's, as its own, or not.
 				deluge::midi::Device* from = device.cable[group];
+				if (d >= 0 && group == 0 && from->settings().input_mode == deluge::midi::InputMode::Off) {
+					continue; // the first port's own input is off; its later ports' merged input still comes
+				}
 				if (d >= 0 && from != device.cable[0]) {
 					const deluge::midi::InputMode mode = from->settings().input_mode;
 					if (mode == deluge::midi::InputMode::Off) {

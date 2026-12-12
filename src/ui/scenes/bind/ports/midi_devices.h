@@ -37,6 +37,7 @@ struct MidiDeviceSettings {
 	bool send_notes{false};          ///< channel messages (notes, CCs, bend...) are sent to it
 	uint8_t input_mode{0};           ///< a later port's input: 0 to the device's first port, 1 its own, 2 none
 	bool later_port{false};          ///< read-only: a hosted device's port after the first
+	bool first_port{false};          ///< read-only: a hosted device's first port
 	bool sends{true};                ///< read-only: it has a cable towards it (a later port may not)
 	bool receive_clock{false};       ///< clock is taken from it
 	bool relative{false};            ///< it sends relative CCs (MIDI takeover)
