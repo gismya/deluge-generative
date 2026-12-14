@@ -42,6 +42,13 @@ class BuiltCommits(unittest.TestCase):
     def test_a_commit_merged_into_a_release_version_string(self):
         self.assertIn("4623ba9f1", self.commits(b"\x001.3.0-4623ba9f1\x00"))
 
+    def test_a_commit_only_in_the_debug_info_as_an_implicit_value(self):
+        # Upstream's v1.3.0 release ELF: LTO folded the string away, .debug_info keeps it.
+        self.assertIn("156500e", self.commits(b"\x08\x9e\x08156500e\x00\x08"))
+
+    def test_an_implicit_value_whose_length_does_not_match_is_not_a_commit(self):
+        self.assertEqual(self.commits(b"\x08\x9e\x0b156500e\x00\x08"), [])
+
     def test_hex_inside_other_text_is_not_a_commit(self):
         self.assertEqual(
             self.commits(b"\x00deadbeef12x\x00abc-12\x00x0123456789\x00"), []
