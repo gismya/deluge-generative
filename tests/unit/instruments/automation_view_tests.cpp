@@ -1037,6 +1037,27 @@ TEST(AutomationViewTests, TheArrangementsOverviewClearsWithNoClipEntered) {
 	CHECK_FALSE(NoClipEntered::automated(kDecimation));
 }
 
+// With no clip entered, the display as the firmware's main loop draws it (deluge::gui::doAnyPendingOLEDRendering())
+// shows the song's parameter, in the editor and on the overview, and names no clip's output.
+TEST(AutomationViewTests, TheDisplayDrawsWithNoClipEntered) {
+	Instruments world;
+	NoClipEntered entered(world);
+	tap(2, 7);
+	deluge::hid::display::OLED::clearMainImage();
+	automationView.renderOLED(deluge::hid::display::OLED::main);
+	const std::string editor = misrendered({}, {});
+	press(button::SHIFT);
+	press(button::CLIP_VIEW);
+	release(button::CLIP_VIEW);
+	release(button::SHIFT);
+	const bool overview = automationView.onAutomationOverview();
+	automationView.renderOLED(deluge::hid::display::OLED::main);
+
+	STRCMP_EQUAL("", editor.c_str());
+	CHECK(overview);
+	CHECK(getRootUI() == &automationView);
+}
+
 // With no clip entered, select's press opens the song's menu.
 TEST(AutomationViewTests, SelectOpensTheSongsMenuWithNoClipEntered) {
 	Instruments world;

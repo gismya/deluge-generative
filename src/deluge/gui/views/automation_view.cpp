@@ -984,6 +984,25 @@ void AutomationView::clipNeedsReRendering(Clip* clip) {
 	}
 }
 
+// The display as the main loop draws it (deluge::gui::doAnyPendingOLEDRendering()). A clip's view names the clip's
+// output, which View::drawOutputNameFromDetails() replaces with the parameter here. The arranger's view edits the
+// song's parameters, and the song may have no current clip to name (#5469), so it draws the parameter itself.
+void AutomationView::renderOLED(deluge::hid::display::oled_canvas::Canvas& canvas) {
+	if (!onArrangerView) {
+		InstrumentClipMinder::renderOLED(canvas);
+		return;
+	}
+	if (getCurrentUI() != &automationView) {
+		return;
+	}
+	if (inAutomationEditor()) {
+		displayAutomation(true, !display->have7SEG());
+	}
+	else {
+		renderDisplay();
+	}
+}
+
 /*render's what is displayed on OLED or 7SEG screens when in Automation View
 
 On Automation Overview:
