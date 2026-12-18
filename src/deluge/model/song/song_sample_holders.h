@@ -1,0 +1,49 @@
+/*
+ * Copyright (c) 2026 Synthstrom Audible Limited
+ *
+ * This file is part of The Synthstrom Audible Deluge Firmware.
+ *
+ * The Synthstrom Audible Deluge Firmware is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with this program.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include <cstdint>
+
+class Sample;
+class SampleHolder;
+class Song;
+
+/// Finds the places a song keeps a sample: every SampleHolder in it.
+namespace song_sample_holders {
+
+/// Gets each SampleHolder forEach() finds, and whether its sample plays reversed there.
+class Visitor {
+public:
+	virtual ~Visitor() = default;
+	virtual void visit(SampleHolder& holder, bool reversed) = 0;
+};
+
+/// Calls the visitor for every SampleHolder the song holds:
+/// - each audio clip's, in the session and arrangement-only;
+/// - each one of every Source in SAMPLE mode of every Sound: synths and kit rows, of outputs in use and of
+///   hibernating instruments (held by the song while no clip uses them). Each multisample range's holder, then its
+///   round-robin / velocity variant slots.
+/// Holders with no file are included.
+void forEach(Song& song, Visitor& visitor);
+
+/// Points every holder in the song that holds `from` (or, not loaded, names its file) at `to`: its file path and
+/// its Sample, keeping its start and end markers and loop points. Voices must already be cut, as anything playing
+/// `from` would read its clusters. Returns how many holders it changed.
+int32_t repoint(Song& song, Sample& from, Sample& to);
+
+} // namespace song_sample_holders

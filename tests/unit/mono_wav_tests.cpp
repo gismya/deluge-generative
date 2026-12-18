@@ -227,25 +227,36 @@ TEST(MonoWavNames, refusesWhatDoesNotFit) {
 }
 
 namespace {
-bool takenKickNames(char const* path, void*) {
+bool takenKickNames(char const* path) {
 	return !strcmp(path, "SAMPLES/Kick_MONO.WAV") || !strcmp(path, "SAMPLES/Kick_MONO2.WAV");
 }
-bool everythingTaken(char const*, void*) {
+bool everythingTaken(char const*) {
 	return true;
 }
 } // namespace
 
 TEST(MonoWavNames, picksTheFirstFreeName) {
 	char out[64];
-	CHECK_TRUE(MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/Kick.wav", takenKickNames, nullptr));
+	CHECK(MonoWav::PickResult::PICKED
+	      == MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/Kick.wav", takenKickNames));
 	STRCMP_EQUAL("SAMPLES/Kick_MONO3.WAV", out);
-	CHECK_TRUE(MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/Snare.wav", takenKickNames, nullptr));
+	CHECK(MonoWav::PickResult::PICKED
+	      == MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/Snare.wav", takenKickNames));
 	STRCMP_EQUAL("SAMPLES/Snare_MONO.WAV", out);
 }
 
 TEST(MonoWavNames, givesUpWhenEveryNameIsTaken) {
 	char out[64];
-	CHECK_FALSE(MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/Kick.wav", everythingTaken, nullptr));
+	CHECK(MonoWav::PickResult::ALL_TAKEN
+	      == MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/Kick.wav", everythingTaken));
+}
+
+TEST(MonoWavNames, tellsATooLongPathFromTakenNames) {
+	char out[20];
+	CHECK(MonoWav::PickResult::TOO_LONG
+	      == MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/DRUMS/Kick.wav", everythingTaken));
+	CHECK(MonoWav::PickResult::TOO_LONG
+	      == MonoWav::pickMonoFilePath(out, sizeof(out), "SAMPLES/DRUMS/Kick.wav", takenKickNames));
 }
 
 TEST(MonoWavNames, recordingChannelNameDropsTheRecordingNumber) {
@@ -256,4 +267,77 @@ TEST(MonoWavNames, recordingChannelNameDropsTheRecordingNumber) {
 	STRCMP_EQUAL("REC00012_MONO", out);
 	CHECK_TRUE(MonoWav::makeRecordingChannelName(out, sizeof(out), "CLIPS/A/Name_12.wav"));
 	STRCMP_EQUAL("Name_12_MONO", out);
+}
+
+namespace {
+int32_t progressCalls;
+int32_t lastPercent;
+void recordProgress(int32_t percent) {
+	progressCalls++;
+	CHECK(percent > lastPercent); // Only called when it changes, and it only goes up
+	lastPercent = percent;
+}
+} // namespace
+
+TEST_GROUP(MonoWavFrames){void setup() override{progressCalls = 0;
+lastPercent = -1;
+}
+}
+;
+
+TEST(MonoWavFrames, visitsEveryFrameAndYieldsBetweenBlocks) {
+	MonoWav::Progress progress(nullptr, 1300);
+	uint32_t visited = 0;
+	int32_t yields = 0;
+	CHECK_TRUE(MonoWav::forEachFrame(
+	    1300, progress,
+	    [&](uint32_t frame) {
+		    CHECK_EQUAL(visited, frame);
+		    visited++;
+		    return true;
+	    },
+	    [&] { yields++; }));
+	CHECK_EQUAL(1300u, visited);
+	CHECK_EQUAL(2, yields); // Before frames 512 and 1024
+}
+
+TEST(MonoWavFrames, progressReachesTheEndOnAWholeNumberOfBlocks) {
+	// 1024 frames: two whole blocks of 512. The progress used to stop at 50%.
+	MonoWav::Progress progress(recordProgress, 1024);
+	CHECK_TRUE(MonoWav::forEachFrame(1024, progress, [](uint32_t) { return true; }, [] {}));
+	CHECK_EQUAL(100, lastPercent);
+}
+
+TEST(MonoWavFrames, progressOverTwoPassesEndsAt100) {
+	// AUTO reads the sample twice: once to choose, once to write
+	MonoWav::Progress progress(recordProgress, 2048);
+	CHECK_TRUE(MonoWav::forEachFrame(1024, progress, [](uint32_t) { return true; }, [] {}));
+	CHECK_EQUAL(50, lastPercent);
+	CHECK_TRUE(MonoWav::forEachFrame(1024, progress, [](uint32_t) { return true; }, [] {}));
+	CHECK_EQUAL(100, lastPercent);
+}
+
+TEST(MonoWavFrames, progressReachesTheEndOnAPartBlock) {
+	MonoWav::Progress progress(recordProgress, 700);
+	CHECK_TRUE(MonoWav::forEachFrame(700, progress, [](uint32_t) { return true; }, [] {}));
+	CHECK_EQUAL(100, lastPercent);
+	CHECK(progressCalls >= 2);
+}
+
+TEST(MonoWavFrames, stopsWhenAFrameFails) {
+	MonoWav::Progress progress(nullptr, 2000);
+	uint32_t visited = 0;
+	CHECK_FALSE(MonoWav::forEachFrame(
+	    2000, progress,
+	    [&](uint32_t frame) {
+		    visited++;
+		    return frame < 600;
+	    },
+	    [] {}));
+	CHECK_EQUAL(601u, visited);
+}
+
+TEST(MonoWavFrames, noFramesIsDone) {
+	MonoWav::Progress progress(recordProgress, 0);
+	CHECK_TRUE(MonoWav::forEachFrame(0, progress, [](uint32_t) { return false; }, [] {}));
 }

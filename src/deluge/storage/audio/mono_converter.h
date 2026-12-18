@@ -27,11 +27,14 @@ class Sample;
 /// Where the new file goes:
 /// - The Sample is an unsaved audio clip recording (tempFilePathForRecording set): a new recording in the CLIPS folder,
 ///   written to its temp path, so saving the song moves it like any recording and not saving discards it.
-/// - Otherwise: next to the source, as <NAME>_MONO.WAV, then <NAME>_MONO2.WAV ... if taken.
+/// - Otherwise: next to the source, as <NAME>_MONO.WAV, then <NAME>_MONO2.WAV ... if taken. "Next to" means next to the
+///   Sample's filePath, also when the Sample was read from loadedFromAlternatePath (a song saved with its media
+///   collected): the new file goes to the original location, not the song's folder.
 ///
 /// The output is PCM at the source's sample rate, 16-bit if the source is 16-bit and 24-bit otherwise, and keeps the
-/// source file's loop points and MIDI note. Positions in the song (start, end, loop points) are in frames, so they stay
-/// valid for the new Sample.
+/// source file's loop points and MIDI note. A note below 0 (an AIFF or inst note 0 tuned down) isn't kept, and note
+/// 0 exactly is written but reads back as no note: the smpl chunk can't tell the two apart. Positions in the song
+/// (start, end, loop points) are in frames, so they stay valid for the new Sample.
 namespace MonoConverter {
 
 /// Gets the progress of a conversion, 0 to 100, each time it changes.
@@ -52,7 +55,9 @@ bool isConvertible(Sample const* sample);
 
 /// Writes a mono copy of the Sample as a new WAV file and loads a Sample for it. Audio keeps running meanwhile.
 /// The caller must make sure isConvertible() and that nothing is recording into the Sample (that's Error::BUG).
-/// On an error, no file is left behind and nothing else has changed.
+/// On an error, no file is left behind and nothing else has changed. Errors: SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM,
+/// FILE_CORRUPTED, FILE_ALREADY_EXISTS (every _MONO name taken), POS_PAST_STRING (the path would be too long), or
+/// what creating or loading the file returns.
 Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress = nullptr);
 
 } // namespace MonoConverter
