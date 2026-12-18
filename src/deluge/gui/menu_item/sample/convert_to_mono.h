@@ -30,11 +30,17 @@
 namespace deluge::gui::menu_item::sample {
 
 /// The Sample a holder plays, or nullptr if it has none
-inline Sample* sampleIn(SampleHolderForVoice const* holder) {
+inline Sample* sampleIn(AudioFileHolder const* holder) {
 	if (holder == nullptr || holder->audioFile == nullptr || holder->audioFile->type != AudioFileType::SAMPLE) {
 		return nullptr;
 	}
 	return static_cast<Sample*>(holder->audioFile);
+}
+
+/// Whether the oscillator has several zones
+inline bool hasSeveralZones(uint8_t sourceId) {
+	Sound* sound = soundEditor.currentSound;
+	return sound != nullptr && sound->sources[sourceId].ranges.getNumElements() > 1;
 }
 
 /// Converts the sample of the zone the oscillator's file browser loads into: its only zone (a kit row's), or on a
@@ -67,6 +73,8 @@ public:
 		return false;
 	}
 
+	[[nodiscard]] bool isOneOfSeveralZones() const override { return hasSeveralZones(sourceId_); }
+
 	// The zone picked stays picked while it's highlighted, as for the oscillator's TRANSPOSE
 	bool isRangeDependent() override { return true; }
 	[[nodiscard]] int32_t getSourceIndexForRangeSelection() const override { return sourceId_; }
@@ -81,6 +89,9 @@ protected:
 		}
 		return permission;
 	}
+
+	/// The oscillator's page
+	[[nodiscard]] bool isOnHorizontalMenuPage() const override { return true; }
 
 private:
 	uint8_t sourceId_;
@@ -102,6 +113,8 @@ public:
 		       && menu_item::ConvertToMono::isRelevant(modControllable, whichThing);
 	}
 
+	[[nodiscard]] bool isOneOfSeveralZones() const override { return hasSeveralZones(sourceId_); }
+
 	// See RoundRobinSlot: the slot's page edits one zone
 	bool isRangeDependent() override { return true; }
 	[[nodiscard]] int32_t getSourceIndexForRangeSelection() const override { return sourceId_; }
@@ -111,6 +124,9 @@ protected:
 	                               ::MultiRange** currentRange) override {
 		return checkVariantHolderPermission(modControllable, sourceId_, slotIndex_, currentRange);
 	}
+
+	/// The slot's page
+	[[nodiscard]] bool isOnHorizontalMenuPage() const override { return true; }
 
 private:
 	uint8_t sourceId_;

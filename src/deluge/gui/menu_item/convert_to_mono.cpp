@@ -24,6 +24,7 @@
 #include "gui/ui/ui.h"
 #include "hid/display/display.h"
 #include "model/sample/sample.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "storage/audio/mono_converter.h"
 #include <algorithm>
 #include <array>
@@ -44,8 +45,8 @@ constexpr std::array kModeOptions{
     ModeOption{MonoMode::AUTO, l10n::String::STRING_FOR_AUTO, l10n::String::STRING_FOR_AUTO},
     ModeOption{MonoMode::MIX, l10n::String::STRING_FOR_MIX_LEFT_AND_RIGHT,
                l10n::String::STRING_FOR_MIX_LEFT_AND_RIGHT_SHORT},
-    ModeOption{MonoMode::LEFT, l10n::String::STRING_FOR_LEFT_CHANNEL, l10n::String::STRING_FOR_LEFT_CHANNEL},
-    ModeOption{MonoMode::RIGHT, l10n::String::STRING_FOR_RIGHT_CHANNEL, l10n::String::STRING_FOR_RIGHT_CHANNEL},
+    ModeOption{MonoMode::LEFT, l10n::String::STRING_FOR_LEFT_CHANNEL, l10n::String::STRING_FOR_LEFT_CHANNEL_SHORT},
+    ModeOption{MonoMode::RIGHT, l10n::String::STRING_FOR_RIGHT_CHANNEL, l10n::String::STRING_FOR_RIGHT_CHANNEL_SHORT},
 };
 
 } // namespace
@@ -59,8 +60,19 @@ void ConvertToMono::beginSession(MenuItem* navigatedBackwardFrom) {
 	Selection::beginSession(navigatedBackwardFrom);
 }
 
+void ConvertToMono::parentMenuClosed() {
+	// Its page closes for the zone picker when a zone must be picked before converting: the mode was chosen first
+	bool pickingZone = multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr;
+	if (!pickingZone) {
+		chosen_ = 0;
+	}
+}
+
 bool ConvertToMono::usedInPlace() const {
-	return parent != nullptr && parent->renderingStyle() == Submenu::HORIZONTAL;
+	// As HorizontalMenu::renderingStyle(). Not from `parent`, which the menu sets only after its beginSession() has
+	// highlighted its current item, checking the item's permission.
+	return isOnHorizontalMenuPage() && display->haveOLED()
+	       && runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::HorizontalMenus);
 }
 
 bool ConvertToMono::explainIfUnconvertible() const {
@@ -68,9 +80,12 @@ bool ConvertToMono::explainIfUnconvertible() const {
 	if (MonoConverter::isConvertible(sample)) {
 		return true;
 	}
-	bool isMono = sample != nullptr && sample->numChannels == 1;
-	display->displayPopup(
-	    l10n::get(isMono ? l10n::String::STRING_FOR_ALREADY_MONO : l10n::String::STRING_FOR_NO_SAMPLE));
+	using enum l10n::String;
+	l10n::String why = STRING_FOR_NO_SAMPLE;
+	if (sample != nullptr) {
+		why = (sample->numChannels == 1) ? STRING_FOR_ALREADY_MONO : STRING_FOR_CANT_CONVERT;
+	}
+	display->displayPopup(l10n::get(why));
 	return false;
 }
 
@@ -79,16 +94,23 @@ MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio
 	if (!isRelevant(modControllable, whichThing)) {
 		return MenuPermission::NO;
 	}
-	// A horizontal menu asks this when its column is merely highlighted, so there it's refused when SELECT is pressed
+	// A horizontal menu asks this when its column is merely highlighted, so there it shows no popups:
+	// permissionToConfirm() makes the checks when SELECT is pressed
 	bool inPlace = usedInPlace();
 	if (!inPlace && context_menu::ConfirmConvertToMono::refuseIfBusy()) {
 		return MenuPermission::NO;
 	}
 	MenuPermission permission = rangePermission(modControllable, whichThing, currentRange);
-	if (permission == MenuPermission::YES && !inPlace && !explainIfUnconvertible()) {
-		return MenuPermission::NO;
+	if (permission != MenuPermission::YES) {
+		return permission;
 	}
-	return permission;
+	if (inPlace) {
+		// The item is there while any zone can be converted. If the zone held (picked for another column) can't
+		// be, another zone is picked, as when none is held.
+		bool pickAnother = isOneOfSeveralZones() && !MonoConverter::isConvertible(getSample());
+		return pickAnother ? MenuPermission::MUST_SELECT_RANGE : MenuPermission::YES;
+	}
+	return explainIfUnconvertible() ? MenuPermission::YES : MenuPermission::NO;
 }
 
 deluge::vector<std::string_view> ConvertToMono::getOptions(OptType optType) {
@@ -103,35 +125,73 @@ void ConvertToMono::getColumnLabel(StringBuf& label) {
 	label.append(l10n::get(l10n::String::STRING_FOR_MONO));
 }
 
+std::string_view ConvertToMono::getName() const {
+	return usedInPlace() ? getTitle() : Selection::getName();
+}
+
+bool ConvertToMono::showNotification() const {
+	// After a column press, which may have shown why it can't convert or opened the confirmation. A notification
+	// already showing (from the column highlighted before) doesn't count.
+	return getCurrentUI() == &soundEditor && !display->hasPopupOfType(PopupType::GENERAL);
+}
+
+MenuPermission ConvertToMono::permissionToConfirm() {
+	if (context_menu::ConfirmConvertToMono::refuseIfBusy()) {
+		return MenuPermission::NO;
+	}
+	MenuPermission permission = checkPermissionToBeginSession(
+	    soundEditor.currentModControllable, soundEditor.currentSourceIndex, &soundEditor.currentMultiRange);
+	if (permission == MenuPermission::YES && !explainIfUnconvertible()) {
+		return MenuPermission::NO;
+	}
+	return permission;
+}
+
 MenuItem* ConvertToMono::selectButtonPress() {
-	if (usedInPlace()) {
-		// Not entered, so the checks entering makes are made here
-		if (context_menu::ConfirmConvertToMono::refuseIfBusy()) {
-			return NO_NAVIGATION; // NOLINT(cppcoreguidelines-pro-type-cstyle-cast): the cast is in the macro
+	// Entered, the checks were made on entering
+	MenuPermission permission = usedInPlace() ? permissionToConfirm() : MenuPermission::YES;
+	MenuItem* destination = NO_NAVIGATION; // NOLINT(cppcoreguidelines-pro-type-cstyle-cast): the cast is in the macro
+	if (permission == MenuPermission::MUST_SELECT_RANGE) {
+		// Highlighted with no zone it can convert held (a page switch lands on it): pick one first, as a column press
+		// does, in this item's oscillator
+		if (int32_t source = getSourceIndexForRangeSelection(); source >= 0) {
+			soundEditor.setCurrentSource(source);
 		}
-		switch (checkPermissionToBeginSession(soundEditor.currentModControllable, soundEditor.currentSourceIndex,
-		                                      &soundEditor.currentMultiRange)) {
-		case MenuPermission::YES:
-			if (!explainIfUnconvertible()) {
-				return NO_NAVIGATION; // NOLINT(cppcoreguidelines-pro-type-cstyle-cast): the cast is in the macro
+		soundEditor.currentMultiRange = nullptr;
+		multiRangeMenu.menuItemHeadingTo = this;
+		destination = &multiRangeMenu;
+	}
+	else if (permission == MenuPermission::YES) {
+		auto& confirmation = context_menu::getConfirmConvertToMono();
+		confirmation.item = this;
+		confirmation.mode = kModeOptions[std::clamp<int32_t>(getValue(), 0, kModeOptions.size() - 1)].mode;
+		if (confirmation.setupAndCheckAvailability()) {
+			// The notification of the column's last turn would stay over the confirmation's title
+			if (display->hasPopupOfType(PopupType::NOTIFICATION)) {
+				display->cancelPopup();
 			}
-			break;
-		case MenuPermission::MUST_SELECT_RANGE:
-			// Highlighted with no zone picked (a page switch lands on it): pick one first, as a column press does
-			soundEditor.currentMultiRange = nullptr;
-			multiRangeMenu.menuItemHeadingTo = this;
-			return &multiRangeMenu;
-		case MenuPermission::NO:
-			return NO_NAVIGATION; // NOLINT(cppcoreguidelines-pro-type-cstyle-cast): the cast is in the macro
+			openUI(&confirmation);
 		}
 	}
-	auto& confirmation = context_menu::getConfirmConvertToMono();
-	confirmation.item = this;
-	confirmation.mode = kModeOptions[std::clamp<int32_t>(getValue(), 0, kModeOptions.size() - 1)].mode;
-	if (confirmation.setupAndCheckAvailability()) {
-		openUI(&confirmation);
+	return destination;
+}
+
+void ConvertToMono::converted() {
+	chosen_ = 0;
+	setValue(0);
+	MenuItem* menu = soundEditor.getCurrentMenuItem();
+	if (!usedInPlace() || parent == nullptr || !menu->isSubmenu()
+	    || isRelevant(soundEditor.currentModControllable, soundEditor.currentSourceIndex)) {
+		return;
 	}
-	return NO_NAVIGATION; // NOLINT(cppcoreguidelines-pro-type-cstyle-cast): the cast is in the macro
+	// Hidden now (it converted the last stereo sample): highlight the item before it, rather than the page's first.
+	// Through the menu shown, which may be a group of pages (the oscillators') with `parent` one of them.
+	auto& items = parent->getItems();
+	auto self = std::ranges::find(items, this);
+	auto before = std::find_if(std::make_reverse_iterator(self), items.rend(), isItemRelevant);
+	if (before != items.rend()) {
+		static_cast<Submenu*>(menu)->focusChild(*before);
+	}
 }
 
 } // namespace deluge::gui::menu_item

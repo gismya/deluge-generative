@@ -31,6 +31,7 @@
 #include "storage/audio/mono_converter.h"
 #include "util/d_stringbuf.h"
 #include <array>
+#include <cstring>
 
 extern "C" {
 #include "RZA1/oled/oled_low_level.h"
@@ -62,6 +63,16 @@ void redraw() {
 	}
 	hid::display::OLED::sendMainImage();
 	oledRoutine();
+}
+
+/// The name of the sample's file, without its folder, or nullptr if it has none
+char const* fileNameOf(Sample const& sample) {
+	char const* path = sample.filePath.get();
+	if (path == nullptr || *path == '\0') {
+		return nullptr;
+	}
+	char const* slash = std::strrchr(path, '/');
+	return (slash != nullptr) ? slash + 1 : path;
 }
 
 } // namespace
@@ -100,19 +111,28 @@ char const* ConfirmConvertToMono::getTitle() {
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): CI partial-parse false positive
 std::span<char const*> ConfirmConvertToMono::getOptions() {
 	using enum l10n::String;
-	if (display->haveOLED()) {
-		Sample* sample = (item != nullptr) ? item->getSample() : nullptr;
-		// An unsaved recording isn't kept: nothing uses it after converting, and saving moves only the mono copy
-		// out of the temp folder
-		if (sample != nullptr && !sample->tempFilePathForRecording.isEmpty()) {
-			static std::array<char const*, 1> options{l10n::get(STRING_FOR_OK)};
-			return options;
-		}
-		// A line saying the original is kept, then OK: only OK can be selected
-		static std::array<char const*, 2> options{l10n::get(STRING_FOR_ORIGINAL_FILE_KEPT), l10n::get(STRING_FOR_OK)};
+	if (!display->haveOLED()) {
+		static std::array<char const*, 1> options{l10n::get(STRING_FOR_SURE)};
 		return options;
 	}
-	static std::array<char const*, 1> options{l10n::get(STRING_FOR_SURE)};
+	Sample* sample = (item != nullptr) ? item->getSample() : nullptr;
+	// A line of text, then OK: only OK can be selected. The line names the file when the sample is one zone's of
+	// several, as the zone picked for another column stays held. Otherwise it says the original is kept (an
+	// unsaved recording isn't: nothing uses it after converting, and saving moves only the mono copy out of the
+	// temp folder).
+	char const* line = nullptr;
+	if (sample != nullptr && item->isOneOfSeveralZones()) {
+		line = fileNameOf(*sample);
+	}
+	else if (sample != nullptr && sample->tempFilePathForRecording.isEmpty()) {
+		line = l10n::get(STRING_FOR_ORIGINAL_FILE_KEPT);
+	}
+	if (line == nullptr) {
+		static std::array<char const*, 1> options{l10n::get(STRING_FOR_OK)};
+		return options;
+	}
+	static std::array<char const*, 2> options{nullptr, l10n::get(STRING_FOR_OK)};
+	options[0] = line;
 	return options;
 }
 
@@ -155,6 +175,7 @@ bool ConfirmConvertToMono::acceptCurrentOption() {
 	// regains focus, without redrawing the picker first; edited in place in a horizontal menu, it's still in that
 	// menu. The item is hidden now if the sample was its only stereo one.
 	soundEditor.shouldGoUpOneLevelOnBegin = soundEditor.getCurrentMenuItem() == item;
+	item->converted();
 	close();
 	display->displayPopup(l10n::get(l10n::String::STRING_FOR_CONVERTED_TO_MONO));
 	return true;

@@ -27,9 +27,9 @@ namespace deluge::gui::menu_item {
 /// for confirmation (context_menu::ConfirmConvertToMono), which converts. Hidden unless the sample is one
 /// MonoConverter can convert. Refused with a popup while playback runs or anything records.
 ///
-/// In a vertical menu it's entered, as a picker of its own. In a horizontal menu (the oscillator's, a variant slot's)
-/// it's used in place, as the menu's other selections are: SELECT turns through the modes in its column, and a press
-/// asks for confirmation.
+/// In a vertical menu it's entered, as a picker of its own. On a horizontal menu's page (the oscillator's, a variant
+/// slot's) it's used in place, as the page's other selections are: SELECT turns through the modes in its column, and a
+/// press asks for confirmation.
 ///
 /// Subclasses say which sample: getSample(), and which zone of a multisample oscillator it's in: rangePermission().
 class ConvertToMono : public Selection {
@@ -39,14 +39,17 @@ public:
 	/// The sample this item converts, or nullptr if there's none
 	[[nodiscard]] virtual Sample* getSample() const = 0;
 
+	/// Whether the sample is in one zone of several, which the confirmation then names
+	[[nodiscard]] virtual bool isOneOfSeveralZones() const { return false; }
+
 	bool isRelevant(ModControllableAudio* modControllable, int32_t whichThing) const override;
 	MenuPermission checkPermissionToBeginSession(ModControllableAudio* modControllable, int32_t whichThing,
 	                                             ::MultiRange** currentRange) override;
 	deluge::vector<std::string_view> getOptions(OptType optType) override;
-	// AUTO each time it's entered, or its horizontal menu is opened. Kept between, as a horizontal menu reads every
-	// item's value each time it's drawn
+	// AUTO each time it's entered, its horizontal menu is opened, or it has converted. Kept between, as a horizontal
+	// menu reads every item's value each time it's drawn
 	void beginSession(MenuItem* navigatedBackwardFrom) override;
-	void parentMenuClosed() override { chosen_ = 0; }
+	void parentMenuClosed() override;
 	void readCurrentValue() override { setValue(chosen_); }
 	void writeCurrentValue() override { chosen_ = getValue(); }
 	MenuItem* selectButtonPress() override;
@@ -55,6 +58,14 @@ public:
 	bool selectEncoderActionEditsInstrument() override { return false; }
 
 	void getColumnLabel(StringBuf& label) override;
+	/// In place, the shorter title, which the horizontal menu's notification has room for
+	[[nodiscard]] std::string_view getName() const override;
+	/// Not over the popup a press shows to say why it can't convert, nor over the confirmation it opens
+	[[nodiscard]] bool showNotification() const override;
+
+	/// Called by the confirmation once the sample is converted. The mode goes back to AUTO; used in place, if the
+	/// item is hidden now, its page highlights the item before it rather than its first.
+	void converted();
 
 protected:
 	/// Whether the sample is known, for an item whose sample is in one zone of an oscillator: YES once the sound
@@ -65,16 +76,22 @@ protected:
 		return MenuPermission::YES;
 	}
 
+	/// Whether the item is a column of a horizontal menu's page (when horizontal menus are on). By default, no.
+	[[nodiscard]] virtual bool isOnHorizontalMenuPage() const { return false; }
+
 private:
 	/// The index of the mode chosen
 	int32_t chosen_ = 0;
 
-	/// Whether it's used in place in a horizontal menu, rather than entered
+	/// Whether it's used in place on a horizontal menu's page, rather than entered
 	[[nodiscard]] bool usedInPlace() const;
 
-	/// Whether getSample() can be converted. If not, says why in a popup: on a multisample oscillator the item is
-	/// there while any zone's sample is stereo, so the zone picked may be mono.
+	/// Whether getSample() can be converted. If not, says why in a popup.
 	[[nodiscard]] bool explainIfUnconvertible() const;
+
+	/// Used in place, the checks entering it would make, when SELECT is pressed: YES to ask for confirmation,
+	/// MUST_SELECT_RANGE to pick a zone first, NO having said why not
+	MenuPermission permissionToConfirm();
 };
 
 } // namespace deluge::gui::menu_item

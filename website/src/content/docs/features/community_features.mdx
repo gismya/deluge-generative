@@ -552,8 +552,10 @@ Here is a list of general improvements that have been made, ordered from newest 
     `CONVERT TO MONO (MONO)`.
   - **Synth or kit row:** in the oscillator's menu (`OSCILLATOR 1` / `OSCILLATOR 2`, or SHIFT + the oscillator's `TYPE`
     pad), `CONVERT TO MONO (MONO)`, after the file browser, with the oscillator's type `SAMPLE`. On a multisample
-    oscillator it converts one zone: pick the zone first. It's there while any zone's sample is stereo; on a zone that
-    is already mono it says `Already mono`. On an oscillator using variants, each variant slot has its own instead.
+    oscillator it converts one zone: pick the zone first, and the confirmation names the zone's file. It's there while
+    any zone's sample is stereo; with a zone that is already mono picked, it asks for the zone again on a horizontal
+    menu page, and says `Already mono` in a list. On an oscillator using variants, each variant slot has its own
+    instead.
   - **Variant slot:** in `VARIANTS`, the slot's page (`SLOT 1` - `SLOT 4`), after `FILE`.
   - The item is only there when the sample is stereo (not on a wavetable).
   - Pick how the two channels become one:
@@ -563,7 +565,7 @@ Here is a list of general improvements that have been made, ordered from newest 
     - `LEFT` / `RIGHT`: keeps only that channel.
 
     In a list (audio clip, or with Horizontal Menus off) the item opens a list of these; on a horizontal menu page,
-    turn :key[Select] with the item highlighted to change the mode shown in its column.
+    turn :key[Select] with the item highlighted to change the mode shown in its column (`AUTO`, `L+R`, `L`, `R`).
 
   - Press :key[Select], then confirm with `OK`. The conversion shows its progress while the audio engine keeps
     running.

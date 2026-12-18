@@ -718,6 +718,10 @@ Language seven_segment{
         {STRING_FOR_MONO, "MONO"},
         {STRING_FOR_MIX_LEFT_AND_RIGHT_SHORT, "MIX"},
         {STRING_FOR_ALREADY_MONO, "MONO"},
+        {STRING_FOR_CONVERTING, "CONV"},
+        {STRING_FOR_LEFT_CHANNEL_SHORT, "LEFT"},
+        {STRING_FOR_RIGHT_CHANNEL_SHORT, "RIGH"},
+        {STRING_FOR_CANT_CONVERT, "CANT"},
     },
     &built_in::english,
 };
