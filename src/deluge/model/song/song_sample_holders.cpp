@@ -35,7 +35,9 @@ namespace {
 
 void visitSound(Sound& sound, Visitor& visitor) {
 	for (Source& source : sound.sources) {
-		if (source.oscType != OscType::SAMPLE || !source.hasMultisampleRanges()) {
+		// Not by oscType: switching to SAW, DX7, ... keeps the ranges and their loaded Samples, which come back
+		// when it's switched to SAMPLE again. Only WAVETABLE replaces them (hasMultisampleRanges() is false then).
+		if (!source.hasMultisampleRanges()) {
 			continue;
 		}
 		bool reversed = source.sampleControls.isCurrentlyReversed();

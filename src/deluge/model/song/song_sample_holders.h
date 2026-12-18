@@ -35,9 +35,10 @@ public:
 
 /// Calls the visitor for every SampleHolder the song holds:
 /// - each audio clip's, in the session and arrangement-only;
-/// - each one of every Source in SAMPLE mode of every Sound: synths and kit rows, of outputs in use and of
-///   hibernating instruments (held by the song while no clip uses them). Each multisample range's holder, then its
-///   round-robin / velocity variant slots.
+/// - each one of every Source with multisample ranges, whatever its oscillator type (a Source switched from SAMPLE
+///   to SAW keeps its ranges and Samples), of every Sound: synths and kit rows, of outputs in use and of hibernating
+///   instruments (held by the song while no clip uses them). Each multisample range's holder, then its round-robin /
+///   velocity variant slots.
 /// Holders with no file are included.
 void forEach(Song& song, Visitor& visitor);
 

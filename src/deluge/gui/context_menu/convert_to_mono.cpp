@@ -78,6 +78,13 @@ char const* ConvertToMono::getTitle() {
 std::span<char const*> ConvertToMono::getOptions() {
 	using enum l10n::String;
 	if (display->haveOLED()) {
+		Sample* sample = (item != nullptr) ? item->getSample() : nullptr;
+		// An unsaved recording isn't kept: nothing uses it after converting, and saving moves only the mono copy
+		// out of the temp folder
+		if (sample != nullptr && !sample->tempFilePathForRecording.isEmpty()) {
+			static std::array<char const*, 1> options{l10n::get(STRING_FOR_OK)};
+			return options;
+		}
 		// A line saying the original is kept, then OK: only OK can be selected
 		static std::array<char const*, 2> options{l10n::get(STRING_FOR_ORIGINAL_FILE_KEPT), l10n::get(STRING_FOR_OK)};
 		return options;
