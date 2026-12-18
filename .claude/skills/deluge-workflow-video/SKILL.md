@@ -30,14 +30,15 @@ A Python script per video, run with the venv's Python. Its shape:
 ```python
 import sys
 sys.path.insert(0, "<repo>/.claude/skills/deluge-workflow-video")
-from panel_video import PanelVideo, launch
+from panel_video import PanelVideo, highlighted_row, launch, oled_png
 
 with launch(firmware=FW, card=CARD, work=WORK) as dz:
     vid = PanelVideo(dz, WORK)
     ...  # get to the starting state: inputs through `dz` directly are not recorded
     vid.caption("Convert an audio clip to mono")
-    vid.press("SELECT_ENC", caption="Press SELECT: open the clip's menu")
-    vid.turn("SELECT_ENC", 1, caption="Turn SELECT to ACTIONS")
+    vid.press_until_changed("SELECT_ENC", caption="Press SELECT: open the clip's menu")
+    vid.turn_until("SELECT_ENC", 1, lambda: highlighted_row(dz) == 0, caption="Turn SELECT to ACTIONS")
+    oled_png(dz.read_oled(), SHOTS + "/actions.png")   # a still of the screen for the PR
     ...
     vid.hold_until_still(quiet=1.5)   # a progress screen: grab until the OLED stops changing
     vid.idle(1.5)                     # end on the result
@@ -48,14 +49,39 @@ with launch(firmware=FW, card=CARD, work=WORK) as dz:
   input, so the video starts where the workflow does.
 - **Captions in Deluge terms**: what the user does and why ("Turn SELECT to MIX L+R", "Press BACK: leave the menu"),
   not API calls. The defaults ("Press SELECT", "Turn SELECT +2") fit simple steps.
+- **Navigate by what the OLED shows, not by counting.** The emulator loses encoder detents (the first one after a
+  menu opens, often) and drops a press that lands while a view zooms. `turn_until(name, step, done)` turns one detent
+  at a time until `done()` holds; `press_until_changed(name)` presses again until the OLED changes;
+  `highlighted_row(dz)` says which of a menu's three rows is highlighted. Compare `dz.read_oled()` bitmaps you saved
+  earlier to recognise a screen. Once a menu's list scrolls, the cursor stays on the middle row, so a row number
+  only tells you where you are near the top of a list: past that, compare the highlighted row's pixels with a
+  bitmap of the item you want.
 - Control names: `geometry.names()` in `~/source/delugemu/pylib/delugemu/geometry.py`. Encoders are turned with
-  `turn()` (`SELECT_ENC`, the gold knobs, ...); a knob press is `press()` on the same name. Pads are `pad(x, y)`:
-  x 0..15 the main grid, 16..17 the sidebar; y 0 the bottom row.
+  `turn()` / `turn_until()` (`SELECT_ENC`, `X_ENC`, `Y_ENC`, `TEMPO_ENC`, the gold knobs `MOD_ENCODER_0/1`); a knob
+  press is `press()` on the same name. Pads are `pad(x, y)`: x 0..15 the main grid, 16..17 the sidebar; y 0 the
+  bottom row.
 - For something long-running (a conversion, a save), `hold_until_still(quiet, timeout)` keeps grabbing until the
-  OLED has stopped changing; `hold_while(busy, timeout)` takes your own check instead.
+  OLED has stopped changing; `hold_while(busy, timeout)` takes your own check instead. Both grab only every 0.4 s, and
+  allow for the run being slower than without a recorder.
 - delugemu can't read the OLED as text: `dz.read_oled()` is a bitmap (`dz.oled_text()` draws it as `#`/`.` art). In
   the script, check what can be checked (the OLED changed after an input, `dz.read_leds()`, the card afterwards); the
   screens themselves you check by looking, in step 3.
+
+## Emulator traps
+
+Each one cost a scenario a run:
+
+- **A screendump stalls the emulator.** That is why `turn()` grabs no frames while a knob turns (the firmware misreads
+  the encoder's edges otherwise) and the holds grab every 0.4 s. Everything runs slower while recording: give long
+  waits room.
+- **A scrolling name never settles.** A view whose OLED scrolls text (a long preset name on the home screen) keeps
+  changing, so `hold_until_still()` runs to its timeout there: use `idle()` or `hold_while()`.
+- **QMP takes one client at a time.** While a scenario holds the session, nothing else can connect to it.
+- **The factory card has no `SONGS` folder.** Create it (with `fat_image.py`) before a scenario saves a song.
+- **A song file the firmware can't load freezes it** (an upstream audio clip without `<params>`: E410). Start a
+  hand-written song from one the firmware saved.
+- **`oled_png()` takes `read_oled()`'s pixel rows.** `deluge_probe.oled_png()` in `scripts/generative/` takes the test
+  port's byte layout instead; they don't mix.
 
 ## 3. Check the video
 
