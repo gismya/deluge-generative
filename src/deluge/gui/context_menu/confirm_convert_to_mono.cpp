@@ -30,6 +30,7 @@
 #include "processing/engines/audio_engine.h"
 #include "storage/audio/mono_converter.h"
 #include "util/d_stringbuf.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -65,14 +66,23 @@ void redraw() {
 	oledRoutine();
 }
 
-/// The name of the sample's file, without its folder, or nullptr if it has none
+/// The name of the sample's file, without its folder or extension (the line has room for few characters), or nullptr
+/// if it has none. Valid until the next call.
 char const* fileNameOf(Sample const& sample) {
 	char const* path = sample.filePath.get();
 	if (path == nullptr || *path == '\0') {
 		return nullptr;
 	}
 	char const* slash = std::strrchr(path, '/');
-	return (slash != nullptr) ? slash + 1 : path;
+	char const* name = (slash != nullptr) ? slash + 1 : path;
+	char const* dot = std::strrchr(name, '.');
+	size_t length = (dot != nullptr && dot != name) ? dot - name : std::strlen(name);
+	// Longer than the line shows anyway
+	static std::array<char, 64> buffer;
+	length = std::min(length, buffer.size() - 1);
+	std::memcpy(buffer.data(), name, length);
+	buffer[length] = '\0';
+	return buffer.data();
 }
 
 } // namespace

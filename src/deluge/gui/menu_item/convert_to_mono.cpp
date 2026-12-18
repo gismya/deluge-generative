@@ -108,7 +108,13 @@ MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio
 		// The item is there while any zone can be converted. If the zone held (picked for another column) can't
 		// be, another zone is picked, as when none is held.
 		bool pickAnother = isOneOfSeveralZones() && !MonoConverter::isConvertible(getSample());
-		return pickAnother ? MenuPermission::MUST_SELECT_RANGE : MenuPermission::YES;
+		if (!pickAnother) {
+			return MenuPermission::YES;
+		}
+		if (soundEditor.getCurrentMenuItem() != &multiRangeMenu) {
+			return MenuPermission::MUST_SELECT_RANGE;
+		}
+		// Just picked in the zone picker: say why below, and stay there for another pick rather than opening it again
 	}
 	return explainIfUnconvertible() ? MenuPermission::YES : MenuPermission::NO;
 }

@@ -28,7 +28,8 @@ class ConvertToMono;
 
 namespace deluge::gui::context_menu {
 
-/// Asks for confirmation before converting a sample to mono, saying the original file is kept (unless it's an unsaved
+/// Asks for confirmation before converting a sample to mono. Its line names the sample's file (without the extension)
+/// when the sample is in one zone of several, and otherwise says the original file is kept (unless it's an unsaved
 /// recording, which isn't). Accepting converts it, points every holder in the song at the mono copy, and goes back to
 /// the menu the item was in.
 class ConfirmConvertToMono final : public ContextMenu {
