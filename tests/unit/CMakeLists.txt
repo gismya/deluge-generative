@@ -98,6 +98,8 @@ file(GLOB_RECURSE deluge_SOURCES
         ../../src/deluge/model/time_signature.cpp
         ../../src/deluge/gui/views/bar_page_layout.cpp
         ../../src/deluge/model/arrangement_meter.cpp
+        # For the mono converter
+        ../../src/deluge/storage/audio/mono_wav.cpp
 )
 
 add_executable(UnitTests
@@ -145,6 +147,7 @@ add_executable(UnitTests
         bar_page_layout_tests.cpp
         unipolar_cable_tests.cpp
         arrangement_meter_tests.cpp
+        mono_wav_tests.cpp
 )
 add_test(NAME UnitTests
         COMMAND UnitTests)

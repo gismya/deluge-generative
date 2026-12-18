@@ -1,0 +1,109 @@
+/*
+ * Copyright (c) 2026 Synthstrom Audible Limited
+ *
+ * This file is part of The Synthstrom Audible Deluge Firmware.
+ *
+ * The Synthstrom Audible Deluge Firmware is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU General Public License as published by the Free Software Foundation,
+ * either version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+ * without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with this program.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+/// How a stereo sample becomes mono. AUTO picks one of the others from the audio.
+enum class MonoMode : uint8_t {
+	AUTO,
+	MIX,
+	LEFT,
+	RIGHT,
+};
+
+/// The pure parts of converting a stereo sample to a mono WAV file: no card, no Sample.
+namespace MonoWav {
+
+/// AUTO's choice, from the sums of |L| and |R| over the whole sample: a channel quieter than the other one / 64 (the
+/// sample recorder's "no right channel" rule) is dropped, otherwise both are mixed.
+MonoMode resolveAutoMode(uint64_t sumAbsLeft, uint64_t sumAbsRight);
+
+/// One mono value from a stereo frame, all as left-justified 32-bit values. MIX is (L + R) / 2 rounded down, which
+/// can't clip. AUTO must be resolved first.
+inline int32_t downmix(int32_t left, int32_t right, MonoMode mode) {
+	switch (mode) {
+	case MonoMode::LEFT:
+		return left;
+	case MonoMode::RIGHT:
+		return right;
+	default:
+		return static_cast<int32_t>((static_cast<int64_t>(left) + right) >> 1);
+	}
+}
+
+/// One value of a Sample's audio data, after the cluster loader has made it native (little-endian, signed), as a
+/// left-justified 32-bit value.
+inline int32_t readSample(uint8_t const* bytes, int32_t byteDepth) {
+	uint32_t value = 0;
+	for (int32_t i = 0; i < byteDepth; i++) {
+		value |= static_cast<uint32_t>(bytes[i]) << (8 * (4 - byteDepth + i));
+	}
+	return static_cast<int32_t>(value);
+}
+
+/// Writes the top byteDepth (2 or 3) bytes of value, little-endian.
+inline void writeSample(uint8_t* bytes, int32_t value, int32_t byteDepth) {
+	for (int32_t i = 0; i < byteDepth; i++) {
+		bytes[i] = static_cast<uint32_t>(value) >> (8 * (4 - byteDepth + i));
+	}
+}
+
+/// The output's bytes per sample: 16-bit stays 16-bit, anything else becomes 24-bit.
+constexpr int32_t outputByteDepth(int32_t sourceByteDepth) {
+	return (sourceByteDepth == 2) ? 2 : 3;
+}
+
+/// What goes in a mono WAV file's header.
+struct Format {
+	uint32_t sampleRate;
+	uint8_t byteDepth; ///< 2 or 3
+	uint32_t numFrames;
+	bool hasLoop = false;
+	uint32_t loopStart = 0;
+	uint32_t loopEnd = 0;
+	float midiNote = -1; ///< Below 0: none. Fractions are kept.
+};
+
+/// The header writeHeader() writes is at most this long.
+constexpr size_t kMaxHeaderSize = 112;
+
+/// Writes the header of a PCM mono WAV file, ending with the "data" chunk's header, so the audio data follows it. A
+/// "smpl" chunk holds the loop and MIDI note when there are any. Returns its length.
+size_t writeHeader(uint8_t* out, Format const& format);
+
+/// The zero byte that must follow audio data of an odd length, as RIFF chunks are word-aligned.
+uint32_t dataPaddingBytes(Format const& format);
+
+/// pickMonoFilePath() tries this many names before giving up.
+constexpr int32_t kMaxMonoFileNumber = 9999;
+
+/// The path for a mono copy of sourcePath, next to it: <NAME>_MONO.WAV for number 1, <NAME>_MONO<number>.WAV after
+/// that. False if it doesn't fit in out.
+bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number);
+
+/// Puts in out the first path makeMonoFilePath() makes that isTaken() says is free. False if none is.
+bool pickMonoFilePath(char* out, size_t outSize, char const* sourcePath,
+                      bool (*isTaken)(char const* path, void* context), void* context);
+
+/// The channel name a mono copy of the recording at sourcePath gets in its new recording file name: the source's name
+/// without its extension and its recording number ("_003"), then "_MONO". False if it doesn't fit in out.
+bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath);
+
+} // namespace MonoWav
