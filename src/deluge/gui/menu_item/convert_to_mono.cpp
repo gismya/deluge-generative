@@ -92,10 +92,15 @@ bool ConvertToMono::explainIfUnconvertible() const {
 MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio* modControllable, int32_t whichThing,
                                                             ::MultiRange** currentRange) {
 	// Highlighted again on its page after the zone picker was left without a zone: that trip is over, so leaving the
-	// page now resets the mode (parentMenuClosed()). Whatever sends it to the picker again sets this after asking.
+	// page now resets the mode (parentMenuClosed()). Whatever sends it to the picker again sets this after asking. Not
+	// while a picker is still in the way back (a zone picked earlier on the way here): BACK goes through it.
 	bool inZonePicker = soundEditor.getCurrentMenuItem() == &multiRangeMenu;
-	if (multiRangeMenu.menuItemHeadingTo == this && !inZonePicker && soundEditor.currentMultiRange == nullptr) {
-		multiRangeMenu.menuItemHeadingTo = nullptr;
+	if (multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr) {
+		auto* record = soundEditor.menuItemNavigationRecord;
+		if (std::find(record, record + soundEditor.navigationDepth + 1, &multiRangeMenu)
+		    == record + soundEditor.navigationDepth + 1) {
+			multiRangeMenu.menuItemHeadingTo = nullptr;
+		}
 	}
 	if (!isRelevant(modControllable, whichThing)) {
 		return MenuPermission::NO;
