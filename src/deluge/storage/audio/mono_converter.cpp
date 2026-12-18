@@ -220,9 +220,12 @@ Error analyseForAuto(Sample& source, MonoMode& mode, Progress& progress) {
 		    int32_t left;
 		    int32_t right;
 		    error = reader.read(left, right);
+		    if (error != Error::NONE) {
+			    return false;
+		    }
 		    sumLeft += absValue(left);
 		    sumRight += absValue(right);
-		    return error == Error::NONE;
+		    return true;
 	    },
 	    yieldToAudio);
 	if (error != Error::NONE) {

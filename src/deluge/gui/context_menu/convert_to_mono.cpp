@@ -128,9 +128,10 @@ bool ConvertToMono::acceptCurrentOption() {
 	// The undo history could bring back the old Sample, as picking a file in the browser could
 	actionLogger.deleteAllLogs();
 
-	// Back to the menu the item was in. The item is hidden now: the sample is mono.
+	// Back to the menu the item was in (the sound editor goes up as it regains focus, without redrawing the picker
+	// first). The item is hidden now: the sample is mono.
+	soundEditor.shouldGoUpOneLevelOnBegin = true;
 	close();
-	soundEditor.goUpOneLevel();
 	display->displayPopup(l10n::get(l10n::String::STRING_FOR_CONVERTED_TO_MONO));
 	return true;
 }

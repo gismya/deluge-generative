@@ -554,8 +554,8 @@ Here is a list of general improvements that have been made, ordered from newest 
       otherwise mixes them. This is the default each time.
     - `MIX L+R`: the average of both channels.
     - `LEFT` / `RIGHT`: keeps only that channel.
-  - Press :key[Select], then confirm with `OK`. The conversion shows its progress, and the Deluge stays responsive
-    while it works.
+  - Press :key[Select], then confirm with `OK`. The conversion shows its progress while the audio engine keeps
+    running.
 - The original file is kept. The mono copy is written next to it as `<NAME>_MONO.WAV` (then `<NAME>_MONO2.WAV` and so
   on), 16-bit if the original was 16-bit and 24-bit otherwise, keeping its loop points and MIDI note.
   - For a recording in a song that hasn't been saved yet, the mono copy is a new recording too: saving the song keeps

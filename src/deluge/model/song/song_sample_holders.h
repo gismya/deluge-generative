@@ -44,7 +44,9 @@ void forEach(Song& song, Visitor& visitor);
 
 /// Points every holder in the song that holds `from` (or, not loaded, names its file) at `to`: its file path and
 /// its Sample, keeping its start and end markers and loop points. Voices must already be cut, as anything playing
-/// `from` would read its clusters. Returns how many holders it changed.
+/// `from` would read its clusters. `from` must be valid when called; it holds a reason on it for the walk, and drops
+/// it at the end, so if no holder is left `from` may be freed at any time after it returns: don't use it then. `to`
+/// must be kept by the caller (a reason of its own) until it returns. Returns how many holders it changed.
 int32_t repoint(Song& song, Sample& from, Sample& to);
 
 } // namespace song_sample_holders

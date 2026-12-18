@@ -107,6 +107,9 @@ void forEach(Song& song, Visitor& visitor) {
 }
 
 int32_t repoint(Song& song, Sample& from, Sample& to) {
+	// Our own reason, for the whole walk: once its last holder lets go, `from` could be stolen (freed) by the very
+	// cluster allocation that setAudioFile() makes for `to`, and the holders after it are still compared with it
+	from.addReason();
 	Repointer repointer(from, to);
 	forEach(song, repointer);
 	for (AudioClip* clip : AudioClips::everywhere(&song)) {
@@ -114,6 +117,7 @@ int32_t repoint(Song& song, Sample& from, Sample& to) {
 			clip->renderData.xScroll = -1; // Its waveform was drawn from the old Sample
 		}
 	}
+	from.removeReason("MON4"); // With no holder left, it's stealable from now on: don't use `from` after this
 	return repointer.count;
 }
 
