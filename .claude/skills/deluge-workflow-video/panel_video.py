@@ -1,13 +1,15 @@
 """Records a delugemu run as an MP4 of the whole front panel, with each input marked.
 
     import sys; sys.path.insert(0, "<repo>/.claude/skills/deluge-workflow-video")
-    from panel_video import PanelVideo, launch
+    from panel_video import PanelVideo, highlighted_row, launch, oled_png
 
     with launch(firmware="/abs/build/Release/deluge.bin", card="/abs/work/card.img", work="/abs/work") as dz:
         vid = PanelVideo(dz, "/abs/work")           # frames go to work/frames
         vid.caption("Open the clip's sound menu")   # a caption with no control, held for CAPTION_SECONDS
         vid.press("SELECT_ENC")                     # press: ring + caption "Press SELECT"
-        vid.turn("SELECT_ENC", 2)                   # turn a knob: "Turn SELECT +2"
+        vid.turn("SELECT_ENC", 2)                   # turn a knob: "Turn SELECT +2" (detents may be lost)
+        vid.turn_until("SELECT_ENC", 1, lambda: highlighted_row(dz) == 2)   # turn until the OLED shows it
+        vid.press_until_changed("SELECT_ENC")       # press until the OLED changes (a press mid-zoom is dropped)
         vid.pad(3, 4)                               # a main pad (x 0..15, sidebar 16..17; y 0 is the bottom row)
         vid.hold_until_still(quiet=1.5)             # keep grabbing until the OLED settles (a progress screen)
         vid.hold_while(lambda: busy(dz), 30.0)      # or while your own check says something still runs
@@ -25,9 +27,11 @@ Needs Pillow (the Homebrew ffmpeg has no drawtext filter, so the overlay is draw
 import contextlib
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -56,6 +60,21 @@ BAR = (
 FONT = "/System/Library/Fonts/Helvetica.ttc"
 YELLOW = (255, 210, 0)
 SETTLE = 0.5  # seconds of frames after each input, so its effect shows
+TURN_SETTLE = (
+    0.4  # seconds after a detent before the next grab (no grabs while a knob turns)
+)
+GRAB_INTERVAL = 0.4  # seconds between grabs while something long runs: each screendump stalls the emulator
+
+# Firmware encoder order, for DelugeSession.encoder(): a direct event, which the firmware reads far more reliably than
+# the mouse-wheel path DelugeSession.turn() takes.
+ENCODERS = {
+    "Y_ENC": 0,
+    "X_ENC": 1,
+    "TEMPO_ENC": 2,
+    "SELECT_ENC": 3,
+    "MOD_ENCODER_0": 4,
+    "MOD_ENCODER_1": 5,
+}
 
 NICE = {"SELECT_ENC": "SELECT"}
 
@@ -85,6 +104,41 @@ def launch(firmware, card, work, boot_wait=8.0):
         yield dz
 
 
+def highlighted_row(dz):
+    """Which of a menu's three rows is highlighted (0 the top one), or None, read from the OLED bitmap: rows start at
+    pixel row 19, 9 apart, and the highlighted one is mostly lit. delugemu can't read the OLED as text."""
+    rows = dz.read_oled()
+    lit = [
+        y for y, r in enumerate(rows) if y > 18 and sum(1 for p in r if p) > len(r) // 2
+    ]
+    return None if not lit else (min(lit) - 19) // 9
+
+
+def oled_png(rows, path, scale=4):
+    """Writes OLED pixel rows (DelugeSession.read_oled()) as a PNG, each pixel scale x scale, white on black: a still
+    of the screen alone, for a PR's screenshots."""
+    height, width = len(rows), len(rows[0])
+    lines = []
+    for r in rows:
+        line = bytes(0xFF if p else 0x00 for p in r for _ in range(scale))
+        lines += [b"\x00" + line] * scale
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n")
+        fh.write(
+            chunk(
+                b"IHDR",
+                struct.pack(">IIBBBBB", width * scale, height * scale, 8, 0, 0, 0, 0),
+            )
+        )
+        fh.write(chunk(b"IDAT", zlib.compress(b"".join(lines), 9)))
+        fh.write(chunk(b"IEND", b""))
+
+
 class PanelVideo:
     def __init__(self, session, work_dir):
         self.dz = session
@@ -106,18 +160,21 @@ class PanelVideo:
         while time.monotonic() < end:
             self.grab()
 
-    def hold_while(self, busy, timeout):
+    def hold_while(self, busy, timeout, interval=GRAB_INTERVAL):
+        """Grabs a frame every `interval` s while busy(). Spaced grabs let the firmware run at nearly its own speed."""
         end = time.monotonic() + timeout
         self.grab()
         while busy() and time.monotonic() < end:
+            time.sleep(interval)
             self.grab()
 
-    def hold_until_still(self, quiet=1.5, timeout=60.0):
-        """Grabs until the OLED hasn't changed for `quiet` seconds (a progress screen has finished), or `timeout`.
-        Returns True if it settled."""
+    def hold_until_still(self, quiet=1.5, timeout=60.0, interval=GRAB_INTERVAL):
+        """Grabs every `interval` s until the OLED hasn't changed for `quiet` seconds (a progress screen has
+        finished), or `timeout`. Returns True if it settled."""
         start = time.monotonic()
         last, changed = None, start
         while time.monotonic() - start < timeout:
+            time.sleep(interval)
             self.grab()
             oled = self.dz.read_oled()
             if oled != last:
@@ -137,9 +194,46 @@ class PanelVideo:
         self.idle(SETTLE)
 
     def turn(self, name, delta, caption=None):
+        """Turns a knob by `delta` detents, one at a time. No frames are grabbed while it turns: screendumps stall the
+        emulator enough that the firmware misreads the encoder's edges, both ways. Detents still get lost (the first
+        one after a menu opens, often): when the position matters, use turn_until()."""
         self._mark(name, caption or f"Turn {_nice(name)} {delta:+d}")
-        self.dz.turn(name, delta)
-        self.idle(SETTLE)
+        step = 1 if delta > 0 else -1
+        for _ in range(abs(delta)):
+            self._detent(name, step)
+        self.grab()
+
+    def turn_until(self, name, step, done, caption=None, max_detents=20):
+        """Turns one detent (`step`, +1 or -1) at a time until done() holds, e.g. until the OLED shows the menu item you
+        want. Returns done(). The way to reach a menu position reliably."""
+        self._mark(name, caption or f"Turn {_nice(name)}")
+        while not done() and max_detents:
+            self._detent(name, step)
+            self.grab()
+            max_detents -= 1
+        return done()
+
+    def _detent(self, name, step):
+        index = ENCODERS.get(geometry.canonical(name))
+        if index is None:
+            self.dz.turn(name, step)
+        else:
+            self.dz.encoder(index, step)
+        time.sleep(TURN_SETTLE)
+
+    def press_until_changed(self, name, caption=None, tries=3, wait=2.5):
+        """Presses, and presses again if the OLED hasn't changed within `wait` s (a press while a view zooms does
+        nothing). Returns True once it changed."""
+        for _ in range(tries):
+            before = self.dz.read_oled()
+            self.press(name, caption)
+            end = time.monotonic() + wait
+            while time.monotonic() < end:
+                if self.dz.read_oled() != before:
+                    return True
+                time.sleep(0.2)
+                self.grab()
+        return False
 
     def pad(self, x, y, caption=None, hold_ms=120):
         px, py = geometry.pad_point(x, y)
