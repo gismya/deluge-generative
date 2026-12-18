@@ -120,11 +120,23 @@ EVERY_SCRIPT_TOO = (
 # The events whose text a TEST_EVENT("gen_x %s", ...) fills from other files, and those files (covers paths): a
 # script that expects the text checks them too (">KEY" in gen_status is queueTag() in queue_text.cpp). () where the
 # sender builds the text itself (a ternary, its own snprintf, a path off the card). Every kind with a %s sender has an
-# entry (builder_gaps(), which check() runs). The Acid techno table (techno.cpp) names the genre and parts every script
-# checks. Nothing can see a helper in the sending file that reads its text from elsewhere (l10n, a genre table,
-# another file's names): upperControlName() reads l10n for gen_edit and gen_controls, OutputSink::partName() the
-# genre's part names for gen_h16. Such a kind lists those files by hand.
-_GENRE = ("src/deluge/generative/core/genres/techno.cpp",)
+# entry (builder_gaps(), which check() runs). PLAYED stands for the genre files the script plays (genre_files()): the
+# genre's and its parts' names and its variant sets come from its table, so a script checks its own genre's file, not
+# one genre's for every script (#565). PICKED stands for the genre files whose GENRE rows its "pick genre" lines walk:
+# gen_genre_pick's row=ACID is techno.cpp's label even where the roll plays the queued House. Nothing can see a helper
+# in the sending file that reads its text from elsewhere (l10n, a genre table, another file's names):
+# upperControlName() reads l10n for gen_edit and gen_controls, OutputSink::partName() the genre's part names for
+# gen_h16. Such a kind lists those files by hand.
+PLAYED = "<the genre the script plays>"
+PICKED = "<the genres the script picks in GENRE>"
+MARKERS = {PLAYED, PICKED}
+_GENRE = (PLAYED,)
+GENRES = "src/deluge/generative/core/genres/"
+DEFAULT_GENRE = "techno-acid"  # defaultGenre() (genre.cpp): GENRE opens on it before any Recipe exists
+# The lines that choose a script's genre: seam S7's "next recipe genre NAME" (the next roll plays it whatever the menu
+# walks to) and "pick genre NAME" (a row of the GENRE menu).
+NEXT_GENRE = re.compile(r"^\s*next recipe genre\s+(\S+)", re.MULTILINE)
+PICK_GENRE = re.compile(r"^\s*pick genre\s+(\S+)", re.MULTILINE)
 _SECTIONS = ("src/deluge/generative/core/types.h",)  # sectionName()
 _L10N = ("src/deluge/gui/l10n/english.json", "src/deluge/gui/l10n/g_english.cpp")
 _SCREEN = (
@@ -163,33 +175,29 @@ BUILDERS = {
     ),  # a part's or laneName()'s row
     "gen_compose_recipe": _GENRE,  # the genre's name
     "gen_compose_variants": (
-        "src/deluge/generative/core/genres/dub.cpp",
+        PLAYED,
         "src/deluge/generative/perform/regenerate_page.*",
     ),  # picksText(): each set's stable name, its pick's and the allowed mask
     "gen_pending_variants": (
-        "src/deluge/generative/core/genres/dub.cpp",
+        PLAYED,
         "src/deluge/generative/perform/regenerate_page.*",
     ),  # picksText()
     "gen_variants": (
-        "src/deluge/generative/core/genres/dub.cpp",
+        PLAYED,
         "src/deluge/generative/perform/regenerate_page.*",
         *_L10N,
     ),  # a set's stable name, what its row shows (RANDOM, a variant's OLED name, n OF m)
     "gen_variants_row": (
-        "src/deluge/generative/core/genres/dub.cpp",
+        PLAYED,
         "src/deluge/generative/perform/regenerate_page.*",
         *_L10N,
     ),  # a set's OLED name, what its row shows
-    "gen_variants_press": (
-        "src/deluge/generative/core/genres/dub.cpp",
-    ),  # a set's stable name
+    "gen_variants_press": (PLAYED,),  # a set's stable name
     "gen_variants_landed": (
-        "src/deluge/generative/core/genres/dub.cpp",
+        PLAYED,
         "src/deluge/generative/perform/regenerate_page.*",
     ),  # picksText()
-    "gen_variants_live": (
-        "src/deluge/generative/core/genres/dub.cpp",
-    ),  # a set's stable name
+    "gen_variants_live": (PLAYED,),  # a set's stable name
     "gen_compose_seed": ("src/deluge/generative/perform/clip_page.*",),  # seedCode()
     "gen_compose_song": (
         *_GENRE,
@@ -205,6 +213,9 @@ BUILDERS = {
     "gen_fill_button": (),
     "gen_from_menu": (),  # the list's name
     "gen_generator_heap": (),  # the heap's name
+    "gen_genre_pick": (
+        PICKED,
+    ),  # row=TECHNO, row=ACID: the picked genre's labels (test_port.cpp sends it)
     "gen_h16": (
         *_GENRE,
         "src/deluge/generative/firmware/output_sink.cpp",
@@ -447,6 +458,26 @@ def own_files(path, repo=REPO, depth=0):
         if os.path.isfile(included):
             found |= own_files(included, repo, depth + 1)
     return found
+
+
+def genre_file(name):
+    """The genre file whose table genre NAME is in: techno-acid's is techno.cpp, house's house.cpp."""
+    return f"{GENRES}{name.split('-')[0]}.cpp"
+
+
+def genre_files(path):
+    """{PLAYED: files, PICKED: files}: the genre files BUILDERS' markers stand for in the script at `path` and its
+    includes. PICKED: its "pick genre" lines' genres and the default genre (GENRE opens on it before any pick). PLAYED:
+    its "next recipe genre" lines' genres, if it has any: the roll plays those whatever GENRE row the menu walk picks
+    (perform_pick_acid.txt picks ACID); else PICKED's, the default's too, as a script that picks none plays it."""
+    folder = os.path.dirname(path)
+    texts = [script_text(os.path.join(folder, n)) for n in own_files(path, folder)]
+    queued = {g for t in texts for g in NEXT_GENRE.findall(t)}
+    picked = {g for t in texts for g in PICK_GENRE.findall(t)} | {DEFAULT_GENRE}
+    return {
+        PLAYED: {genre_file(g) for g in queued or picked},
+        PICKED: {genre_file(g) for g in picked},
+    }
 
 
 def picked_by(path, changed, repo=REPO, every=None, paths=None):
@@ -710,14 +741,17 @@ def builder_gaps(repo=REPO, builders=None, relays=None, lines=None):
 
 def senders(repo=REPO, builders=None, relays=None, lines=None):
     """{event kind: files}: emitters(), plus the files that build each kind's text (BUILDERS) and the files that send
-    a builder's events whole (RELAYS), as repo files."""
+    a builder's events whole (RELAYS), as repo files. PLAYED and PICKED stay as they are: uncovered() reads them per
+    script."""
     builders = BUILDERS if builders is None else builders
     relays = RELAYS if relays is None else relays
     sent = emitters(repo, lines)
     files = repo_files(repo)
 
     def resolve(patterns):
-        return {f for f in files for p in patterns if matches(p, f)}
+        return {f for f in files for p in patterns if matches(p, f)} | (
+            MARKERS & set(patterns)
+        )
 
     for kind, patterns in builders.items():
         if kind in sent:
@@ -732,8 +766,8 @@ def senders(repo=REPO, builders=None, relays=None, lines=None):
 
 def uncovered(scripts, repo=REPO, builders=None, sent=None):
     """(script name, event kind, file) for each file that sends or builds an event a script expects (senders()) but
-    that neither its covers lines nor runner_files() name. A script with no covers line runs with every firmware
-    change: none for it."""
+    that neither its covers lines nor runner_files() name, PLAYED and PICKED read as its genre files (genre_files()).
+    A script with no covers line runs with every firmware change: none for it."""
     if sent is None:
         sent = senders(repo, builders)
     here = os.path.join(repo, "scripts", "generative")
@@ -743,8 +777,13 @@ def uncovered(scripts, repo=REPO, builders=None, sent=None):
         paths = script_covers(s)
         if paths is None:
             continue
+        genres = None
         for kind in sorted(expected_events(s, sent)):
-            for f in sorted(sent.get(kind, ())):
+            files = set(sent.get(kind, ()))
+            if files & MARKERS:
+                genres = genre_files(s) if genres is None else genres
+                files = (files - MARKERS).union(*(genres[m] for m in files & MARKERS))
+            for f in sorted(files):
                 if f not in every and not any(matches(p, f) for p in paths):
                     out.append((os.path.basename(s), kind, f))
     return out
