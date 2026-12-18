@@ -336,7 +336,9 @@ otherwise.
   moves the Break's Density offset (House's and Psytrance's `lead` Breaks, +6) also moves the next Build's first bars.
 - Trap: the test port's picks text (`gen_variants_landed`, `gen_pending_variants`) grows with a genre's set count and
   names: House's seven sets take 113 chars. The event line is 192 (`kEventLength`), and `regenerate_page_spec` keeps
-  every genre's longest within 120; an eighth set may need short names or a longer line.
+  every genre's longest within 120; an eighth set may need short names or a longer line. Goa's seven sets take 114
+  (`lead=sequence:31` counts its five variants' mask); an eighth (`motion=blocks:7`) took it to 130, so Goa round 2
+  rendered its drop-out chance as session diffs instead (#458).
 - Trap: events due on one tick may leave the event buffer in another order when a lane's notes around them change
   (Techno's running hats under a roll punch-in): a spec comparing "everything else" across two runs sorts each tick.
 - Trap: the Arc plan counts a part as sounding in a Section when it is kept and gated in, not by its pool, so a

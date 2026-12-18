@@ -645,7 +645,30 @@ constexpr Pattern kGoaAcidPatterns[] = {
     {"..8.4.8...8.5.86", "....g.......g...", 1},
     {"3584659537846597", ".g.g.g.g...g.g..", 2},
 };
+
+/// Round 2's `drive=acid` (#458): a 16th acid line, 11 or 12 of the 16ths at the default Density (every note 6 or
+/// more), a few rests the Build's and Drop's Density fills, accents off the downbeat (the Myloops recipe in the Goa
+/// research). As many entries in the same tiers as kGoaAcidPatterns (tuning).
+constexpr Pattern kGoaAcidSixteenths[] = {
+    {"X7.8975.97.8X758", "...a.a.....a...a", 0},
+    {"X78.97859.879.87", "..a...a....a..a.", 1, 2},
+    {"X.8797.8X7859.87", "....a..a...a..a.", 1},
+    {"X787978797879787", ".g...g.a...g..a.", 2},
+};
+
+/// Round 2's `drive=arp` (#458): kArpLine with its e's and a's raised from 5 to 6, so the Arp plays every 16th at the
+/// default Density (Classic's plays 8ths there). The Intro still ramps: quarters, then 8ths from its 24th bar (the &s'
+/// 7s), then 16ths from about its 29th. Same entries and tiers as kArpLine, so the figure set's walks still fit.
+constexpr Pattern kGoaArpSixteenths[] = {
+    {"X676967696769676", "a.......a.......", 0, 2},
+    {"X676X676X676X676", "a...a...a...a...", 0},
+    {"X676967796769677", "a.......a.......", 1},
+    {"X676X676X677X676", "a...a...a...a...", 1},
+    {"X677967796779677", "a.......a.......", 2},
+    {"X677X676X677X676", "a...a...a...a...", 2},
+};
 // clang-format on
+static_assert(sameShape(kGoaAcidSixteenths, kGoaAcidPatterns) && sameShape(kGoaArpSixteenths, kArpLine));
 
 /// 18.5 pts (1184 units): over the 32-bar Intro (511 steps, 0→1600), bar 23 is 1152 and bar 24 is 1202, so this opens
 /// on the exact 8-bar boundary at bar 24 (and stays open in the Break at Density 20 = 1280) (tuning).
@@ -816,6 +839,59 @@ constexpr Variant kGoaLeadVariants[] = {
      .oledName = "INTRO",
      .weight = 1,
      .apply = [](ResolvedGenre& resolved) { resolved.parts[kLeadPart].densityGate = kGoaBlock4Gate; }}, // (tuning)
+    // Round 2's Lead candidates (#458): a long-running Lead in every Groove (gate 24, as `grooves`), either a 16th
+    // acid-style sequence (Goa round 1's lead_seq) or Classic's riff held for minutes (mutation 20, Answers every 8
+    // bars) (tuning).
+    {.name = "sequence",
+     .oledName = "SEQUENCE",
+     .weight = 1,
+     .apply =
+         [](ResolvedGenre& resolved) {
+	         PartSpec& lead = resolved.parts[kLeadPart];
+	         lead.pool = kArpLine;
+	         lead.densityGate = macroPoints(24);
+	         lead.loop = {
+	             .degrees = kGoaAcidDegrees,
+	             .draws = {.leap = {2, 6}, .octaveUp = {80, 220}, .octaveDown = 0, .accent = 250},
+	             .slide = {120, 240},
+	             .mutation = 40,
+	             .answers = kLeadAnswers,
+	             .answerBars = 8,
+	             .gateTicks = 18,
+	         };
+         }},
+    {.name = "held",
+     .oledName = "HELD",
+     .weight = 1,
+     .apply =
+         [](ResolvedGenre& resolved) {
+	         PartSpec& lead = resolved.parts[kLeadPart];
+	         lead.densityGate = macroPoints(24);
+	         lead.loop.mutation = 20;
+	         lead.loop.answerBars = 8;
+         }},
+};
+
+/// Round 2's `drive` set (#458): which layer carries the 16th drive in the Grooves besides the Bass. As written, the
+/// Arp plays 8ths there and the Acid 4 to 6 notes a bar; `acid` gives the Acid a 16th line that holds (mutation 60),
+/// `arp` the Arp every 16th, `both` both. Candidates for the owner to pick from, weighted evenly (tuning).
+void goaAcidSixteenths(ResolvedGenre& resolved) {
+	PartSpec& acid = resolved.parts[kAcidPart];
+	acid.pool = kGoaAcidSixteenths;
+	acid.loop.mutation = 60;
+}
+void goaArpSixteenths(ResolvedGenre& resolved) {
+	resolved.parts[kArpPart].pool = kGoaArpSixteenths;
+}
+void goaBothSixteenths(ResolvedGenre& resolved) {
+	goaAcidSixteenths(resolved);
+	goaArpSixteenths(resolved);
+}
+constexpr Variant kGoaDriveVariants[] = {
+    {.name = "bass", .oledName = "BASS", .weight = 1},
+    {.name = "acid", .oledName = "ACID", .weight = 1, .apply = goaAcidSixteenths},
+    {.name = "arp", .oledName = "ARP", .weight = 1, .apply = goaArpSixteenths},
+    {.name = "both", .oledName = "BOTH", .weight = 1, .apply = goaBothSixteenths},
 };
 
 /// Goa's HATS variants over kGoaDrumLanes so switching hats never restores Classic's ungated Clap (weights tuning).
@@ -843,6 +919,7 @@ constexpr VariantSet kGoaVariantSets[] = {
      .live = true,
      .changeAt = ChangeAt::Drop,
      .changeChance = 300}, // (tuning)
+    {.name = "drive", .oledName = "DRIVE", .variants = kGoaDriveVariants},
 };
 
 constexpr Genre kPsytranceGoa = [] {
@@ -850,7 +927,7 @@ constexpr Genre kPsytranceGoa = [] {
 	genre.name = "psytrance-goa";
 	genre.oledName = "GOA TRANCE";
 	genre.shortName = "GOA";
-	genre.version = 2;
+	genre.version = 3; // version 3: round 2's candidate sets (#458)
 	genre.facts = {.tempoLowBpm = 138, .tempoHighBpm = 148, .scales = kGoaScales};
 	genre.parts = kGoaParts;
 	genre.dropOuts = kGoaDropOuts;
