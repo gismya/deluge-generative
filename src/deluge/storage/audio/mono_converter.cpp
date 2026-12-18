@@ -16,6 +16,7 @@
  */
 
 #include "storage/audio/mono_converter.h"
+#include "definitions.h"
 #include "drivers/pic/pic.h"
 #include "gui/ui_timer_manager.h"
 #include "memory/general_memory_allocator.h"
@@ -42,7 +43,7 @@ constexpr size_t kWriteBufferSize = 32768;
 
 using mono_wav::Progress;
 
-uint32_t absValue(int32_t value) {
+PLACE_SDRAM_TEXT uint32_t absValue(int32_t value) {
 	return (value < 0) ? 0u - static_cast<uint32_t>(value) : static_cast<uint32_t>(value);
 }
 
@@ -52,13 +53,13 @@ uint32_t absValue(int32_t value) {
 /// back its reasons when destroyed.
 class FrameReader {
 public:
-	explicit FrameReader(Sample& sample)
+	PLACE_SDRAM_TEXT explicit FrameReader(Sample& sample)
 	    : sample_(sample), byteDepth_(sample.byteDepth), frameBytes_(sample.byteDepth * 2),
 	      clusterIndex_(sample.audioDataStartPosBytes >> Cluster::size_magnitude),
 	      posInCluster_(sample.audioDataStartPosBytes & (Cluster::size - 1)),
 	      endClusterIndex_(sample.getFirstClusterIndexWithNoAudioData()) {}
 
-	~FrameReader() {
+	PLACE_SDRAM_TEXT ~FrameReader() {
 		release(current_);
 		release(next_);
 	}
@@ -66,7 +67,7 @@ public:
 	FrameReader(FrameReader const&) = delete;
 	FrameReader& operator=(FrameReader const&) = delete;
 
-	Error start() {
+	PLACE_SDRAM_TEXT Error start() {
 		Error error = load(clusterIndex_, current_);
 		if (error != Error::NONE) {
 			return error;
@@ -74,7 +75,7 @@ public:
 		return loadNext();
 	}
 
-	Error read(int32_t& left, int32_t& right) {
+	PLACE_SDRAM_TEXT Error read(int32_t& left, int32_t& right) {
 		if (posInCluster_ >= Cluster::size) {
 			Error error = advance();
 			if (error != Error::NONE) {
@@ -89,7 +90,7 @@ public:
 	}
 
 private:
-	Error load(int32_t index, Cluster*& cluster) {
+	PLACE_SDRAM_TEXT Error load(int32_t index, Cluster*& cluster) {
 		if (index >= endClusterIndex_) {
 			return Error::FILE_CORRUPTED; // The audio data ends before the Sample's length says
 		}
@@ -101,14 +102,14 @@ private:
 		return Error::NONE;
 	}
 
-	Error loadNext() {
+	PLACE_SDRAM_TEXT Error loadNext() {
 		if (clusterIndex_ + 1 >= endClusterIndex_) {
 			return Error::NONE; // No frame straddles the end of the last cluster
 		}
 		return load(clusterIndex_ + 1, next_);
 	}
 
-	Error advance() {
+	PLACE_SDRAM_TEXT Error advance() {
 		posInCluster_ -= Cluster::size;
 		release(current_);
 		current_ = next_;
@@ -120,7 +121,7 @@ private:
 		return loadNext();
 	}
 
-	static void release(Cluster*& cluster) {
+	PLACE_SDRAM_TEXT static void release(Cluster*& cluster) {
 		if (cluster != nullptr) {
 			audioFileManager.removeReasonFromCluster(*cluster, "E471");
 			cluster = nullptr;
@@ -140,11 +141,11 @@ private:
 /// Buffers the output file's bytes and writes them in big blocks
 class BufferedWriter {
 public:
-	explicit BufferedWriter(FatFS::File& file) : file_(file) {
+	PLACE_SDRAM_TEXT explicit BufferedWriter(FatFS::File& file) : file_(file) {
 		buffer_ = static_cast<uint8_t*>(GeneralMemoryAllocator::get().allocLowSpeed(kWriteBufferSize));
 	}
 
-	~BufferedWriter() {
+	PLACE_SDRAM_TEXT ~BufferedWriter() {
 		if (buffer_ != nullptr) {
 			delugeDealloc(buffer_);
 		}
@@ -157,7 +158,7 @@ public:
 
 	/// Room for numBytes (at most kMaxHeaderSize) at the end of the buffer, writing the buffer out first if needed.
 	/// nullptr if that write failed.
-	uint8_t* reserve(size_t numBytes) {
+	PLACE_SDRAM_TEXT uint8_t* reserve(size_t numBytes) {
 		if (used_ + numBytes > kWriteBufferSize && flush() != Error::NONE) {
 			return nullptr;
 		}
@@ -166,7 +167,7 @@ public:
 		return pos;
 	}
 
-	Error flush() {
+	PLACE_SDRAM_TEXT Error flush() {
 		if (error_ != Error::NONE) {
 			return error_;
 		}
@@ -194,18 +195,18 @@ private:
 };
 
 /// The in-memory search of isPathTaken()
-bool isInMemory(char const* path) {
+PLACE_SDRAM_TEXT bool isInMemory(char const* path) {
 	bool foundExact = false;
 	audioFileManager.audioFiles.search(path, GREATER_OR_EQUAL, &foundExact);
 	return foundExact;
 }
 
 /// Whether a file at this path exists on the card or as an AudioFile in memory
-bool isPathTaken(char const* path) {
+PLACE_SDRAM_TEXT bool isPathTaken(char const* path) {
 	return isInMemory(path) || StorageManager::fileExists(path);
 }
 
-Error pathPicked(mono_wav::PickResult picked, String& path, char const* picks) {
+PLACE_SDRAM_TEXT Error pathPicked(mono_wav::PickResult picked, String& path, char const* picks) {
 	switch (picked) {
 	case mono_wav::PickResult::PICKED:
 		return path.set(picks);
@@ -219,7 +220,8 @@ Error pathPicked(mono_wav::PickResult picked, String& path, char const* picks) {
 
 /// A new recording's paths for the mono copy of an unsaved recording. Sets recordingNumber once it has taken a
 /// recording's number.
-Error chooseRecordingPaths(Sample& source, String& filePath, String& tempFilePath, int32_t& recordingNumber) {
+PLACE_SDRAM_TEXT Error chooseRecordingPaths(Sample& source, String& filePath, String& tempFilePath,
+                                            int32_t& recordingNumber) {
 	char channelName[64];
 	if (!mono_wav::makeRecordingChannelName(channelName, sizeof(channelName), source.filePath.get())) {
 		strcpy(channelName, "MONO");
@@ -247,7 +249,7 @@ Error chooseRecordingPaths(Sample& source, String& filePath, String& tempFilePat
 }
 
 /// Whether the card has room for numBytes more, as far as FatFS knows
-bool cardHasRoomFor(uint64_t numBytes) {
+PLACE_SDRAM_TEXT bool cardHasRoomFor(uint64_t numBytes) {
 	uint32_t freeClusters = fileSystem.free_clst;
 	if (freeClusters > fileSystem.n_fatent - 2) {
 		return true; // Not known
@@ -258,14 +260,14 @@ bool cardHasRoomFor(uint64_t numBytes) {
 
 /// After a failed conversion took a new recording's number: gives it back, as the sample recorder does when it
 /// aborts, so the next recording can have it
-void giveBackRecordingNumber(int32_t recordingNumber) {
+PLACE_SDRAM_TEXT void giveBackRecordingNumber(int32_t recordingNumber) {
 	auto& highest = audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(AudioRecordingFolder::CLIPS)];
 	if (recordingNumber >= 0 && highest == recordingNumber) {
 		highest--;
 	}
 }
 
-Error renameError(FRESULT result) {
+PLACE_SDRAM_TEXT Error renameError(FRESULT result) {
 	// A folder that must grow for the new name, on a full card
 	return (result == FR_DENIED) ? Error::SD_CARD_FULL : fresultToDelugeErrorCode(result);
 }
@@ -273,7 +275,7 @@ Error renameError(FRESULT result) {
 /// Puts the file at newPath in place of the one at path, under its name: renames the original to backupPath, newPath
 /// to path, and deletes the backup. On an error, the original is back at path (or, if even that fails, still at
 /// backupPath) and newPath is deleted.
-Error replaceFile(char const* path, char const* newPath, char const* backupPath) {
+PLACE_SDRAM_TEXT Error replaceFile(char const* path, char const* newPath, char const* backupPath) {
 	FRESULT result = f_rename(path, backupPath);
 	if (result != FR_OK) {
 		f_unlink(newPath);
@@ -290,7 +292,7 @@ Error replaceFile(char const* path, char const* newPath, char const* backupPath)
 }
 
 /// Takes a Sample loaded for a file that's gone back out of memory
-void discard(Sample& sample) {
+PLACE_SDRAM_TEXT void discard(Sample& sample) {
 	sample.removeReason("E475");
 	if (sample.numReasonsToBeLoaded == 0) {
 		audioFileManager.deleteUnusedAudioFileFromMemoryIndexUnknown(sample);
@@ -303,7 +305,7 @@ void discard(Sample& sample) {
 /// After the mono file replaced the original on the card: in audioFileManager's list, which is sorted and searched by
 /// path, the old Sample leaves the original's path for the backup's, then the new Sample takes the original's path.
 /// The old Sample's file is gone, so it's never read again; it's freed once its holders let go of it.
-void takeOriginalsPlace(Sample& source, Sample& converted, String& backupPath) {
+PLACE_SDRAM_TEXT void takeOriginalsPlace(Sample& source, Sample& converted, String& backupPath) {
 	String filePath;
 	filePath.set(&source.filePath); // Shares the memory, so it can't fail
 	String alternatePath;
@@ -333,12 +335,12 @@ void takeOriginalsPlace(Sample& source, Sample& converted, String& backupPath) {
 /// One conversion: the source, how it's mixed, and what it tells the caller as it goes
 class Conversion {
 public:
-	Conversion(Sample& source, MonoMode mode, ProgressCallback onProgress, RedrawCallback onRedraw)
+	PLACE_SDRAM_TEXT Conversion(Sample& source, MonoMode mode, ProgressCallback onProgress, RedrawCallback onRedraw)
 	    : source_(source), mode_(mode),
 	      progress_(onProgress, static_cast<uint64_t>(source.lengthInSamples) * ((mode == MonoMode::AUTO) ? 2 : 1)),
 	      onRedraw_(onRedraw) {}
 
-	Error run(Target target, Sample*& converted) {
+	PLACE_SDRAM_TEXT Error run(Target target, Sample*& converted) {
 		if (mode_ == MonoMode::AUTO) {
 			Error error = analyseForAuto();
 			if (error != Error::NONE) {
@@ -351,7 +353,7 @@ public:
 private:
 	/// Lets the audio and the timers run, as loading a song does, and the caller redraw what it shows (the loading
 	/// animation)
-	void yieldToAudio() {
+	PLACE_SDRAM_TEXT void yieldToAudio() {
 		AudioEngine::routineWithClusterLoading();
 		uiTimerManager.routine();
 		if (onRedraw_ != nullptr) {
@@ -360,7 +362,7 @@ private:
 		PIC::flush();
 	}
 
-	Error analyseForAuto() {
+	PLACE_SDRAM_TEXT Error analyseForAuto() {
 		FrameReader reader(source_);
 		Error error = reader.start();
 		if (error != Error::NONE) {
@@ -391,7 +393,7 @@ private:
 		return Error::NONE;
 	}
 
-	[[nodiscard]] mono_wav::Format outputFormat() const {
+	[[nodiscard]] PLACE_SDRAM_TEXT mono_wav::Format outputFormat() const {
 		mono_wav::Format format{
 		    .sampleRate = source_.sampleRate,
 		    .byteDepth = static_cast<uint8_t>(mono_wav::outputByteDepth(source_.byteDepth)),
@@ -407,8 +409,8 @@ private:
 	}
 
 	/// Writes the header, then the mono frames, through a buffer into the open file
-	Error writeFrames(FatFS::File& file, FrameReader& reader, mono_wav::Format const& format,
-	                  std::span<uint8_t const> header) {
+	PLACE_SDRAM_TEXT Error writeFrames(FatFS::File& file, FrameReader& reader, mono_wav::Format const& format,
+	                                   std::span<uint8_t const> header) {
 		BufferedWriter writer(file);
 		if (!writer.allocated()) {
 			return Error::INSUFFICIENT_RAM;
@@ -451,7 +453,7 @@ private:
 	}
 
 	/// Writes the mono file at path. On success, filePointer locates it. On an error, deletes what it wrote.
-	Error writeMonoFile(char const* path, bool mayOverwrite, FilePointer& filePointer) {
+	PLACE_SDRAM_TEXT Error writeMonoFile(char const* path, bool mayOverwrite, FilePointer& filePointer) {
 		mono_wav::Format format = outputFormat();
 		uint8_t header[mono_wav::kMaxHeaderSize];
 		size_t headerSize = mono_wav::writeHeader(header, format);
@@ -497,7 +499,8 @@ private:
 
 	/// Writes the mono file at writePath and loads a Sample for it, named filePath, which then holds the caller's
 	/// reason. On an error, no file is left.
-	Error writeAndLoad(String& filePath, char const* writePath, bool mayOverwrite, Sample*& newSample) {
+	PLACE_SDRAM_TEXT Error writeAndLoad(String& filePath, char const* writePath, bool mayOverwrite,
+	                                    Sample*& newSample) {
 		FilePointer filePointer{};
 		Error error = writeMonoFile(writePath, mayOverwrite, filePointer);
 		if (error != Error::NONE) {
@@ -515,7 +518,7 @@ private:
 		return Error::NONE;
 	}
 
-	Error writeNewFile(Sample*& converted) {
+	PLACE_SDRAM_TEXT Error writeNewFile(Sample*& converted) {
 		String filePath;
 		if (!source_.tempFilePathForRecording.isEmpty()) {
 			String tempFilePath;
@@ -545,7 +548,7 @@ private:
 		return writeAndLoad(filePath, filePath.get(), false, converted);
 	}
 
-	Error replaceOriginal(Sample*& converted) {
+	PLACE_SDRAM_TEXT Error replaceOriginal(Sample*& converted) {
 		// What the Sample was read from: for a song saved with its media collected, the copy in the song's folder
 		String original;
 		original.set(source_.loadedFromAlternatePath.isEmpty() ? &source_.filePath : &source_.loadedFromAlternatePath);
@@ -593,18 +596,18 @@ private:
 
 } // namespace
 
-bool isConvertible(Sample const* sample) {
+PLACE_SDRAM_TEXT bool isConvertible(Sample const* sample) {
 	return sample != nullptr && sample->numChannels == 2 && !sample->unloadable && sample->byteDepth >= 1
 	       && sample->byteDepth <= 4 && sample->lengthInSamples > 0
 	       && sample->audioDataLengthBytes != Sample::kLengthUnknown;
 }
 
-bool canReplaceOriginal(Sample const& sample) {
+PLACE_SDRAM_TEXT bool canReplaceOriginal(Sample const& sample) {
 	return *sample.tempFilePathForRecording.get() == 0;
 }
 
-Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted, ProgressCallback onProgress,
-              RedrawCallback onRedraw) {
+PLACE_SDRAM_TEXT Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted,
+                               ProgressCallback onProgress, RedrawCallback onRedraw) {
 	converted = nullptr;
 	if (!isConvertible(&source) || AudioEngine::isSampleBeingRecorded(&source)
 	    || (target == Target::REPLACE_ORIGINAL && !canReplaceOriginal(source))) {

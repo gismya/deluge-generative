@@ -155,9 +155,10 @@ private:
 
 /// Calls onFrame() numFrames times, and onYield() before each block of kFramesPerYield frames but the first. Advances
 /// progress by every frame done, so after the last one it has counted all numFrames. Stops, and returns false, as soon
-/// as onFrame returns false.
+/// as onFrame returns false. Always inlined, so the loop is in its caller's code section.
 template <typename OnFrame, typename OnYield>
-bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame, OnYield onYield) {
+[[gnu::always_inline]] inline bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame,
+                                                OnYield onYield) {
 	uint32_t sinceProgress = 0;
 	for (uint32_t frame = 0; frame < numFrames; frame++) {
 		if (sinceProgress == kFramesPerYield) {

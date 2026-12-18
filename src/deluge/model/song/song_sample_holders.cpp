@@ -16,6 +16,7 @@
  */
 
 #include "model/song/song_sample_holders.h"
+#include "definitions.h"
 #include "model/clip/audio_clip.h"
 #include "model/drum/drum.h"
 #include "model/instrument/kit.h"
@@ -33,56 +34,13 @@ namespace deluge::song_sample_holders {
 
 namespace {
 
-/// Gets each SampleHolder forEach() finds, whether its sample plays reversed there, and the synth or kit it's in
-/// (nullptr for an audio clip's).
-class Visitor {
-public:
-	virtual ~Visitor() = default;
-	virtual void visit(SampleHolder& holder, bool reversed, Instrument* instrument) = 0;
-};
-
-void visitSound(Sound& sound, Instrument& instrument, Visitor& visitor) {
-	for (Source& source : sound.sources) {
-		// Not by oscType: switching to SAW, DX7, ... keeps the ranges and their loaded Samples, which come back
-		// when it's switched to SAMPLE again. Only WAVETABLE replaces them (hasMultisampleRanges() is false then).
-		if (!source.hasMultisampleRanges()) {
-			continue;
-		}
-		bool reversed = source.sampleControls.isCurrentlyReversed();
-		for (int32_t r = 0; r < source.ranges.getNumElements(); r++) {
-			auto* range = static_cast<MultisampleRange*>(source.ranges.getElement(r));
-			for (uint8_t slot = 0; slot < kMaxRoundRobinSlots; slot++) {
-				SampleHolderForVoice* holder = range->getVariantHolder(slot);
-				if (holder != nullptr) {
-					visitor.visit(*holder, reversed, &instrument);
-				}
-			}
-		}
-	}
-}
-
-void visitOutputs(Output* first, Visitor& visitor) {
-	for (Output* output = first; output != nullptr; output = output->next) {
-		if (output->type == OutputType::SYNTH) {
-			auto* synth = static_cast<SoundInstrument*>(output);
-			visitSound(*synth, *synth, visitor);
-		}
-		else if (output->type == OutputType::KIT) {
-			auto* kit = static_cast<Kit*>(output);
-			for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
-				if (drum->type == DrumType::SOUND) {
-					visitSound(*static_cast<SoundDrum*>(drum), *kit, visitor);
-				}
-			}
-		}
-	}
-}
-
-class Repointer final : public Visitor {
+/// Points the holders it visits that hold `from` (or, not loaded, name its file) at `to`
+class Repointer {
 public:
 	Repointer(Sample& from, Sample& to) : from_(from), to_(to) {}
 
-	void visit(SampleHolder& holder, bool reversed, Instrument* instrument) override {
+	/// A holder, whether its sample plays reversed there, and the synth or kit it's in (nullptr for an audio clip's)
+	PLACE_SDRAM_TEXT void visit(SampleHolder& holder, bool reversed, Instrument* instrument) {
 		bool holdsFrom = holder.audioFile == &from_
 		                 || (holder.audioFile == nullptr && holder.filePath.equalsCaseIrrespective(&from_.filePath));
 		if (!holdsFrom) {
@@ -104,8 +62,45 @@ private:
 	Sample& to_;
 };
 
-/// Calls the visitor for every SampleHolder the song holds (see repoint()), holders with no file included
-void forEach(Song& song, Visitor& visitor) {
+PLACE_SDRAM_TEXT void visitSound(Sound& sound, Instrument& instrument, Repointer& visitor) {
+	for (Source& source : sound.sources) {
+		// Not by oscType: switching to SAW, DX7, ... keeps the ranges and their loaded Samples, which come back
+		// when it's switched to SAMPLE again. Only WAVETABLE replaces them (hasMultisampleRanges() is false then).
+		if (!source.hasMultisampleRanges()) {
+			continue;
+		}
+		bool reversed = source.sampleControls.isCurrentlyReversed();
+		for (int32_t r = 0; r < source.ranges.getNumElements(); r++) {
+			auto* range = static_cast<MultisampleRange*>(source.ranges.getElement(r));
+			for (uint8_t slot = 0; slot < kMaxRoundRobinSlots; slot++) {
+				SampleHolderForVoice* holder = range->getVariantHolder(slot);
+				if (holder != nullptr) {
+					visitor.visit(*holder, reversed, &instrument);
+				}
+			}
+		}
+	}
+}
+
+PLACE_SDRAM_TEXT void visitOutputs(Output* first, Repointer& visitor) {
+	for (Output* output = first; output != nullptr; output = output->next) {
+		if (output->type == OutputType::SYNTH) {
+			auto* synth = static_cast<SoundInstrument*>(output);
+			visitSound(*synth, *synth, visitor);
+		}
+		else if (output->type == OutputType::KIT) {
+			auto* kit = static_cast<Kit*>(output);
+			for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
+				if (drum->type == DrumType::SOUND) {
+					visitSound(*static_cast<SoundDrum*>(drum), *kit, visitor);
+				}
+			}
+		}
+	}
+}
+
+/// Visits every SampleHolder the song holds (see repoint()), holders with no file included
+PLACE_SDRAM_TEXT void forEach(Song& song, Repointer& visitor) {
 	for (Clip* clip : AllClips::everywhere(&song)) {
 		if (clip->type == ClipType::AUDIO) {
 			auto* audioClip = static_cast<AudioClip*>(clip);
@@ -118,7 +113,7 @@ void forEach(Song& song, Visitor& visitor) {
 
 } // namespace
 
-void repoint(Song& song, Sample& from, Sample& to) {
+PLACE_SDRAM_TEXT void repoint(Song& song, Sample& from, Sample& to) {
 	// Our own reason, for the whole walk: once its last holder lets go, `from` could be stolen (freed) by the very
 	// cluster allocation that setAudioFile() makes for `to`, and the holders after it are still compared with it
 	from.addReason();
