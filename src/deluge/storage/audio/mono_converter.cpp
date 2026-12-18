@@ -38,8 +38,11 @@ namespace deluge::mono_converter {
 
 namespace {
 
-/// Bytes the output is written in
-constexpr size_t kWriteBufferSize = 32768;
+/// Bytes the output is written in, at most. The audio engine waits while a write runs: in delugemu, 32 KB writes kept
+/// it from rendering about a quarter of a 16-bit conversion's time, 16 KB ones about 2%.
+constexpr size_t kWriteBufferSize = 16384;
+/// The card's sector: the writes are made of whole ones
+constexpr size_t kSectorSize = 512;
 
 using mono_wav::Progress;
 
@@ -156,10 +159,10 @@ public:
 
 	[[nodiscard]] bool allocated() const { return buffer_ != nullptr; }
 
-	/// Room for numBytes (at most kMaxHeaderSize) at the end of the buffer, writing the buffer out first if needed.
-	/// nullptr if that write failed.
+	/// Room for numBytes (at most kMaxHeaderSize) at the end of the buffer, writing the buffer's whole sectors out
+	/// first if needed. nullptr if that write failed.
 	PLACE_SDRAM_TEXT uint8_t* reserve(size_t numBytes) {
-		if (used_ + numBytes > kWriteBufferSize && flush() != Error::NONE) {
+		if (used_ + numBytes > kWriteBufferSize && write(used_ & ~(kSectorSize - 1)) != Error::NONE) {
 			return nullptr;
 		}
 		uint8_t* pos = &buffer_[used_];
@@ -167,27 +170,31 @@ public:
 		return pos;
 	}
 
-	PLACE_SDRAM_TEXT Error flush() {
-		if (error_ != Error::NONE) {
-			return error_;
-		}
-		if (used_ == 0) {
-			return Error::NONE;
-		}
-		auto written = file_.write({reinterpret_cast<std::byte*>(buffer_), used_});
-		if (!written) {
-			error_ = Error::SD_CARD;
-		}
-		else if (written.value() != used_) {
-			error_ = Error::SD_CARD_FULL;
-		}
-		used_ = 0;
-		return error_;
-	}
+	/// Writes out what's left
+	PLACE_SDRAM_TEXT Error flush() { return write(used_); }
 
 	[[nodiscard]] Error error() const { return error_; }
 
 private:
+	/// Writes the buffer's first numBytes, and moves the rest to its start. Every write but the last is of whole
+	/// sectors (a 24-bit file's frames don't divide the buffer), so FatFS writes the card's sectors without reading
+	/// them first.
+	PLACE_SDRAM_TEXT Error write(size_t numBytes) {
+		if (error_ != Error::NONE || numBytes == 0) {
+			return error_;
+		}
+		auto written = file_.write({reinterpret_cast<std::byte*>(buffer_), numBytes});
+		if (!written) {
+			error_ = Error::SD_CARD;
+		}
+		else if (written.value() != numBytes) {
+			error_ = Error::SD_CARD_FULL;
+		}
+		used_ -= numBytes;
+		memmove(buffer_, &buffer_[numBytes], used_);
+		return error_;
+	}
+
 	FatFS::File& file_;
 	uint8_t* buffer_ = nullptr;
 	size_t used_ = 0;
