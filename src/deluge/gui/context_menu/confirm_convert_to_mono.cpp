@@ -15,13 +15,14 @@
  * If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "gui/context_menu/convert_to_mono.h"
+#include "gui/context_menu/confirm_convert_to_mono.h"
 #include "gui/l10n/l10n.h"
 #include "gui/menu_item/convert_to_mono.h"
 #include "gui/ui/sound_editor.h"
 #include "hid/display/display.h"
 #include "hid/display/oled.h"
 #include "model/action/action_logger.h"
+#include "model/instrument/instrument.h"
 #include "model/sample/sample.h"
 #include "model/song/song.h"
 #include "model/song/song_sample_holders.h"
@@ -30,6 +31,10 @@
 #include "storage/audio/mono_converter.h"
 #include "util/d_stringbuf.h"
 #include <array>
+
+extern "C" {
+#include "RZA1/oled/oled_low_level.h"
+}
 
 namespace deluge::gui::context_menu {
 
@@ -50,14 +55,23 @@ void showProgress(int32_t percent) {
 	hid::display::OLED::markChanged();
 }
 
-} // namespace
-
-ConvertToMono& getConvertToMono() {
-	static ConvertToMono convert_to_mono;
-	return convert_to_mono;
+/// Sends the loading animation and the progress to the OLED while the conversion runs
+void redraw() {
+	if (!display->haveOLED()) {
+		return;
+	}
+	hid::display::OLED::sendMainImage();
+	oledRoutine();
 }
 
-std::optional<l10n::String> ConvertToMono::refusal() {
+} // namespace
+
+ConfirmConvertToMono& getConfirmConvertToMono() {
+	static ConfirmConvertToMono confirm_convert_to_mono;
+	return confirm_convert_to_mono;
+}
+
+std::optional<l10n::String> ConfirmConvertToMono::refusal() {
 	bool playing = playbackHandler.isEitherClockActive();
 	// Before playback, which recording comes with. RECORD alone, stopped, only arms it. A recorder may still be
 	// writing a recording after playback stopped.
@@ -70,12 +84,21 @@ std::optional<l10n::String> ConvertToMono::refusal() {
 	return std::nullopt;
 }
 
-char const* ConvertToMono::getTitle() {
+bool ConfirmConvertToMono::refuseIfBusy() {
+	auto why = refusal();
+	if (!why) {
+		return false;
+	}
+	display->displayPopup(l10n::get(*why));
+	return true;
+}
+
+char const* ConfirmConvertToMono::getTitle() {
 	return l10n::get(l10n::String::STRING_FOR_MAKE_MONO_QMARK);
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): CI partial-parse false positive
-std::span<char const*> ConvertToMono::getOptions() {
+std::span<char const*> ConfirmConvertToMono::getOptions() {
 	using enum l10n::String;
 	if (display->haveOLED()) {
 		Sample* sample = (item != nullptr) ? item->getSample() : nullptr;
@@ -93,16 +116,15 @@ std::span<char const*> ConvertToMono::getOptions() {
 	return options;
 }
 
-bool ConvertToMono::setupAndCheckAvailability() {
+bool ConfirmConvertToMono::setupAndCheckAvailability() {
 	scrollPos = 0;
 	currentOption = static_cast<int32_t>(getOptions().size()) - 1; // OK
 	return true;
 }
 
-bool ConvertToMono::acceptCurrentOption() {
+bool ConfirmConvertToMono::acceptCurrentOption() {
 	// Checked again, as playback can start while the menus are open
-	if (auto why = refusal()) {
-		display->displayPopup(l10n::get(*why));
+	if (refuseIfBusy()) {
 		return false;
 	}
 	Sample* source = (item != nullptr) ? item->getSample() : nullptr;
@@ -111,10 +133,10 @@ bool ConvertToMono::acceptCurrentOption() {
 		return false;
 	}
 
-	display->displayLoadingAnimationText("Working");
+	display->displayLoadingAnimationText(l10n::get(l10n::String::STRING_FOR_CONVERTING));
 	showProgress(0);
 	MonoConverter::Result result;
-	Error error = MonoConverter::convert(*source, mode, result, showProgress);
+	Error error = MonoConverter::convert(*source, mode, result, showProgress, redraw);
 	display->removeLoadingAnimation();
 	if (error != Error::NONE) {
 		display->displayError(error);
@@ -124,13 +146,15 @@ bool ConvertToMono::acceptCurrentOption() {
 	// Nothing may go on reading the old Sample's clusters through a holder that's about to point elsewhere
 	AudioEngine::killAllVoices();
 	song_sample_holders::repoint(*currentSong, *source, *result.sample);
+	source = nullptr;                    // It may be freed by now
 	result.sample->removeReason("MON3"); // The holders have theirs now
 	// The undo history could bring back the old Sample, as picking a file in the browser could
 	actionLogger.deleteAllLogs();
 
-	// Back to the menu the item was in (the sound editor goes up as it regains focus, without redrawing the picker
-	// first). The item is hidden now: the sample is mono.
-	soundEditor.shouldGoUpOneLevelOnBegin = true;
+	// Back to the menu the item was in. Entered as a menu of its own (its picker), the sound editor goes up as it
+	// regains focus, without redrawing the picker first; edited in place in a horizontal menu, it's still in that
+	// menu. The item is hidden now if the sample was its only stereo one.
+	soundEditor.shouldGoUpOneLevelOnBegin = soundEditor.getCurrentMenuItem() == item;
 	close();
 	display->displayPopup(l10n::get(l10n::String::STRING_FOR_CONVERTED_TO_MONO));
 	return true;

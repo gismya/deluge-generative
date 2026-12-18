@@ -40,6 +40,10 @@ namespace MonoConverter {
 /// Gets the progress of a conversion, 0 to 100, each time it changes.
 using ProgressCallback = void (*)(int32_t percent);
 
+/// Called each time a conversion lets the audio run (every few hundred frames), so the caller can send what it shows
+/// (the loading animation) to the display.
+using RedrawCallback = void (*)();
+
 /// What a successful convert() made.
 struct Result {
 	/// The Sample for the new file, already in audioFileManager.audioFiles. It holds one reason for the caller, so it
@@ -58,6 +62,7 @@ bool isConvertible(Sample const* sample);
 /// On an error, no file is left behind and nothing else has changed. Errors: SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM,
 /// FILE_CORRUPTED, FILE_ALREADY_EXISTS (every _MONO name taken), POS_PAST_STRING (the path would be too long), or
 /// what creating or loading the file returns.
-Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress = nullptr);
+Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress = nullptr,
+              RedrawCallback onRedraw = nullptr);
 
 } // namespace MonoConverter

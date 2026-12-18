@@ -715,6 +715,9 @@ Language seven_segment{
         {STRING_FOR_RIGHT_CHANNEL, "RIGH"},
         {STRING_FOR_CONVERTED_TO_MONO, "DONE"},
         {STRING_FOR_STOP_PLAYBACK_FIRST, "STOP"},
+        {STRING_FOR_MONO, "MONO"},
+        {STRING_FOR_MIX_LEFT_AND_RIGHT_SHORT, "MIX"},
+        {STRING_FOR_ALREADY_MONO, "MONO"},
     },
     &built_in::english,
 };

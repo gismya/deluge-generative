@@ -10,7 +10,8 @@ def build(osc: int) -> Submenu:
 
     Slot 1 (C++ slotIndex 0) is the primary sample; slots 2-4 are alternates. Each slot gets its
     own horizontal, icon-based menu (the same style used by the OSC1/OSC2 menu one level up):
-    File / Strt / End / Transpose / VMin / VMax. Strt and End open the sample marker editor focused
+    File / Mono / Strt / End / Transpose / VMin / VMax. Mono converts the slot's sample to mono, and is only
+    there while it's stereo. Strt and End open the sample marker editor focused
     on that marker (loop points stay reachable inside that same editor screen); Transpose is a
     single combined transpose+cents value, mirroring how OSC-level pitch is one entry, not two.
     VMin and VMax are the two ends of the slot's velocity range (1-127) used by RRMode::Velocity to
@@ -37,6 +38,15 @@ def build(osc: int) -> Submenu:
             ["{name}", f"{osc}", f"{slot}"],
             _DOC,
             name="STRING_FOR_FILE",
+        )
+        convert_to_mono = Menu(
+            "sample::VariantConvertToMono",
+            f"sample{osc}RRConvertToMono{slot + 1}",
+            ["{name}", "{title}", f"{osc}", f"{slot}"],
+            "oscillator/sample/convert_to_mono.md",
+            name="STRING_FOR_CONVERT_TO_MONO",
+            title="STRING_FOR_MAKE_MONO",
+            available_when="The slot's sample is stereo",
         )
         strt = Menu(
             "sample::VariantStart",
@@ -98,7 +108,16 @@ def build(osc: int) -> Submenu:
                 f"sample{osc}RoundRobinSlot{slot + 1}Menu",
                 ["{name}", "%%CHILDREN%%", f"{osc}", f"{slot}"],
                 _DOC,
-                [file_item, strt, end, transpose, velocity_min, velocity_max, volume],
+                [
+                    file_item,
+                    convert_to_mono,
+                    strt,
+                    end,
+                    transpose,
+                    velocity_min,
+                    velocity_max,
+                    volume,
+                ],
                 name=f"STRING_FOR_VARIANT_SLOT_{slot + 1}",
                 available_when="Slot 1 is always available; alternate slots when loaded, or the next empty slot",
             )
