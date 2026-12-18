@@ -18,7 +18,8 @@ USB by then, so a photo is the only way to read it.
 3. **Find the ELF of the build that crashed.** The sidebar shows the first 4 hex digits of that build's commit. If
    `build/RelWithDebInfo/deluge.elf` has been rebuilt since, rebuild that commit in its own worktree. The commit is
    whatever HEAD was at build time, and uncommitted changes don't show in it. So a match proves the commit, not the
-   code. Keep note of what was in the working tree when you load a build.
+   code. Keep note of what was in the working tree when you load a build. For a crash on an upstream release, the
+   release's GitHub assets include its ELF (`deluge-c1_3_0_here_for_debugging_only.elf` for v1.3.0).
 4. **Decode**:
    ```shell
    ./dbt exec "python3 scripts/generative/decode_pad_crash.py crash.txt --elf build/RelWithDebInfo/deluge.elf"
