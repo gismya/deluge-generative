@@ -19,6 +19,7 @@
 
 #include <cstdint>
 
+class Instrument;
 class Sample;
 class SampleHolder;
 class Song;
@@ -26,11 +27,12 @@ class Song;
 /// Finds the places a song keeps a sample: every SampleHolder in it.
 namespace song_sample_holders {
 
-/// Gets each SampleHolder forEach() finds, and whether its sample plays reversed there.
+/// Gets each SampleHolder forEach() finds, whether its sample plays reversed there, and the synth or kit it's in
+/// (nullptr for an audio clip's).
 class Visitor {
 public:
 	virtual ~Visitor() = default;
-	virtual void visit(SampleHolder& holder, bool reversed) = 0;
+	virtual void visit(SampleHolder& holder, bool reversed, Instrument* instrument) = 0;
 };
 
 /// Calls the visitor for every SampleHolder the song holds:
@@ -46,7 +48,9 @@ void forEach(Song& song, Visitor& visitor);
 /// its Sample, keeping its start and end markers and loop points. Voices must already be cut, as anything playing
 /// `from` would read its clusters. `from` must be valid when called; it holds a reason on it for the walk, and drops
 /// it at the end, so if no holder is left `from` may be freed at any time after it returns: don't use it then. `to`
-/// must be kept by the caller (a reason of its own) until it returns. Returns how many holders it changed.
+/// must be kept by the caller (a reason of its own) until it returns. Each synth or kit it changes is marked edited, as
+/// it no longer matches its preset file: changing its preset keeps it (hibernating) rather than dropping the change.
+/// Returns how many holders it changed.
 int32_t repoint(Song& song, Sample& from, Sample& to);
 
 } // namespace song_sample_holders

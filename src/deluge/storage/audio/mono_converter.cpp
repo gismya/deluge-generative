@@ -18,8 +18,6 @@
 #include "storage/audio/mono_converter.h"
 #include "drivers/pic/pic.h"
 #include "gui/ui_timer_manager.h"
-#include "hid/display/display.h"
-#include "hid/display/oled.h"
 #include "memory/general_memory_allocator.h"
 #include "model/sample/sample.h"
 #include "model/song/song.h"
@@ -28,9 +26,9 @@
 #include "storage/cluster/cluster.h"
 #include "storage/storage_manager.h"
 #include <cstring>
+#include <span>
 
 extern "C" {
-#include "RZA1/oled/oled_low_level.h"
 #include "fatfs/ff.h"
 }
 
@@ -43,13 +41,13 @@ constexpr size_t kWriteBufferSize = 32768;
 
 using MonoWav::Progress;
 
-/// Lets the audio, the timers and the display (the loading animation) run, as loading a song does
-void yieldToAudio() {
+/// Lets the audio and the timers run, as loading a song does, and the caller redraw what it shows (the loading
+/// animation)
+void yieldToAudio(RedrawCallback onRedraw) {
 	AudioEngine::routineWithClusterLoading();
 	uiTimerManager.routine();
-	if (display->haveOLED()) {
-		deluge::hid::display::OLED::sendMainImage();
-		oledRoutine();
+	if (onRedraw != nullptr) {
+		onRedraw();
 	}
 	PIC::flush();
 }
@@ -205,7 +203,7 @@ private:
 	Error error_ = Error::NONE;
 };
 
-Error analyseForAuto(Sample& source, MonoMode& mode, Progress& progress) {
+Error analyseForAuto(Sample& source, MonoMode& mode, Progress& progress, RedrawCallback onRedraw) {
 	FrameReader reader(source);
 	Error error = reader.start();
 	if (error != Error::NONE) {
@@ -227,7 +225,7 @@ Error analyseForAuto(Sample& source, MonoMode& mode, Progress& progress) {
 		    sumRight += absValue(right);
 		    return true;
 	    },
-	    yieldToAudio);
+	    [onRedraw] { yieldToAudio(onRedraw); });
 	if (error != Error::NONE) {
 		return error;
 	}
@@ -306,9 +304,53 @@ bool cardHasRoomFor(uint64_t numBytes) {
 	return (numBytes + clusterBytes - 1) / clusterBytes <= freeClusters;
 }
 
+/// Writes the header, then the mono frames, through a buffer into the open file
+Error writeFrames(FatFS::File& file, FrameReader& reader, MonoMode mode, MonoWav::Format const& format,
+                  std::span<uint8_t const> header, Progress& progress, RedrawCallback onRedraw) {
+	BufferedWriter writer(file);
+	if (!writer.allocated()) {
+		return Error::INSUFFICIENT_RAM;
+	}
+
+	memcpy(writer.reserve(header.size()), header.data(), header.size()); // Can't fail: the buffer is empty
+
+	Error error = Error::NONE;
+	int32_t byteDepth = format.byteDepth;
+	MonoWav::forEachFrame(
+	    format.numFrames, progress,
+	    [&](uint32_t) {
+		    int32_t left;
+		    int32_t right;
+		    error = reader.read(left, right);
+		    if (error != Error::NONE) {
+			    return false;
+		    }
+		    uint8_t* out = writer.reserve(byteDepth);
+		    if (out == nullptr) {
+			    error = writer.error();
+			    return false;
+		    }
+		    MonoWav::writeSample(out, MonoWav::downmix(left, right, mode), byteDepth);
+		    return true;
+	    },
+	    [onRedraw] { yieldToAudio(onRedraw); });
+	if (error != Error::NONE) {
+		return error;
+	}
+
+	if (MonoWav::dataPaddingBytes(format)) {
+		uint8_t* out = writer.reserve(1);
+		if (out == nullptr) {
+			return writer.error();
+		}
+		*out = 0;
+	}
+	return writer.flush();
+}
+
 /// Writes the mono file at path. On success, filePointer locates it. On an error, deletes what it wrote.
 Error writeMonoFile(Sample& source, MonoMode mode, char const* path, bool mayOverwrite, Progress& progress,
-                    FilePointer& filePointer) {
+                    RedrawCallback onRedraw, FilePointer& filePointer) {
 	MonoWav::Format format = outputFormat(source);
 	uint8_t header[MonoWav::kMaxHeaderSize];
 	size_t headerSize = MonoWav::writeHeader(header, format);
@@ -332,49 +374,8 @@ Error writeMonoFile(Sample& source, MonoMode mode, char const* path, bool mayOve
 	// write the directory entry back as it was when created (no clusters, length 0)
 	FatFS::File& file = created.value();
 
-	{
-		BufferedWriter writer(file);
-		if (!writer.allocated()) {
-			error = Error::INSUFFICIENT_RAM;
-			goto closeFile;
-		}
+	error = writeFrames(file, reader, mode, format, {header, headerSize}, progress, onRedraw);
 
-		memcpy(writer.reserve(headerSize), header, headerSize); // Can't fail: the buffer is empty
-
-		int32_t byteDepth = format.byteDepth;
-		MonoWav::forEachFrame(
-		    format.numFrames, progress,
-		    [&](uint32_t) {
-			    int32_t left;
-			    int32_t right;
-			    error = reader.read(left, right);
-			    if (error != Error::NONE) {
-				    return false;
-			    }
-			    uint8_t* out = writer.reserve(byteDepth);
-			    if (out == nullptr) {
-				    error = writer.error();
-				    return false;
-			    }
-			    MonoWav::writeSample(out, MonoWav::downmix(left, right, mode), byteDepth);
-			    return true;
-		    },
-		    yieldToAudio);
-		if (error != Error::NONE) {
-			goto closeFile;
-		}
-		if (MonoWav::dataPaddingBytes(format)) {
-			uint8_t* out = writer.reserve(1);
-			if (out == nullptr) {
-				error = writer.error();
-				goto closeFile;
-			}
-			*out = 0;
-		}
-		error = writer.flush();
-	}
-
-closeFile:
 	filePointer.sclust = file.inner().obj.sclust;
 	filePointer.objsize = file.inner().obj.objsize;
 	auto closed = file.close();
@@ -390,12 +391,45 @@ closeFile:
 	return error;
 }
 
-Error convertHeld(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress) {
+/// Writes the mono file and loads a Sample for it, which then holds the caller's reason. On an error, no file is left.
+Error writeAndLoad(Sample& source, MonoMode mode, String& filePath, String& tempFilePath, bool isUnsavedRecording,
+                   Progress& progress, RedrawCallback onRedraw, Sample*& newSample) {
+	char const* writePath = isUnsavedRecording ? tempFilePath.get() : filePath.get();
+	FilePointer filePointer{};
+	Error error = writeMonoFile(source, mode, writePath, isUnsavedRecording, progress, onRedraw, filePointer);
+	if (error != Error::NONE) {
+		return error;
+	}
+
+	newSample = static_cast<Sample*>(
+	    audioFileManager.getAudioFileFromFilename(filePath, true, &error, &filePointer, AudioFileType::SAMPLE));
+	if (newSample == nullptr) {
+		f_unlink(writePath); // Written, but couldn't be loaded
+		return (error == Error::NONE) ? Error::UNSPECIFIED : error;
+	}
+
+	newSample->addReason(); // The caller's. Nothing could steal it since it was loaded.
+	if (isUnsavedRecording) {
+		newSample->tempFilePathForRecording.set(&tempFilePath);
+	}
+	return Error::NONE;
+}
+
+/// After a failed conversion took a new recording's number: gives it back, as the sample recorder does when it
+/// aborts, so the next recording can have it
+void giveBackRecordingNumber(int32_t recordingNumber) {
+	auto& highest = audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(AudioRecordingFolder::CLIPS)];
+	if (recordingNumber >= 0 && highest == recordingNumber) {
+		highest--;
+	}
+}
+
+Error convertHeld(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress, RedrawCallback onRedraw) {
 	uint32_t numFrames = source.lengthInSamples;
 	Progress progress(onProgress, static_cast<uint64_t>(numFrames) * ((mode == MonoMode::AUTO) ? 2 : 1));
 
 	if (mode == MonoMode::AUTO) {
-		Error error = analyseForAuto(source, mode, progress);
+		Error error = analyseForAuto(source, mode, progress, onRedraw);
 		if (error != Error::NONE) {
 			return error;
 		}
@@ -405,51 +439,19 @@ Error convertHeld(Sample& source, MonoMode mode, Result& result, ProgressCallbac
 	String tempFilePath;
 	int32_t recordingNumber = -1;
 	bool isUnsavedRecording = false;
+	Sample* newSample = nullptr;
 	Error error = choosePaths(source, filePath, tempFilePath, recordingNumber, isUnsavedRecording);
+	if (error == Error::NONE) {
+		error = writeAndLoad(source, mode, filePath, tempFilePath, isUnsavedRecording, progress, onRedraw, newSample);
+	}
 	if (error != Error::NONE) {
-		goto giveBackRecordingNumber;
+		giveBackRecordingNumber(recordingNumber);
+		return error;
 	}
 
-	{
-		char const* writePath = isUnsavedRecording ? tempFilePath.get() : filePath.get();
-		FilePointer filePointer{};
-		error = writeMonoFile(source, mode, writePath, isUnsavedRecording, progress, filePointer);
-
-		Sample* newSample = nullptr;
-		if (error == Error::NONE) {
-			newSample = static_cast<Sample*>(
-			    audioFileManager.getAudioFileFromFilename(filePath, true, &error, &filePointer, AudioFileType::SAMPLE));
-			if (newSample == nullptr) {
-				f_unlink(writePath); // Written, but couldn't be loaded
-				if (error == Error::NONE) {
-					error = Error::UNSPECIFIED;
-				}
-			}
-		}
-
-		if (error != Error::NONE) {
-			goto giveBackRecordingNumber;
-		}
-
-		newSample->addReason(); // The caller's. Nothing could steal it since it was loaded.
-		if (isUnsavedRecording) {
-			newSample->tempFilePathForRecording.set(&tempFilePath);
-		}
-		result.sample = newSample;
-		result.mode = mode;
-		return Error::NONE;
-	}
-
-giveBackRecordingNumber:
-	// As the sample recorder does when it aborts, so the next recording can have this number
-	{
-		auto& highest =
-		    audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(AudioRecordingFolder::CLIPS)];
-		if (recordingNumber >= 0 && highest == recordingNumber) {
-			highest--;
-		}
-	}
-	return error;
+	result.sample = newSample;
+	result.mode = mode;
+	return Error::NONE;
 }
 
 } // namespace
@@ -460,14 +462,14 @@ bool isConvertible(Sample const* sample) {
 	       && sample->audioDataLengthBytes != Sample::kLengthUnknown;
 }
 
-Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress) {
+Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress, RedrawCallback onRedraw) {
 	result = Result{};
 	if (!isConvertible(&source) || AudioEngine::isSampleBeingRecorded(&source)) {
 		return Error::BUG;
 	}
 
 	source.addReason(); // So it stays while we yield
-	Error error = convertHeld(source, mode, result, onProgress);
+	Error error = convertHeld(source, mode, result, onProgress, onRedraw);
 	source.removeReason("MON2");
 	return error;
 }

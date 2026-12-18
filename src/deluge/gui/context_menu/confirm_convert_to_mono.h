@@ -28,15 +28,19 @@ class ConvertToMono;
 
 namespace deluge::gui::context_menu {
 
-/// Asks for confirmation before converting a sample to mono, saying the original file is kept (unless it's an unsaved
-/// recording, which isn't). Accepting converts
-/// it, points every holder in the song at the mono copy, and goes back to the menu the item was in.
-class ConvertToMono final : public ContextMenu {
+/// Asks for confirmation before converting a sample to mono. Its line names the sample's file (without the extension)
+/// when the sample is in one zone of several, and otherwise says the original file is kept (unless it's an unsaved
+/// recording, which isn't). Accepting converts it, points every holder in the song at the mono copy, and goes back to
+/// the menu the item was in.
+class ConfirmConvertToMono final : public ContextMenu {
 public:
-	ConvertToMono() = default;
+	ConfirmConvertToMono() = default;
 
 	/// Why no conversion can start now (playback running, or a recording going on), or nothing if one can.
 	static std::optional<l10n::String> refusal();
+
+	/// Shows why no conversion can start now in a popup, and returns true, if one can't (see refusal()).
+	static bool refuseIfBusy();
 
 	char const* getTitle() override;
 	std::span<char const*> getOptions() override;
@@ -49,6 +53,6 @@ public:
 	MonoMode mode = MonoMode::AUTO;
 };
 
-ConvertToMono& getConvertToMono();
+ConfirmConvertToMono& getConfirmConvertToMono();
 
 } // namespace deluge::gui::context_menu

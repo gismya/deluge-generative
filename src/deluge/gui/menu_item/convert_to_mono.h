@@ -23,11 +23,15 @@ class Sample;
 
 namespace deluge::gui::menu_item {
 
-/// Converts a stereo sample to mono. Entering it shows how (AUTO, MIX L+R, LEFT, RIGHT, AUTO each time); SELECT on
-/// one asks for confirmation (context_menu::ConvertToMono), which converts. Hidden unless the sample is one
+/// Converts a stereo sample to mono. It offers how (AUTO, MIX L+R, LEFT, RIGHT, AUTO each time); SELECT on one asks
+/// for confirmation (context_menu::ConfirmConvertToMono), which converts. Hidden unless the sample is one
 /// MonoConverter can convert. Refused with a popup while playback runs or anything records.
 ///
-/// Subclasses say which sample: getSample().
+/// In a vertical menu it's entered, as a picker of its own. On a horizontal menu's page (the oscillator's, a variant
+/// slot's) it's used in place, as the page's other selections are: SELECT turns through the modes in its column, and a
+/// press asks for confirmation.
+///
+/// Subclasses say which sample: getSample(), and which zone of a multisample oscillator it's in: rangePermission().
 class ConvertToMono : public Selection {
 public:
 	using Selection::Selection;
@@ -35,12 +39,59 @@ public:
 	/// The sample this item converts, or nullptr if there's none
 	[[nodiscard]] virtual Sample* getSample() const = 0;
 
+	/// Whether the sample is in one zone of several, which the confirmation then names
+	[[nodiscard]] virtual bool isOneOfSeveralZones() const { return false; }
+
 	bool isRelevant(ModControllableAudio* modControllable, int32_t whichThing) const override;
 	MenuPermission checkPermissionToBeginSession(ModControllableAudio* modControllable, int32_t whichThing,
-	                                             MultiRange** currentRange) override;
+	                                             ::MultiRange** currentRange) override;
 	deluge::vector<std::string_view> getOptions(OptType optType) override;
-	void readCurrentValue() override { setValue(0); } // AUTO, every time
+	// AUTO each time it's entered, its horizontal menu is opened, or it has converted. Kept between, as a horizontal
+	// menu reads every item's value each time it's drawn
+	void beginSession(MenuItem* navigatedBackwardFrom) override;
+	void parentMenuClosed() override;
+	void readCurrentValue() override { setValue(chosen_); }
+	void writeCurrentValue() override { chosen_ = getValue(); }
 	MenuItem* selectButtonPress() override;
+
+	/// Choosing a mode changes nothing until it's confirmed
+	bool selectEncoderActionEditsInstrument() override { return false; }
+
+	void getColumnLabel(StringBuf& label) override;
+	/// In place, the shorter title, which the horizontal menu's notification has room for
+	[[nodiscard]] std::string_view getName() const override;
+	/// Not over the popup a press shows to say why it can't convert, nor over the confirmation it opens
+	[[nodiscard]] bool showNotification() const override;
+
+	/// Called by the confirmation once the sample is converted. The mode goes back to AUTO; used in place, if the
+	/// item is hidden now, its page highlights the item before it rather than its first.
+	void converted();
+
+protected:
+	/// Whether the sample is known, for an item whose sample is in one zone of an oscillator: YES once the sound
+	/// editor holds the zone (and getSample() returns its sample), MUST_SELECT_RANGE if one must be picked first, as
+	/// checkPermissionToBeginSession() returns them. By default, YES.
+	virtual MenuPermission rangePermission(ModControllableAudio* modControllable, int32_t whichThing,
+	                                       ::MultiRange** currentRange) {
+		return MenuPermission::YES;
+	}
+
+	/// Whether the item is a column of a horizontal menu's page (when horizontal menus are on). By default, no.
+	[[nodiscard]] virtual bool isOnHorizontalMenuPage() const { return false; }
+
+private:
+	/// The index of the mode chosen
+	int32_t chosen_ = 0;
+
+	/// Whether it's used in place on a horizontal menu's page, rather than entered
+	[[nodiscard]] bool usedInPlace() const;
+
+	/// Whether getSample() can be converted. If not, says why in a popup.
+	[[nodiscard]] bool explainIfUnconvertible() const;
+
+	/// Used in place, the checks entering it would make, when SELECT is pressed: YES to ask for confirmation,
+	/// MUST_SELECT_RANGE to pick a zone first, NO having said why not
+	MenuPermission permissionToConfirm();
 };
 
 } // namespace deluge::gui::menu_item

@@ -33,7 +33,7 @@ namespace song_sample_holders {
 
 namespace {
 
-void visitSound(Sound& sound, Visitor& visitor) {
+void visitSound(Sound& sound, Instrument& instrument, Visitor& visitor) {
 	for (Source& source : sound.sources) {
 		// Not by oscType: switching to SAW, DX7, ... keeps the ranges and their loaded Samples, which come back
 		// when it's switched to SAMPLE again. Only WAVETABLE replaces them (hasMultisampleRanges() is false then).
@@ -46,7 +46,7 @@ void visitSound(Sound& sound, Visitor& visitor) {
 			for (uint8_t slot = 0; slot < kMaxRoundRobinSlots; slot++) {
 				SampleHolderForVoice* holder = range->getVariantHolder(slot);
 				if (holder != nullptr) {
-					visitor.visit(*holder, reversed);
+					visitor.visit(*holder, reversed, &instrument);
 				}
 			}
 		}
@@ -56,12 +56,14 @@ void visitSound(Sound& sound, Visitor& visitor) {
 void visitOutputs(Output* first, Visitor& visitor) {
 	for (Output* output = first; output != nullptr; output = output->next) {
 		if (output->type == OutputType::SYNTH) {
-			visitSound(*static_cast<SoundInstrument*>(output), visitor);
+			auto* synth = static_cast<SoundInstrument*>(output);
+			visitSound(*synth, *synth, visitor);
 		}
 		else if (output->type == OutputType::KIT) {
-			for (Drum* drum = static_cast<Kit*>(output)->firstDrum; drum != nullptr; drum = drum->next) {
+			auto* kit = static_cast<Kit*>(output);
+			for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
 				if (drum->type == DrumType::SOUND) {
-					visitSound(*static_cast<SoundDrum*>(drum), visitor);
+					visitSound(*static_cast<SoundDrum*>(drum), *kit, visitor);
 				}
 			}
 		}
@@ -72,7 +74,7 @@ class Repointer final : public Visitor {
 public:
 	Repointer(Sample& from, Sample& to) : from_(from), to_(to) {}
 
-	void visit(SampleHolder& holder, bool reversed) override {
+	void visit(SampleHolder& holder, bool reversed, Instrument* instrument) override {
 		bool holdsFrom = holder.audioFile == &from_
 		                 || (holder.audioFile == nullptr && holder.filePath.equalsCaseIrrespective(&from_.filePath));
 		if (!holdsFrom) {
@@ -82,6 +84,10 @@ public:
 		if (holder.audioFile != nullptr) {
 			// Not manually selected, so the markers stay: they're in frames, and both files have as many
 			holder.setAudioFile(&to_, reversed, false);
+		}
+		if (instrument != nullptr) {
+			// Not beenEdited(), which also takes the clip's arp settings as the instrument's: only the file changed
+			instrument->editedByUser = true;
 		}
 		count++;
 	}
@@ -99,7 +105,7 @@ void forEach(Song& song, Visitor& visitor) {
 	for (Clip* clip : AllClips::everywhere(&song)) {
 		if (clip->type == ClipType::AUDIO) {
 			auto* audioClip = static_cast<AudioClip*>(clip);
-			visitor.visit(audioClip->sampleHolder, audioClip->sampleControls.isCurrentlyReversed());
+			visitor.visit(audioClip->sampleHolder, audioClip->sampleControls.isCurrentlyReversed(), nullptr);
 		}
 	}
 	visitOutputs(song.firstOutput, visitor);

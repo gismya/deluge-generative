@@ -198,6 +198,7 @@
 #include "gui/menu_item/reverb/width.h"
 #include "gui/menu_item/runtime_feature/settings.h"
 #include "gui/menu_item/sample/browser_preview/mode.h"
+#include "gui/menu_item/sample/convert_to_mono.h"
 #include "gui/menu_item/sample/end.h"
 #include "gui/menu_item/sample/interpolation.h"
 #include "gui/menu_item/sample/loop_crossfade.h"
