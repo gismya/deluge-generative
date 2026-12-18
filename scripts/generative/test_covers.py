@@ -487,6 +487,97 @@ class Events(Repo):
         )
 
 
+GENRES = "src/deluge/generative/core/genres/"
+
+
+class PlayedGenre(Repo):
+    """A kind whose text a genre's table fills (covers.PLAYED in BUILDERS: its variant sets, its name, its parts) is
+    built by the genre file the script plays, not by one genre's file for every script (#565)."""
+
+    def setUp(self):
+        super().setUp()
+        self.write(
+            "src/deluge/variants_page.cpp",
+            'TEST_EVENT("gen_sets set=%s", set.name);\n',
+        )
+        for genre in ("techno", "dub", "house"):
+            self.write(f"{GENRES}{genre}.cpp", "")
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.builders = {"gen_sets": (covers.PLAYED,)}
+
+    def script(self, *lines, covers_line="src/deluge/variants_page.cpp"):
+        self.write(
+            G + "perform_genre.txt",
+            f"# covers: {covers_line}\nstart_state\n"
+            + "".join(f"{line}\n" for line in lines)
+            + "expect event gen_sets set=drums\n",
+        )
+        return self.path("perform_genre.txt")
+
+    def missed(self, script):
+        return [f for _, _, f in covers.uncovered([script], self.repo, self.builders)]
+
+    def test_a_script_that_queues_a_genre_needs_that_genres_file_only(self):
+        # the menu walk its include makes (perform_pick_acid.txt) picks ACID: the queued genre plays all the same
+        self.write(G + "perform_pick.txt", "pick genre techno-acid\n")
+        script = self.script("next recipe genre house", "include perform_open.txt")
+        self.assertEqual(self.missed(script), [GENRES + "house.cpp"])
+
+    def test_a_script_that_names_no_genre_needs_the_default_genres_file(self):
+        self.assertEqual(self.missed(self.script()), [GENRES + "techno.cpp"])
+
+    def test_a_script_that_picks_genres_needs_theirs_and_the_defaults(self):
+        # GENRE opens on the default genre before the pick
+        script = self.script("pick genre dub", "pick genre techno-dub")
+        self.assertEqual(
+            self.missed(script), [GENRES + "dub.cpp", GENRES + "techno.cpp"]
+        )
+
+    def test_covering_the_played_genres_file_leaves_nothing_missed(self):
+        script = self.script(
+            "next recipe genre house",
+            covers_line=f"src/deluge/variants_page.cpp {GENRES}house.cpp",
+        )
+        self.assertEqual(self.missed(script), [])
+
+    def test_a_shared_builder_the_covers_lines_miss_is_still_listed(self):
+        # the played genre's file covered, the shared code that builds the text beside it not
+        self.write("src/deluge/picks_text.cpp", "")
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.builders = {"gen_sets": ("src/deluge/picks_text.*", covers.PLAYED)}
+        script = self.script(
+            "next recipe genre house",
+            covers_line=f"src/deluge/variants_page.cpp {GENRES}house.cpp",
+        )
+        self.assertEqual(self.missed(script), ["src/deluge/picks_text.cpp"])
+
+    def test_a_genre_menu_row_comes_from_the_picked_genres_file_whatever_plays(self):
+        # gen_genre_pick row=ACID: the row is the picked genre's label, from its table, though house plays
+        self.write("src/deluge/port.cpp", 'event("gen_genre_pick %s row=%s", g, r);\n')
+        self.write(
+            G + "perform_pick.txt",
+            "pick genre techno-acid\nexpect event gen_genre_pick techno-acid row=ACID\n",
+        )
+        subprocess.run(["git", "add", "-A"], cwd=self.repo, check=True)
+        self.builders = {
+            "gen_sets": (covers.PLAYED,),
+            "gen_genre_pick": (covers.PICKED,),
+        }
+        script = self.script(
+            "next recipe genre house",
+            "include perform_open.txt",
+            covers_line=f"src/deluge/variants_page.cpp src/deluge/port.cpp {GENRES}house.cpp",
+        )
+        self.assertEqual(self.missed(script), [GENRES + "techno.cpp"])
+
+    def test_a_sender_the_covers_lines_miss_is_still_listed(self):
+        script = self.script(
+            "next recipe genre house", covers_line=f"{GENRES}house.cpp"
+        )
+        self.assertEqual(self.missed(script), ["src/deluge/variants_page.cpp"])
+
+
 class BuilderGaps(Repo):
     """builder_gaps(): a %s sender kind with no BUILDERS entry, and a TEST_EVENT("%s") file no RELAYS entry names."""
 
@@ -722,6 +813,27 @@ class TheRepo(unittest.TestCase):
             ),
             missed,
         )
+
+    def test_a_script_missing_the_genre_it_plays_or_picks_fails(self):
+        # perform_house_variants.txt queues House (its variant sets' names) and walks GENRE to ACID (perform_open.txt's
+        # row=ACID): it needs house.cpp and techno.cpp, not Dub's file (#565)
+        name = "perform_house_variants.txt"
+        with open(os.path.join(HERE, name)) as fh:
+            text = fh.read()
+        house = "src/deluge/generative/core/genres/house.cpp"
+        techno = "src/deluge/generative/core/genres/techno.cpp"
+        self.assertNotIn("genres/dub.cpp", text)
+        self.assertEqual(covers.uncovered([os.path.join(HERE, name)]), [])
+        for gone, kind in ((house, "gen_variants"), (techno, "gen_genre_pick")):
+            with self.subTest(gone=gone), tempfile.TemporaryDirectory() as tmp:
+                # its includes beside it, as they hold the menu walk's pick genre lines
+                for own in covers.own_files(os.path.join(HERE, name), HERE):
+                    with open(os.path.join(HERE, own)) as src:
+                        copy = src.read()
+                    with open(os.path.join(tmp, own), "w") as fh:
+                        fh.write(text.replace(gone, "") if own == name else copy)
+                missed = covers.uncovered([os.path.join(tmp, name)])
+                self.assertIn((name, kind, gone), missed)
 
     def test_every_expect_starts_with_its_kind(self):
         self.assertEqual(covers.kindless(covers.all_scripts()), [])
