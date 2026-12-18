@@ -210,9 +210,7 @@ void MidiRoutingStore::clearForTest() {
 
 void MidiRoutingStore::resetForTest() {
 	if (!saveScheduled_) {
-		routing_.clear();
-		loaded_ = false;
-		dirty_ = false;
+		clearForTest(); // loaded: a routing saved on the card must not reach the next script (#599)
 	}
 }
 #endif
