@@ -73,7 +73,12 @@ check    is a capture whole? Takes the WAVs and the arguments they were captured
          pass), or is at full scale for 50 ms in a row (clipped flat or corrupt; a shorter run is a WARNING: the
          mix clips). A capture made with --end-after-drop or --end-at-bar takes the same flag, so the render ends
          as it did. Exit 1 if any WAV fails. Reads the newest generator_render under build/tests/ (or --render)
-         and warns if the Generator's source changed after it was built.
+         and warns if the Generator's source changed after it was built. Steps are where the firmware played
+         them: delugemu's dump loses frames the firmware rendered (a whole 128-frame ring when its copy falls a
+         ring behind, a few times a minute), so the capture runs early after each loss. A capture reads the
+         firmware's sample timer after each 100 ms step, keeps the losses in its WAV (a gDLs chunk) and moves each
+         step by those before it; a WAV without that record is checked on the nominal grid, and losses adding up to
+         a 16th are a WARNING (#568).
 
 Everything runs under icount (-icount shift=2,sleep=off -S): the VM only moves in run_until steps, every input goes in
 at a fixed virtual time through button() and every wait counts virtual time. pylib's wall-clock helpers (press,
@@ -96,6 +101,7 @@ import fcntl
 import glob
 import hashlib
 import itertools
+import json
 import math
 import os
 import re
@@ -110,6 +116,7 @@ import wave
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import arm_tools
 import deluge_probe
 import fat_image
 import golden_song
@@ -152,6 +159,10 @@ END_PAD = (17, 0)
 END_HOLD_MS = 800
 # How far past --seconds a capture may run for the audio its dump lags behind the virtual clock: a few blocks.
 TAIL_LIMIT_S = 1.0
+# Frames in the firmware's audio output ring, which delugemu's dump copies from.
+DUMP_RING = 128
+DUMP_LOSS_FRAMES = 64  # a step whose dump grew this much less than the firmware's sample timer lost audio
+LOST_WARN_STEPS = 1  # the dump's losses add up to a 16th: the WAV is that far off the firmware's grid, say so
 WINDOW_STEPS = 4  # a beat: a sounding step must have sound within it, so firmware latency can't fail a capture
 MAX_BARS = 10000  # the most generator_render --bars takes
 MAX_TEMPO = 999  # the fastest generator_render --tempo takes
@@ -254,9 +265,39 @@ def bar_runs(bars, bar_seconds):
 
 
 WavVerdict = collections.namedtuple("WavVerdict", "failures warnings checked")
+# The dump lost `frames` frames the firmware rendered (negative: it gained them) somewhere in the firmware's frames
+# [since, until), counted from the capture's first frame: the capture runs that many frames early after it.
+DumpLoss = collections.namedtuple("DumpLoss", "since until frames")
 
 
-def wav_failures(pcm, seconds, steps, step_seconds, quiet_bars=frozenset()):
+def dump_losses(rows, least=DUMP_LOSS_FRAMES):
+    """Where the dump grew less than the firmware's sample timer, as DumpLosses: `rows` are (dump frames, timer
+    frames) after each step, both counted from the capture's first frame, the first row (0, 0). Losses in steps in a
+    row are one. A change under `least` frames is the steps' edges, which move the two apart and back."""
+    lost, kept = [], 0
+    for (_, before), (dumped, timer) in itertools.pairwise(rows):
+        lead = timer - dumped
+        if abs(lead - kept) < least:
+            continue
+        if lost and lost[-1].until == before:
+            lost[-1] = lost[-1]._replace(
+                until=timer, frames=lost[-1].frames + lead - kept
+            )
+        else:
+            lost.append(DumpLoss(max(0, before - 2 * DUMP_RING), timer, lead - kept))
+        kept = lead
+    return lost
+
+
+def dump_lead(lost, frame):
+    """(least, most) frames the capture runs early at the firmware's `frame`, from `lost` (DumpLosses): a loss
+    before it counts in both, one whose span holds it in one of them."""
+    done = sum(loss.frames for loss in lost if loss.until <= frame)
+    maybe = sum(loss.frames for loss in lost if loss.since < frame < loss.until)
+    return done + min(0, maybe), done + max(0, maybe)
+
+
+def wav_failures(pcm, seconds, steps, step_seconds, quiet_bars=frozenset(), lost=()):
     """Whether S32LE stereo audio is a whole capture of `seconds`, as a WavVerdict:
     - failures: short; silent in the beat after a step of `steps` (the onsets of the harness render's notes in parts
       the capture didn't mute; step 0 starts at PLAY), with the last beats clipped to the capture's end; or a run of
@@ -278,13 +319,14 @@ def wav_failures(pcm, seconds, steps, step_seconds, quiet_bars=frozenset()):
     silent_bars = set()
     checked = quiet = 0
     for step in sorted(steps or ()):
-        start = int(step * step_frames)
+        least, most = dump_lead(lost or (), step * step_frames)
+        start = max(0, int(step * step_frames - most))
         if start + step_frames > limit:
             continue  # less than a 16th before the capture's end (or where it stopped short): latency would fail it
         if step // STEPS_PER_BAR in quiet_bars:
             quiet += 1
             continue
-        end = min(limit, int((step + WINDOW_STEPS) * step_frames))
+        end = min(limit, int((step + WINDOW_STEPS) * step_frames - least))
         chunk = samples[start * 2 : end * 2 : 11]
         rms = math.sqrt(sum(v * v for v in chunk) / max(1, len(chunk))) / 2**31
         checked += 1
@@ -294,6 +336,13 @@ def wav_failures(pcm, seconds, steps, step_seconds, quiet_bars=frozenset()):
         failures.append(
             f"silent in {len(silent_bars)} bar(s) where the harness has notes (bar 0 at PLAY): "
             + bar_runs(sorted(silent_bars), step_seconds * STEPS_PER_BAR)
+        )
+    total = sum(loss.frames for loss in lost or ())
+    if abs(total) >= LOST_WARN_STEPS * step_frames:
+        warnings.append(
+            f"delugemu's dump lost {total} frames the firmware rendered ({total / step_frames:.1f} steps; at "
+            + ", ".join(f"{loss.since / RATE:.1f} s" for loss in lost)
+            + "): the WAV runs that much early after them, and its steps were checked where the firmware played them"
         )
     if steps is not None and not checked:
         chunk = samples[: limit * 2 : 11]
@@ -995,6 +1044,8 @@ class Emu:
     """One delugemu run under icount. The VM moves only in run_to(); every input lands at a fixed virtual time. With
     `test_port`, the DIN MIDI port is bridged to UDP and .port is a deluge_probe.TestPort on it (an IcountLink)."""
 
+    watch = None  # called with the virtual time after each step, as a DumpWatch samples
+
     def __init__(
         self, args, elf, out, name, *, card=None, snapshot=True, test_port=False
     ):
@@ -1046,6 +1097,8 @@ class Emu:
         while self.t < ns:
             self.t = min(ns, self.t + STEP)
             self.s.run_until(self.t, timeout=600)
+            if self.watch:
+                self.watch(self.t)
             if each_step:
                 each_step(self.t)
 
@@ -1101,10 +1154,63 @@ class Emu:
     def dump_size(self):
         return os.path.getsize(self.dump) if os.path.exists(self.dump) else 0
 
+    def read_word(self, address):
+        """The unsigned 32-bit word of the firmware's RAM at `address`, read while the VM is stopped."""
+        return int(self.s.q.hmp(f"xp /1wx {address:#x}").split(":")[1].split()[0], 16)
+
     def audio(self, start, seconds):
         with open(self.dump, "rb") as fh:
             fh.seek(start)
             return fh.read(int(seconds * RATE) * FRAME)
+
+
+SAMPLE_TIMER = "AudioEngine::audioSampleTimer"
+
+
+def sample_timer_address(elf):
+    """(address, None) of the firmware's sample timer in `elf`, or (None, why not)."""
+    try:
+        done = subprocess.run(
+            [arm_tools.find("nm"), "-C", elf],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (FileNotFoundError, OSError) as error:
+        return None, str(error)
+    for symbol in arm_tools.parse_nm(done.stdout):
+        if symbol.name == SAMPLE_TIMER:
+            return symbol.address, None
+    return None, f"{elf} has no {SAMPLE_TIMER}"
+
+
+class DumpWatch:
+    """The rows dump_losses() reads, from an Emu: the dump's size and the firmware's sample timer (the word at
+    `address`, AudioEngine::audioSampleTimer: the frames it rendered) after each step from begin() to stop()."""
+
+    def __init__(self, emu, address):
+        self.emu, self.address = emu, address
+        self.rows = []
+
+    def begin(self, start):
+        """Start at the capture's first frame, `start` bytes into the dump."""
+        self.start, self.first = start, self.emu.read_word(self.address)
+        self.rows = [(0, 0)]
+        self.emu.watch = self.sample
+
+    def sample(self, _t):
+        self.rows.append(
+            (
+                (self.emu.dump_size() - self.start) // FRAME,
+                (self.emu.read_word(self.address) - self.first) % 2**32,
+            )
+        )
+
+    def stop(self):
+        self.emu.watch = None
+
+    def lost(self):
+        return dump_losses(self.rows)
 
 
 def stop_group(proc, grace_s=10):
@@ -1333,12 +1439,20 @@ def run_for_audio(emu, start, seconds, each_step=None):
 
 
 def check_perform_plays(
-    emu, seconds, check, mutes=(), check_silence=True, end_at=None, ends_at=None
+    emu,
+    seconds,
+    check,
+    mutes=(),
+    check_silence=True,
+    end_at=None,
+    ends_at=None,
+    watch=None,
 ):
     """PLAY, then `seconds` of Perform: sound all the way (unless not `check_silence`: a capture checks its audio by
     the harness's notes instead) and an OLED that keeps moving. Returns the rendered PCM. Each part in `mutes` is muted
     right after PLAY. `end_at`: seconds after PLAY to hold the End pad from; `ends_at`: seconds after PLAY where the
-    piece then ends, after which the OLED shows STOPPED and stays still."""
+    piece then ends, after which the OLED shows STOPPED and stays still. `watch`: a DumpWatch, begun where the PCM
+    starts and stopped once it's in."""
     check(
         "entered Perform on the SONG page (BACK and SONG lit, CLIP dark)",
         emu.led("BACK") and emu.led("SESSION_VIEW") and not emu.led("CLIP_VIEW"),
@@ -1348,6 +1462,8 @@ def check_perform_plays(
     # delugemu writes the dump unbuffered (rza1l_ssif.c fflushes each write), and the VM is stopped between
     # run_until steps, so the dump's size now is where the audio after PLAY starts.
     start = emu.dump_size()
+    if watch:
+        watch.begin(start)
     played = emu.t
     emu.button("PLAY", True)
     emu.wait(150)
@@ -1362,6 +1478,8 @@ def check_perform_plays(
         press_end(emu)
     emu.run_to(stop, each_step=step)
     tail = run_for_audio(emu, start, seconds, step)
+    if watch:
+        watch.stop()
     if tail:
         log(f"ran {tail} ms past --seconds for the audio the dump lagged behind")
     pcm = emu.audio(start, seconds)
@@ -1379,12 +1497,43 @@ def check_perform_plays(
     return pcm
 
 
-def write_wav(path, pcm):
+LOST_CHUNK = b"gDLs"  # a capture WAV's RIFF chunk after its audio: JSON, the dump's losses as [since, until, frames]
+
+
+def write_wav(path, pcm, lost=None):
+    """The capture's WAV, with `lost` (its dump's DumpLosses, None when they weren't read) in a LOST_CHUNK after the
+    audio: WAV readers skip a chunk they don't know, and Python's wave stops reading at the audio."""
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
         w.setsampwidth(4)
         w.setframerate(RATE)
         w.writeframes(pcm)
+    if lost is None:
+        return
+    body = json.dumps([list(loss) for loss in lost]).encode()
+    with open(path, "r+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.write(
+            LOST_CHUNK + struct.pack("<I", len(body)) + body + b"\0" * (len(body) % 2)
+        )
+        size = fh.tell()
+        fh.seek(4)
+        fh.write(struct.pack("<I", size - 8))
+
+
+def read_dump_lost(path):
+    """The DumpLosses a capture's WAV holds in its LOST_CHUNK, or None if it holds none."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    at = 12
+    while at + 8 <= len(data):
+        name, size = data[at : at + 4], struct.unpack("<I", data[at + 4 : at + 8])[0]
+        if name == LOST_CHUNK:
+            return [
+                DumpLoss(*loss) for loss in json.loads(data[at + 8 : at + 8 + size])
+            ]
+        at += 8 + size + size % 2
+    return None
 
 
 # -- commands ----------------------------------------------------------------
@@ -1689,6 +1838,13 @@ def capture_one(args, elf, mutes, harness=None, end=None):
     tag = capture_tag(wav)
     warnings = []
     writing = False
+    timer, why = sample_timer_address(elf)
+    if timer is None:
+        warnings.append(
+            f"can't read the firmware's sample timer ({why}): the dump's losses are unknown, so the steps were "
+            "checked on the nominal grid"
+        )
+    lost = None
     try:
         emu = boot(args, elf, out, tag, test_port=True)
         try:
@@ -1703,6 +1859,7 @@ def capture_one(args, elf, mutes, harness=None, end=None):
             entered = emu.t
             check_recipe_taken(emu)
             settle(emu, entered + RECIPE_SETTLE_S * SEC, "the entry's events")
+            watch = None if timer is None else DumpWatch(emu, timer)
             pcm = check_perform_plays(
                 emu,
                 args.seconds,
@@ -1711,11 +1868,13 @@ def capture_one(args, elf, mutes, harness=None, end=None):
                 check_silence=False,
                 end_at=None if end is None else end.seconds,
                 ends_at=None if end is None else end.ends_seconds,
+                watch=watch,
             )
+            lost = None if watch is None else watch.lost()
         finally:
             emu.close()
         writing = True
-        write_wav(wav, pcm)
+        write_wav(wav, pcm, lost)
     except BaseException:
         if os.path.exists(wav) and (writing or os.path.getsize(wav) == 0):
             os.remove(wav)  # half written, or the name capture_path claimed
@@ -1731,10 +1890,18 @@ def capture_one(args, elf, mutes, harness=None, end=None):
             active_steps(parts, set(mutes)),
             step_seconds,
             quiet_bars(args),
+            lost,
         )
     else:
         verdict = wav_failures(pcm, args.seconds, None, 1.0)
         warnings += audio_failures(pcm, args.seconds)
+    if lost:
+        log(
+            "delugemu's dump lost "
+            + ", ".join(
+                f"{loss.frames} frames by {loss.until / RATE:.1f} s" for loss in lost
+            )
+        )
     for warning in warnings + verdict.warnings:
         log("WARNING " + warning)
     for failure in verdict.failures:
@@ -1827,7 +1994,12 @@ def check_wavs(args):
     for path in args.wavs:
         try:
             verdict = wav_failures(
-                read_wav(path), args.seconds, steps, step_seconds, quiet_bars(args)
+                read_wav(path),
+                args.seconds,
+                steps,
+                step_seconds,
+                quiet_bars(args),
+                read_dump_lost(path),
             )
         except (OSError, EOFError, ValueError, wave.Error) as exc:
             verdict = WavVerdict([str(exc)], [], 0)
