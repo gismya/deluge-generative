@@ -1201,6 +1201,16 @@
     "STRING_FOR_CANT_FREEZE_ARP_KIT_ROW": "Can't freeze: arp plays a row outside the kit arp",
     "STRING_FOR_CANT_FREEZE_ARP_AUTOMATION": "Can't freeze: automation in the way",
     "STRING_FOR_CANT_FREEZE_ARP_FILL_NOTES": "Can't freeze: fill notes in the way",
-    "STRING_FOR_CANT_FREEZE_ARP_NO_NOTES": "Nothing to freeze"
+    "STRING_FOR_CANT_FREEZE_ARP_NO_NOTES": "Nothing to freeze",
+    "STRING_FOR_CONVERT_TO_MONO": "Convert to mono",
+    "STRING_FOR_MAKE_MONO_QMARK": "Make mono?",
+    "STRING_FOR_MAKE_MONO": "Make mono",
+    "STRING_FOR_ORIGINAL_FILE_KEPT": "Original kept",
+    "STRING_FOR_MIX_LEFT_AND_RIGHT": "Mix L+R",
+    "STRING_FOR_LEFT_CHANNEL": "Left",
+    "STRING_FOR_RIGHT_CHANNEL": "Right",
+    "STRING_FOR_CONVERTING": "Converting",
+    "STRING_FOR_CONVERTED_TO_MONO": "Converted to mono",
+    "STRING_FOR_STOP_PLAYBACK_FIRST": "Stop playback first"
   }
 }

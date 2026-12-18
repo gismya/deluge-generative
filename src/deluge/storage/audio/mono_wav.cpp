@@ -174,17 +174,16 @@ bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t
 	return builder.add(".WAV").fits();
 }
 
-bool pickMonoFilePath(char* out, size_t outSize, char const* sourcePath,
-                      bool (*isTaken)(char const* path, void* context), void* context) {
+PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path)) {
 	for (int32_t number = 1; number <= kMaxMonoFileNumber; number++) {
 		if (!makeMonoFilePath(out, outSize, sourcePath, number)) {
-			return false;
+			return PickResult::TOO_LONG;
 		}
-		if (!isTaken(out, context)) {
-			return true;
+		if (!isTaken(out)) {
+			return PickResult::PICKED;
 		}
 	}
-	return false;
+	return PickResult::ALL_TAKEN;
 }
 
 bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath) {

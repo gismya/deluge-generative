@@ -78,7 +78,9 @@ struct Format {
 	bool hasLoop = false;
 	uint32_t loopStart = 0;
 	uint32_t loopEnd = 0;
-	float midiNote = -1; ///< Below 0: none. Fractions are kept.
+	/// Below 0: none. Fractions are kept. Note 0 with no fraction is written, but the smpl chunk can't tell it from no
+	/// note, so it reads back as none.
+	float midiNote = -1;
 };
 
 /// The header writeHeader() writes is at most this long.
@@ -98,12 +100,65 @@ constexpr int32_t kMaxMonoFileNumber = 9999;
 /// that. False if it doesn't fit in out.
 bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number);
 
-/// Puts in out the first path makeMonoFilePath() makes that isTaken() says is free. False if none is.
-bool pickMonoFilePath(char* out, size_t outSize, char const* sourcePath,
-                      bool (*isTaken)(char const* path, void* context), void* context);
+/// What pickMonoFilePath() found.
+enum class PickResult : uint8_t {
+	PICKED,    ///< out holds a free name
+	TOO_LONG,  ///< The names don't fit in out
+	ALL_TAKEN, ///< Every name up to kMaxMonoFileNumber is taken
+};
+
+/// Puts in out the first path makeMonoFilePath() makes that isTaken() says is free.
+PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path));
 
 /// The channel name a mono copy of the recording at sourcePath gets in its new recording file name: the source's name
 /// without its extension and its recording number ("_003"), then "_MONO". False if it doesn't fit in out.
 bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath);
+
+/// Frames handled between two calls of forEachFrame()'s onYield
+constexpr uint32_t kFramesPerYield = 512;
+
+/// Counts frames done out of a total, and calls a callback with the percentage done each time it changes.
+class Progress {
+public:
+	using Callback = void (*)(int32_t percent);
+
+	Progress(Callback callback, uint64_t total) : callback_(callback), total_(total ? total : 1) {}
+
+	void advance(uint64_t amount) {
+		done_ += amount;
+		auto percent = static_cast<int32_t>(done_ * 100 / total_);
+		if (callback_ != nullptr && percent != lastPercent_) {
+			lastPercent_ = percent;
+			callback_(percent);
+		}
+	}
+
+private:
+	Callback callback_;
+	uint64_t total_;
+	uint64_t done_ = 0;
+	int32_t lastPercent_ = -1;
+};
+
+/// Calls onFrame(frame) for frames 0 to numFrames - 1, and onYield() before each block of kFramesPerYield frames but
+/// the first. Advances progress by every frame done, so after the last one it has counted all numFrames. Stops, and
+/// returns false, as soon as onFrame returns false.
+template <typename OnFrame, typename OnYield>
+bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame, OnYield onYield) {
+	uint32_t sinceProgress = 0;
+	for (uint32_t frame = 0; frame < numFrames; frame++) {
+		if (sinceProgress == kFramesPerYield) {
+			progress.advance(sinceProgress);
+			sinceProgress = 0;
+			onYield();
+		}
+		if (!onFrame(frame)) {
+			return false;
+		}
+		sinceProgress++;
+	}
+	progress.advance(sinceProgress);
+	return true;
+}
 
 } // namespace MonoWav

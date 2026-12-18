@@ -543,6 +543,31 @@ Here is a list of general improvements that have been made, ordered from newest 
   - Kit drum exports record drums that share a choke group together into one file, so they still choke each other in
     the exported audio. See the [Audio Export Documentation](/features/audio_export#choke-groups) for details.
 
+### 3.39 - Convert an Audio Clip's Sample to Mono <Badge text="c1.4" variant="tip" />
+
+- A stereo sample costs twice the card reading and memory of a mono one. An audio clip whose sample is stereo (a
+  recording made with a stereo input, say) can now be converted to mono on the Deluge.
+  - In the `Audio Clip Sound Menu` (Press :key[Select]), select `ACTIONS` and then `CONVERT TO MONO (MONO)`. The item
+    is only there when the clip's sample is stereo.
+  - Pick how the two channels become one:
+    - `AUTO`: keeps the left channel if the right one is (nearly) silent, the right one if the left one is, and
+      otherwise mixes them. This is the default each time.
+    - `MIX L+R`: the average of both channels.
+    - `LEFT` / `RIGHT`: keeps only that channel.
+  - Press :key[Select], then confirm with `OK`. The conversion shows its progress while the audio engine keeps
+    running.
+- The original file is kept. The mono copy is written next to it as `<NAME>_MONO.WAV` (then `<NAME>_MONO2.WAV` and so
+  on), 16-bit if the original was 16-bit and 24-bit otherwise, keeping its loop points and MIDI note.
+  - For a recording in a song that hasn't been saved yet, the mono copy is a new recording too: saving the song keeps
+    it, leaving the song without saving discards it. The stereo take is not kept: nothing in the song uses it any
+    more, and saving the song moves only the mono copy into the song's clips folder. The stereo one stays behind in
+    `SAMPLES/CLIPS/TEMP/`, where the file browser doesn't show it, so the confirmation doesn't say `Original kept`
+    for it.
+- Everything in the song that used the original file switches to the mono copy, keeping its start and end markers:
+  every audio clip, and every synth and kit row playing that file. Other songs are not changed.
+- The conversion can't be undone (the original file is still on the card), so it clears the undo history.
+- It's refused while playback runs (`Stop playback first`) or while anything records (`Recording in progress`).
+
 ## 4. New Features Added
 
 Here is a list of features that have been added to the firmware as a list, grouped by category:

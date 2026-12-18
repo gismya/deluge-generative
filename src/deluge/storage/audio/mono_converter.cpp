@@ -18,6 +18,8 @@
 #include "storage/audio/mono_converter.h"
 #include "drivers/pic/pic.h"
 #include "gui/ui_timer_manager.h"
+#include "hid/display/display.h"
+#include "hid/display/oled.h"
 #include "memory/general_memory_allocator.h"
 #include "model/sample/sample.h"
 #include "model/song/song.h"
@@ -28,6 +30,7 @@
 #include <cstring>
 
 extern "C" {
+#include "RZA1/oled/oled_low_level.h"
 #include "fatfs/ff.h"
 }
 
@@ -35,43 +38,25 @@ namespace MonoConverter {
 
 namespace {
 
-/// Frames handled between yields to the audio routine
-constexpr uint32_t kFramesPerYield = 512;
-
 /// Bytes the output is written in
 constexpr size_t kWriteBufferSize = 32768;
 
-constexpr uint64_t kLengthUnknown = 0x8FFFFFFFFFFFFFFF; // What the sample recorder sets until it knows
+using MonoWav::Progress;
 
+/// Lets the audio, the timers and the display (the loading animation) run, as loading a song does
 void yieldToAudio() {
 	AudioEngine::routineWithClusterLoading();
 	uiTimerManager.routine();
+	if (display->haveOLED()) {
+		deluge::hid::display::OLED::sendMainImage();
+		oledRoutine();
+	}
 	PIC::flush();
 }
 
 uint32_t absValue(int32_t value) {
 	return (value < 0) ? 0u - static_cast<uint32_t>(value) : static_cast<uint32_t>(value);
 }
-
-class Progress {
-public:
-	Progress(ProgressCallback callback, uint64_t total) : callback_(callback), total_(total ? total : 1) {}
-
-	void advance(uint64_t amount) {
-		done_ += amount;
-		int32_t percent = static_cast<int32_t>(done_ * 100 / total_);
-		if (callback_ != nullptr && percent != lastPercent_) {
-			lastPercent_ = percent;
-			callback_(percent);
-		}
-	}
-
-private:
-	ProgressCallback callback_;
-	uint64_t total_;
-	uint64_t done_ = 0;
-	int32_t lastPercent_ = -1;
-};
 
 /// Reads a stereo Sample's frames, in order, from its clusters, which the cluster loader has already converted to
 /// native PCM. Holds a reason on the cluster it reads and the one after, so the cluster loader has copied the next
@@ -229,22 +214,23 @@ Error analyseForAuto(Sample& source, MonoMode& mode, Progress& progress) {
 
 	uint64_t sumLeft = 0;
 	uint64_t sumRight = 0;
-	uint32_t numFrames = source.lengthInSamples;
-	for (uint32_t frame = 0; frame < numFrames; frame++) {
-		if (!(frame % kFramesPerYield) && frame) {
-			progress.advance(kFramesPerYield);
-			yieldToAudio();
-		}
-		int32_t left;
-		int32_t right;
-		error = reader.read(left, right);
-		if (error != Error::NONE) {
-			return error;
-		}
-		sumLeft += absValue(left);
-		sumRight += absValue(right);
+	MonoWav::forEachFrame(
+	    source.lengthInSamples, progress,
+	    [&](uint32_t) {
+		    int32_t left;
+		    int32_t right;
+		    error = reader.read(left, right);
+		    if (error != Error::NONE) {
+			    return false;
+		    }
+		    sumLeft += absValue(left);
+		    sumRight += absValue(right);
+		    return true;
+	    },
+	    yieldToAudio);
+	if (error != Error::NONE) {
+		return error;
 	}
-	progress.advance(numFrames % kFramesPerYield);
 
 	mode = MonoWav::resolveAutoMode(sumLeft, sumRight);
 	return Error::NONE;
@@ -266,17 +252,18 @@ MonoWav::Format outputFormat(Sample const& source) {
 }
 
 /// Whether a file at this path exists on the card or as an AudioFile in memory
-bool isPathTaken(char const* path, void*) {
+bool isPathTaken(char const* path) {
 	bool foundExact = false;
 	audioFileManager.audioFiles.search(path, GREATER_OR_EQUAL, &foundExact);
 	return foundExact || StorageManager::fileExists(path);
 }
 
 /// Where the new file goes. Sets recordingNumber once it has taken a new recording's number, else leaves it.
-Error choosePaths(Sample& source, String& filePath, String& tempFilePath, int32_t& recordingNumber, bool& isRecording) {
-	isRecording = !source.tempFilePathForRecording.isEmpty();
+Error choosePaths(Sample& source, String& filePath, String& tempFilePath, int32_t& recordingNumber,
+                  bool& isUnsavedRecording) {
+	isUnsavedRecording = !source.tempFilePathForRecording.isEmpty();
 
-	if (isRecording) {
+	if (isUnsavedRecording) {
 		char channelName[64];
 		if (!MonoWav::makeRecordingChannelName(channelName, sizeof(channelName), source.filePath.get())) {
 			strcpy(channelName, "MONO");
@@ -298,10 +285,15 @@ Error choosePaths(Sample& source, String& filePath, String& tempFilePath, int32_
 		return error;
 	}
 	char path[256];
-	if (!MonoWav::pickMonoFilePath(path, sizeof(path), source.filePath.get(), isPathTaken, nullptr)) {
-		return Error::FILE_ALREADY_EXISTS;
+	switch (MonoWav::pickMonoFilePath(path, sizeof(path), source.filePath.get(), isPathTaken)) {
+	case MonoWav::PickResult::PICKED:
+		return filePath.set(path);
+	case MonoWav::PickResult::TOO_LONG:
+		return Error::POS_PAST_STRING;
+	case MonoWav::PickResult::ALL_TAKEN:
+		break;
 	}
-	return filePath.set(path);
+	return Error::FILE_ALREADY_EXISTS;
 }
 
 /// Whether the card has room for numBytes more, as far as FatFS knows
@@ -350,23 +342,26 @@ Error writeMonoFile(Sample& source, MonoMode mode, char const* path, bool mayOve
 		memcpy(writer.reserve(headerSize), header, headerSize); // Can't fail: the buffer is empty
 
 		int32_t byteDepth = format.byteDepth;
-		for (uint32_t frame = 0; frame < format.numFrames; frame++) {
-			if (!(frame % kFramesPerYield) && frame) {
-				progress.advance(kFramesPerYield);
-				yieldToAudio();
-			}
-			int32_t left;
-			int32_t right;
-			error = reader.read(left, right);
-			if (error != Error::NONE) {
-				goto closeFile;
-			}
-			uint8_t* out = writer.reserve(byteDepth);
-			if (out == nullptr) {
-				error = writer.error();
-				goto closeFile;
-			}
-			MonoWav::writeSample(out, MonoWav::downmix(left, right, mode), byteDepth);
+		MonoWav::forEachFrame(
+		    format.numFrames, progress,
+		    [&](uint32_t) {
+			    int32_t left;
+			    int32_t right;
+			    error = reader.read(left, right);
+			    if (error != Error::NONE) {
+				    return false;
+			    }
+			    uint8_t* out = writer.reserve(byteDepth);
+			    if (out == nullptr) {
+				    error = writer.error();
+				    return false;
+			    }
+			    MonoWav::writeSample(out, MonoWav::downmix(left, right, mode), byteDepth);
+			    return true;
+		    },
+		    yieldToAudio);
+		if (error != Error::NONE) {
+			goto closeFile;
 		}
 		if (MonoWav::dataPaddingBytes(format)) {
 			uint8_t* out = writer.reserve(1);
@@ -377,7 +372,6 @@ Error writeMonoFile(Sample& source, MonoMode mode, char const* path, bool mayOve
 			*out = 0;
 		}
 		error = writer.flush();
-		progress.advance(format.numFrames % kFramesPerYield);
 	}
 
 closeFile:
@@ -410,16 +404,16 @@ Error convertHeld(Sample& source, MonoMode mode, Result& result, ProgressCallbac
 	String filePath;
 	String tempFilePath;
 	int32_t recordingNumber = -1;
-	bool isRecording = false;
-	Error error = choosePaths(source, filePath, tempFilePath, recordingNumber, isRecording);
+	bool isUnsavedRecording = false;
+	Error error = choosePaths(source, filePath, tempFilePath, recordingNumber, isUnsavedRecording);
 	if (error != Error::NONE) {
 		goto giveBackRecordingNumber;
 	}
 
 	{
-		char const* writePath = isRecording ? tempFilePath.get() : filePath.get();
+		char const* writePath = isUnsavedRecording ? tempFilePath.get() : filePath.get();
 		FilePointer filePointer{};
-		error = writeMonoFile(source, mode, writePath, isRecording, progress, filePointer);
+		error = writeMonoFile(source, mode, writePath, isUnsavedRecording, progress, filePointer);
 
 		Sample* newSample = nullptr;
 		if (error == Error::NONE) {
@@ -438,7 +432,7 @@ Error convertHeld(Sample& source, MonoMode mode, Result& result, ProgressCallbac
 		}
 
 		newSample->addReason(); // The caller's. Nothing could steal it since it was loaded.
-		if (isRecording) {
+		if (isUnsavedRecording) {
 			newSample->tempFilePathForRecording.set(&tempFilePath);
 		}
 		result.sample = newSample;
@@ -462,7 +456,8 @@ giveBackRecordingNumber:
 
 bool isConvertible(Sample const* sample) {
 	return sample != nullptr && sample->numChannels == 2 && !sample->unloadable && sample->byteDepth >= 1
-	       && sample->byteDepth <= 4 && sample->lengthInSamples > 0 && sample->audioDataLengthBytes != kLengthUnknown;
+	       && sample->byteDepth <= 4 && sample->lengthInSamples > 0
+	       && sample->audioDataLengthBytes != Sample::kLengthUnknown;
 }
 
 Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress) {
