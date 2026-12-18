@@ -306,7 +306,7 @@ constexpr Variant kBuildVariants[] = {
 
 constexpr VariantSet kBuildSet{.name = "build", .oledName = "BUILD", .variants = kBuildVariants};
 
-/// The parent's sets (BUILD), which Dub techno inherits.
+/// The parent's sets (BUILD), which every subgenre lists.
 constexpr VariantSet kParentSets[] = {kBuildSet};
 
 /// The parent: never played, so it carries no version (spec §4.4). Its name is the group's in the GENRE menu and the
@@ -907,17 +907,61 @@ constexpr DropOutEntry kDubDropOuts[] = {{.mask = kStabOnly, .bars = 2, .weight 
 
 constexpr Scale kDubScales[] = {Scale::Minor, Scale::Dorian};
 
+// ---- Dub techno's round-2 candidates (#120 round 2): sets the owner picks from by ear, then the picked variant
+// becomes the table and the sets come out ----
+
+/// The Sub's octave drop (round 1's DQ3, the owner's idea): as written, a note now and then an octave down; double, the
+/// dropped note with the root over it, struck together, so the drop has punch and stays audible; or no drop, every note
+/// on the root. Live: the Loop reads its draws at each roll and mutation, and the doubling on each step.
+constexpr Variant kSubVariants[] = {
+    {.name = "drop", .oledName = "DROP"},
+    {.name = "double",
+     .oledName = "DOUBLE",
+     .apply = [](ResolvedGenre& resolved) { resolved.parts[kBassPart].loop.doubleOctaveDown = true; }},
+    {.name = "nodrop",
+     .oledName = "NO DROP",
+     .apply = [](ResolvedGenre& resolved) { resolved.parts[kBassPart].loop.draws.octaveDown = 0; }},
+};
+
+/// i–iv and back: the home pull brings iv home.
+constexpr ChordMove kDubMoves[] = {{kI, kIV, 30}};
+/// The walk only from Complexity 35, over the default (round 1's DQ2, the owner's idea): under it, the one chord.
+constexpr int16_t kDubWalkFrom = macroPoints(35);
+constexpr ChordGraph kDubWalk8{.homePull = 30, .moves = kDubMoves, .barsPerChord = 8, .walkFrom = kDubWalkFrom};
+constexpr ChordGraph kDubWalk4{.homePull = 30, .moves = kDubMoves, .barsPerChord = 4, .walkFrom = kDubWalkFrom};
+
+/// The chords: one chord throughout as written, or from Complexity 35 a slow i–iv walk, 8 or 4 bars a chord. Not live:
+/// a graph swapped mid-piece would land off its harmonic rhythm.
+constexpr Variant kWalkVariants[] = {
+    {.name = "one", .oledName = "ONE"},
+    {.name = "walk8",
+     .oledName = "WALK 8",
+     .apply = [](ResolvedGenre& resolved) { resolved.genre.harmony.graph = &kDubWalk8; }},
+    {.name = "walk4",
+     .oledName = "WALK 4",
+     .apply = [](ResolvedGenre& resolved) { resolved.genre.harmony.graph = &kDubWalk4; }},
+};
+
+/// BUILD, then the candidates after it, so a seed keeps the BUILD pick it had before them.
+constexpr VariantSet kDubSets[] = {
+    kBuildSet,
+    {.name = "sub", .oledName = "SUB", .variants = kSubVariants, .live = true},
+    {.name = "walk", .oledName = "WALK", .variants = kWalkVariants},
+};
+
 constexpr Genre kTechnoDub = [] {
 	Genre genre = subgenreOf(kTechnoParent);
 	genre.name = "techno-dub";
 	genre.oledName = "DUB TECHNO";
 	genre.shortName = "DUB";
-	genre.version = 7; // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
+	genre.version = 8; // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
 	genre.facts.tempoLowBpm = 115;
 	genre.facts.tempoHighBpm = 125;
 	genre.facts.scales = kDubScales;
 	genre.parts = kDubParts;
-	// No Chord graph: the home chord throughout, always with a 7th, and a 9th as Complexity rises (spec §7.4).
+	genre.variantSets = kDubSets;
+	// No Chord graph: the home chord throughout, always with a 7th, and a 9th as Complexity rises (spec §7.4). The walk
+	// set's trial variants give it one.
 	genre.harmony = {.extensionFloor = 1, .extensionCeiling = 2};
 	genre.palette = &technoDubPalette;
 	// The breakdown is the Stab and the Pad over the rim.
@@ -1074,8 +1118,23 @@ constexpr ChordGraph kDetroitGraph{
     .barsPerChord = 2,
 };
 
-/// The hat style, as Acid techno's, and the Build's shape.
-constexpr VariantSet kDetroitSets[] = {kDrumSet, kBuildSet};
+/// How long the Drop's lift lasts, so how long the Motif plays (#120 round 2, a candidate the owner picks from by ear):
+/// one phrase as written, the Motif's 8 bars, or two, 16 bars, the lift decaying half as fast. Not live: the Arc reads
+/// it ahead.
+constexpr Variant kLiftVariants[] = {
+    {.name = "short", .oledName = "8 BARS"},
+    {.name = "long",
+     .oledName = "16 BARS",
+     .apply = [](ResolvedGenre& resolved) { resolved.genre.arc.dropDecayPhrases = 2; }},
+};
+
+/// The hat style, as Acid techno's, and the Build's shape; then the round-2 candidate after them, so a seed keeps its
+/// picks.
+constexpr VariantSet kDetroitSets[] = {
+    kDrumSet,
+    kBuildSet,
+    {.name = "lift", .oledName = "LIFT", .variants = kLiftVariants},
+};
 
 constexpr Scale kDetroitScales[] = {Scale::Minor, Scale::Dorian};
 
@@ -1084,7 +1143,7 @@ constexpr Genre kTechnoDetroit = [] {
 	genre.name = "techno-detroit";
 	genre.oledName = "DETROIT TECHNO";
 	genre.shortName = "DETROIT";
-	genre.version = 7; // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
+	genre.version = 8; // a retune that changes its event stream raises it by one (spec 4.4, 21.2)
 	genre.facts.tempoLowBpm = 125;
 	genre.facts.tempoHighBpm = 135;
 	genre.facts.scales = kDetroitScales;

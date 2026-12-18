@@ -16,7 +16,8 @@
  */
 
 // Techno's variant sets (variant ideas 1, #531, ADR 0008): DRUMS on Acid and Detroit techno, ACID, Melodic techno's
-// ARP, and the parent's BUILD on every subgenre. Their names, weights and shares, and what each variant plays.
+// ARP, and the parent's BUILD on every subgenre; and #120 round 2's candidates, Dub techno's SUB and WALK and Detroit
+// techno's LIFT. Their names, weights and shares, and what each variant plays.
 
 #include "core_walk.h"
 #include "generative/core/variants.h"
@@ -37,7 +38,9 @@ namespace {
 
 constexpr int32_t kDrumsPart = 0;
 constexpr int32_t kBassPart = 1;
-constexpr int32_t kArpPart = 3; // Melodic techno's
+constexpr int32_t kArpPart = 3;   // Melodic techno's
+constexpr int32_t kStabPart = 2;  // Dub techno's
+constexpr int32_t kMotifPart = 4; // Detroit techno's
 
 /// Each subgenre's sets: their stable and OLED names, then each variant's stable name.
 std::vector<std::vector<std::string>> setNames(const Genre& genre) {
@@ -142,18 +145,20 @@ BuildSteps buildSteps(const Walked& walked) {
 // clang-format off
 describe techno_variants("Techno's variant sets", $ {
 	context("the data (variant ideas 1, ADR 0008)", _ {
-		it("lists DRUMS, ACID and BUILD on Acid techno, DRUMS and BUILD on Detroit, ARP and BUILD on Melodic, BUILD on Dub", _ {
+		it("lists DRUMS, ACID and BUILD on Acid techno, DRUMS, BUILD and LIFT on Detroit, ARP and BUILD on Melodic, BUILD, SUB and WALK on Dub", _ {
 			const std::vector<std::string> drums{"drums", "DRUMS", "offbeat", "running", "pump", "tribal"};
 			const std::vector<std::string> build{"build", "BUILD", "roll", "long", "noroll", "hard"};
 			expect(setNames(genres::technoAcid) == std::vector<std::vector<std::string>>{
 			    drums, {"acid", "ACID", "classic", "talking", "hypnotic"}, build}).to_be_true();
-			expect(setNames(genres::technoDetroit) == std::vector<std::vector<std::string>>{drums, build}).to_be_true();
+			expect(setNames(genres::technoDetroit) == std::vector<std::vector<std::string>>{
+			    drums, build, {"lift", "LIFT", "short", "long"}}).to_be_true();
 			expect(setNames(genres::technoMelodic) == std::vector<std::vector<std::string>>{
 			    {"arp", "ARP", "rising", "pulse", "down", "sparse"}, build}).to_be_true();
-			expect(setNames(genres::technoDub) == std::vector<std::vector<std::string>>{build}).to_be_true();
+			expect(setNames(genres::technoDub) == std::vector<std::vector<std::string>>{
+			    build, {"sub", "SUB", "drop", "double", "nodrop"}, {"walk", "WALK", "one", "walk8", "walk4"}}).to_be_true();
 		});
 
-		it("weights them as the owner marked them, the genre as written first, the Build not live and the rest live", _ {
+		it("weights them as the owner marked them, the genre as written first, the Build, the walk and the lift not live", _ {
 			auto weights = [](const VariantSet& set) {
 				std::vector<int32_t> out;
 				for (const Variant& variant : set.variants) {
@@ -165,10 +170,11 @@ describe techno_variants("Techno's variant sets", $ {
 				for (const VariantSet& set : genre->variantSets) {
 					expect(set.variants[0].apply == nullptr).to_be_true();
 					expect(set.changeAt == ChangeAt::Never).to_be_true();
-					expect(set.live).to_equal(std::string(set.name) != "build");
+					const std::string name = set.name;
+					expect(set.live).to_equal(name != "build" && name != "walk" && name != "lift");
 				}
 				// The parent's BUILD, one table for every subgenre.
-				const VariantSet& build = genre->variantSets.back();
+				const VariantSet& build = genre->variantSets[findVariantSet(*genre, "build")];
 				expect(build.variants.data() == genres::technoDub.variantSets[0].variants.data()).to_be_true();
 				expect(weights(build)).to_equal(std::vector<int32_t>{3, 1, 2, 2});
 			}
@@ -176,6 +182,10 @@ describe techno_variants("Techno's variant sets", $ {
 			expect(weights(genres::technoDetroit.variantSets[0])).to_equal(std::vector<int32_t>{2, 2, 2, 1});
 			expect(weights(genres::technoAcid.variantSets[1])).to_equal(std::vector<int32_t>{3, 2, 2});
 			expect(weights(genres::technoMelodic.variantSets[0])).to_equal(std::vector<int32_t>{3, 3, 2, 2});
+			// The round-2 candidates, evenly, until the owner picks (#120).
+			expect(weights(genres::technoDub.variantSets[1])).to_equal(std::vector<int32_t>{1, 1, 1});
+			expect(weights(genres::technoDub.variantSets[2])).to_equal(std::vector<int32_t>{1, 1, 1});
+			expect(weights(genres::technoDetroit.variantSets[2])).to_equal(std::vector<int32_t>{1, 1});
 		});
 
 		it("lands each variant at its weight's share of 1,000 new Recipes, within 5 points", _ {
@@ -359,6 +369,140 @@ describe techno_variants("Techno's variant sets", $ {
 				return static_cast<double>(notes) / static_cast<double>(bars.size());
 			};
 			expect(perBar("arp=sparse")).to_be_less_than(0.8 * perBar("arp=rising"));
+		});
+	});
+
+	context("SUB, the Sub's octave drop (Dub techno, a #120 round-2 candidate)", _ {
+		/// Dub's Sub note-ons over seeds 1–4 at Complexity 50, where it drops most, grouped by the tick they start on.
+		auto subChords = [](const char* fix) {
+			std::vector<std::vector<int32_t>> out;
+			for (uint32_t seed = 1; seed <= 4; seed++) {
+				Recipe recipe = with(genres::technoDub, {fix}, seed);
+				recipe.macros.set(Macro::Complexity, macroPoints(50));
+				const Walked walked = walk(recipe, seed, 96 * kStepsPerBar, {}, true);
+				std::map<int32_t, std::vector<int32_t>> byTick;
+				for (const Event& e : walked.noteOns) {
+					if (e.part == kBassPart) {
+						byTick[e.tick].push_back(e.pitch - recipe.keyRoot);
+					}
+				}
+				for (auto& [tick, pitches] : byTick) {
+					std::sort(pitches.begin(), pitches.end());
+					out.push_back(pitches);
+				}
+			}
+			return out;
+		};
+		/// The lowest root the Sub plays as written: its dropped notes.
+		auto lowest = [](const std::vector<std::vector<int32_t>>& chords) {
+			int32_t low = INT32_MAX;
+			for (const std::vector<int32_t>& pitches : chords) {
+				low = std::min(low, pitches.front());
+			}
+			return low;
+		};
+
+		it("doubles each dropped note with the root an octave over it, struck together, and nothing else", _ {
+			const auto drop = subChords("sub=drop");
+			const auto doubled = subChords("sub=double");
+			const int32_t low = lowest(drop);
+			int32_t drops = 0;
+			for (const std::vector<int32_t>& pitches : drop) {
+				expect(pitches.size()).to_equal(size_t{1}); // one note at a time, as written
+				drops += pitches.front() == low ? 1 : 0;
+			}
+			expect(drops).to_be_greater_than(20);
+			expect(doubled.size()).to_equal(drop.size()); // the same onsets
+			int32_t pairs = 0;
+			for (size_t i = 0; i < doubled.size(); i++) {
+				if (drop[i].front() == low) {
+					expect(doubled[i] == std::vector<int32_t>{low, low + 12}).to_be_true();
+					pairs++;
+				}
+				else {
+					expect(doubled[i] == drop[i]).to_be_true();
+				}
+			}
+			expect(pairs).to_equal(drops);
+		});
+
+		it("never drops with nodrop: every note on the root the line plays as written", _ {
+			const auto drop = subChords("sub=drop");
+			const int32_t low = lowest(drop);
+			for (const std::vector<int32_t>& pitches : subChords("sub=nodrop")) {
+				expect(pitches.size()).to_equal(size_t{1});
+				expect(pitches.front()).to_equal(low + 12);
+			}
+		});
+	});
+
+	context("WALK, a slow i–iv walk from Complexity 35 (Dub techno, a #120 round-2 candidate)", _ {
+		/// Dub in Minor at `complexity`, the roll Build so every Section starts on an 8-bar line.
+		auto dubAt = [](const char* fix, uint32_t seed, int32_t complexity) {
+			Recipe recipe = with(genres::technoDub, {fix, "build=roll"}, seed);
+			recipe.scale = Scale::Minor;
+			recipe.macros.set(Macro::Complexity, macroPoints(complexity));
+			return walk(recipe, seed, 128 * kStepsPerBar, {}, true);
+		};
+
+		it("plays the one chord under Complexity 35: the same notes as one", _ {
+			for (const char* fix : {"walk=walk8", "walk=walk4"}) {
+				for (uint32_t seed = 1; seed <= 3; seed++) {
+					const Walked one = dubAt("walk=one", seed, 30);
+					const Walked walking = dubAt(fix, seed, 30);
+					expect(walking.changes().empty()).to_be_true();
+					expect(walking.noteOns.size()).to_equal(one.noteOns.size());
+					expect(std::equal(one.noteOns.begin(), one.noteOns.end(), walking.noteOns.begin())).to_be_true();
+				}
+			}
+		});
+
+		it("walks i–iv and back from Complexity 35, a chord every 8 bars with walk8 and every 4 with walk4", _ {
+			for (const auto& [fix, bars] : {std::pair{"walk=walk8", 8}, std::pair{"walk=walk4", 4}}) {
+				int32_t changes = 0;
+				for (uint32_t seed = 1; seed <= 3; seed++) {
+					const Walked walked = dubAt(fix, seed, 40);
+					for (int32_t n : walked.changes()) {
+						expect(n % (bars * kStepsPerBar)).to_equal(0);
+						changes++;
+					}
+					for (const Walked::Step& step : walked.steps) {
+						expect(step.chord == kI || step.chord == kIV).to_be_true();
+					}
+				}
+				expect(changes).to_be_greater_than(10);
+			}
+			for (uint32_t seed = 1; seed <= 3; seed++) {
+				expect(dubAt("walk=one", seed, 40).changes().empty()).to_be_true();
+			}
+		});
+	});
+
+	context("LIFT, how long the Drop lifts (Detroit techno, a #120 round-2 candidate)", _ {
+		it("plays the Motif through the Drop's first phrase with short and its first two with long, then stops", _ {
+			for (const auto& [fix, bars] : {std::pair{"lift=short", 8}, std::pair{"lift=long", 16}}) {
+				int32_t drops = 0;
+				for (uint32_t seed = 1; seed <= 6; seed++) {
+					Recipe recipe = with(genres::technoDetroit, {fix}, seed);
+					recipe.macros.set(Macro::Motion, macroPoints(25));
+					const Walked walked = walk(recipe, seed, 200 * kStepsPerBar, {}, true);
+					std::set<int32_t> motifBars;
+					for (const Event& e : walked.noteOns) {
+						motifBars.insert(e.part == kMotifPart ? stepOf(e) / kStepsPerBar : -1);
+					}
+					for (size_t n = 0; n < walked.steps.size(); n++) {
+						const int32_t bar = static_cast<int32_t>(n) / kStepsPerBar;
+						if (!walked.steps[n].drop || (bar + 24) * kStepsPerBar > static_cast<int32_t>(walked.steps.size())) {
+							continue;
+						}
+						drops++;
+						for (int32_t k = 0; k < 24; k++) {
+							expect(motifBars.contains(bar + k)).to_equal(k < bars);
+						}
+					}
+				}
+				expect(drops).to_be_greater_than(5);
+			}
 		});
 	});
 

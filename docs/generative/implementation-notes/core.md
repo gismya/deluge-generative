@@ -332,6 +332,11 @@ otherwise.
 - Trap: a set appended to a genre is drawn by every spec's `newRecipe()` and `movingRecipe()`, so a genre spec of
   the drums or the Break starts measuring a random variant: House's variants-2 sets broke eight house_spec cases until
   `beforeV2()` pinned the new sets to variant 0 everywhere in it (variants-2 build).
+- A trial set for a listening round (#120 round 2's Dub `sub`/`walk`, Detroit `lift`) goes after the genre's sets:
+  each set's draw is keyed on its own index, so a seed keeps its earlier picks, key and tempo, and the session's
+  clips match the pieces before it. With its first variant as written the golden and `kPinned` play the same stream
+  (both pin every set to variant 0): only the golden's version line moves. Pin the trial sets in the genre's own spec
+  recipes (`dubRecipe()`, `detroitRecipe()`), or a random trial variant breaks what they measure.
 - Trap: a Build ramps from wherever the Section before it left the macros (`Arc::buildFrom_`), so a Break variant that
   moves the Break's Density offset (House's and Psytrance's `lead` Breaks, +6) also moves the next Build's first bars.
 - Trap: the test port's picks text (`gen_variants_landed`, `gen_pending_variants`) grows with a genre's set count and

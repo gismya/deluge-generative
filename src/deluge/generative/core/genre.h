@@ -349,6 +349,9 @@ struct LoopSpec {
 	/// note lasts to the new one's end (spec §5.2, §8.6). A rest, a Section line, a slide, an accent or a mute change
 	/// ends a tie.
 	uint16_t tieChance = 0;
+	/// When set, a note its octave-down draw took an octave under the line also plays the line's own octave over it,
+	/// struck together (spec §5.2; Dub techno's `sub=double`, a round-2 candidate, #120).
+	bool doubleOctaveDown = false;
 };
 
 /// How a Sustain part holds its voicing (spec §5.2, §8.1).
