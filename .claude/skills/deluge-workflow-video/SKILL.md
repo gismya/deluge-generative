@@ -72,9 +72,9 @@ recorder.
 
 ## 4. Publish
 
-Attach each MP4 to the PR under a **Workflow videos** section, one line each saying what it shows:
-`gh pr edit <n> --body-file BODY --attach 'NAME.mp4#what it shows'` (a `![...](NAME.mp4)` in BODY becomes the
-uploaded video). Keep the scenario scripts beside the other test material for the change, so a reviewer can rerun them.
+Attach each MP4 to the PR under a **Workflow videos** section, each after a line saying what it shows:
+`gh pr edit <n> --body-file BODY --attach NAME.mp4` (a `![](NAME.mp4)` in BODY becomes the uploaded video player). A
+video takes no alt text: `NAME.mp4#...` fails with "cannot set alt text on video". Keep the scenario scripts beside the other test material for the change, so a reviewer can rerun them.
 
 ## When the panel changes
 
