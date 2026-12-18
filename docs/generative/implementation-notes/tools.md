@@ -41,6 +41,14 @@ otherwise.
   its check either way (a Riser's doesn't, above): a pack pick quietly plays its fallback chain's factory preset. To hear a pack preset, pass `--card` a copy
   of the image with pack/ put on it: `test_port_emu.apply_overlay(copy, folder)` with a folder holding only a
   `card.txt` of `copy pack -> /`.
+- delugemu's SSIF dump loses frames the firmware rendered: `rza1l_ssif_copy_to()` resyncs to the play head when
+  its copy falls a whole 128-frame ring behind (a main-loop stall), a few times a minute, mostly at phrase lines.
+  The firmware holds the Recipe's tempo; the WAV runs early by the frames lost before each point (about 1.5 steps
+  by a Psytrance capture's bar 56, #568). Don't fit a tempo from onsets: the error is a staircase, not a slope. The
+  capture reads `AudioEngine::audioSampleTimer` (its address from the ELF by nm) against the dump's size after each
+  100 ms step (`DumpWatch`, `dump_losses()`), keeps the losses in the WAV's `gDLs` chunk and checks each step that
+  many frames earlier (`wav_failures(lost=)`). A loss is known only to its step and the ring before: a step inside
+  that span is checked from either side.
 - `gen_emu.py capture` boots the test-port build (`-DENABLE_SYSEX_TEST=ON`, in `--build-dir`) and sends the Recipe,
   variants (`--variant`) and seed as the test port's `next recipe` lines (seam S7, spec §21.3) before it enters Perform,
   so a new Recipe builds nothing (#523, #548). delugemu's DIN MIDI goes to a UDP socket (run.sh's `--midi`, which
