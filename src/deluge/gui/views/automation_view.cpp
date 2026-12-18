@@ -397,6 +397,17 @@ void AutomationView::initMIDICCShortcutsForAutomation() {
 
 // called everytime you open up the automation view
 bool AutomationView::opened() {
+	// The arranger edits the song's params, but this view reads the current Clip even there, and there may be none:
+	// deleting a session Clip leaves currentClip null (upstream #5469). Then make one current, as entering a Clip
+	// would.
+	if (onArrangerView && !getCurrentClip()) {
+		ClipArray& clips =
+		    currentSong->sessionClips.getNumElements() ? currentSong->sessionClips : currentSong->arrangementOnlyClips;
+		if (clips.getNumElements()) {
+			currentSong->setCurrentClip(clips.getClipAtIndex(0));
+		}
+	}
+
 	initializeView();
 
 	openedInBackground();
@@ -2310,6 +2321,15 @@ ActionResult AutomationView::horizontalEncoderAction(int32_t offset) {
 			}
 		}
 		return ActionResult::DEALT_WITH;
+	}
+
+	// The arranger edits the song's params: scroll and zoom only. ClipView's actions change the current Clip (Shift
+	// edits its length), and there may be none: deleting a session Clip leaves currentClip null (upstream #5469).
+	else if (onArrangerView) {
+		if (Buttons::isShiftButtonPressed()) {
+			return ActionResult::DEALT_WITH;
+		}
+		return ClipNavigationTimelineView::horizontalEncoderAction(offset);
 	}
 
 	// Shift and x pressed - edit length of audio clip without timestretching

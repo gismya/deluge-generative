@@ -1,0 +1,124 @@
+# Upstream #5469: the arranger's automation view with no current Clip. Deleting a session Clip leaves currentClip null,
+# and the arranger's CLIP button then opened automation view, whose rendering and ◀▶ read the Clip: on Release ◀▶
+# called through a junk vtable (an undefined-instruction crash); the test port's null guard faults on the first read.
+# Runs on a Deluge (deluge_probe.py run) or in delugemu (test_port_emu.py). Start as after boot: transport stopped,
+# the song's bottom session row a Clip that isn't its last. It deletes that Clip (in RAM: the song isn't saved) and
+# ends in a Clip's view.
+# runs-via: test_port_emu.py --script automation_arranger_no_clip.txt (by hand: an upstream fix's regression check)
+# covers: src/deluge/gui/views/automation_view.cpp
+# covers: src/deluge/gui/views/clip_view.cpp
+# covers: src/deluge/gui/views/arranger_view.cpp
+start_state
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=session
+expect ui_mode=0
+# hold a clip and delete it: removeSessionClip nulls currentClip
+pad 0 0 down
+wait 200
+button SAVE down
+wait 100
+button SAVE up
+wait 100
+pad 0 0 up
+wait 300
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+expect ui=arranger
+# CLIP: the arranger's automation overview
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+expect ui=automation within=2
+expect ui_mode=0
+# overview: scroll and zoom do nothing; select scrolls params
+encoder 1 1
+encoder 3 1
+wait 300
+expect ui_mode=0
+# back to the overview, then Decimation's shortcut opens its editor
+button BACK down
+wait 50
+button BACK up
+wait 200
+pad 6 5 down
+wait 100
+pad 6 5 up
+wait 300
+expect ui=automation
+# draw automation: a pad, a long press, a two-pad ramp
+pad 2 4 down
+wait 100
+pad 2 4 up
+pad 5 6 down
+wait 800
+pad 5 6 up
+pad 7 2 down
+wait 50
+pad 10 6 down
+wait 100
+pad 10 6 up
+pad 7 2 up
+wait 200
+# gold knobs
+encoder 4 1
+encoder 5 -1
+wait 300
+# ◀▶ scroll, zoom (pressed), with Shift, and with ▲▼ pressed (shift automation)
+encoder 1 1
+encoder 1 -1
+button X_ENC down
+wait 50
+encoder 1 1
+encoder 1 -1
+button X_ENC up
+button SHIFT down
+encoder 1 1
+button SHIFT up
+button Y_ENC down
+wait 50
+encoder 1 1
+button Y_ENC up
+wait 200
+# ▲▼ and select
+encoder 0 1
+encoder 3 1
+encoder 3 -1
+wait 300
+# undo, then leave for the arranger and come back
+button BACK down
+wait 50
+button BACK up
+wait 300
+button SESSION_VIEW down
+wait 50
+button SESSION_VIEW up
+wait 300
+button CLIP_VIEW down
+wait 50
+button CLIP_VIEW up
+wait 300
+button SESSION_VIEW down
+wait 50
+button SESSION_VIEW up
+expect ui=arranger within=2
+expect ui_mode=0
+# back to song view, and into the Clip now on the bottom row
+button SHIFT down
+wait 100
+button SESSION_VIEW down
+wait 100
+button SESSION_VIEW up
+wait 100
+button SHIFT up
+expect ui=session within=2
+pad 0 0 down
+wait 100
+pad 0 0 up
+expect root_ui=instrument_clip within=2
