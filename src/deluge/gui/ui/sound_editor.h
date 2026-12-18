@@ -193,6 +193,9 @@ public:
 	getCurrentHorizontalMenusChain(bool checkNavigationDepth = true);
 
 private:
+	// Generative mode (F6, spec §13.7): Perform switches the editor between parts while it's open, so it sets what a
+	// kit part's menu edits itself; setup() would keep the last part's choice.
+	friend class PerformView;
 	/// Whether the open menu edits a kit's global stuff rather than its selected drum. Only setup() decides it,
 	/// so the menu shown and what it edits always agree
 	bool setupKitGlobalFXMenu;
