@@ -80,6 +80,13 @@ otherwise.
   scripts whose no-swap windows wait for it (#314). Includes have none: they run with the scripts that include them,
   and their events count for those scripts. A new `TEST_EVENT("gen_x %s", text)` whose text another file builds
   needs a `covers.BUILDERS` entry naming that file (or `()`); `test_covers.py` fails until it has one.
+- Text a genre's table fills (its name, its parts' names, its variant sets) has `covers.PLAYED` in its BUILDERS entry,
+  not one genre's file: `covers.py --check` reads it per script as the genre files the script plays, those of its
+  `next recipe genre` lines, else its `pick genre` lines' and the default genre's (techno.cpp). Every entry once
+  named `dub.cpp`, so a House or Psytrance variants script listed `dub.cpp` and ran on every Dub change (#565).
+  `gen_genre_pick`'s rows are `covers.PICKED`: the picked genres' files and the default's. `perform_open.txt` picks
+  ACID by name, so every script that includes it needs `techno.cpp` even when `next recipe genre` makes it play
+  another genre. A genre id names its file by its first word (`psytrance-goa`: `psytrance.cpp`, `genre_file()`).
 - A Y turn (`encoder 0 N` on a focused part) steps from the take queued, or else the one playing
   (`PerformView::verticalEncoderAction()`). Right after one turn, a turn back acts differently before and after the
   queued take lands on its phrase line, so its `gen_press take` depends on timing (#298 dropped such an expect). Expect

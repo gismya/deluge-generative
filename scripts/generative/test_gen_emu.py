@@ -863,6 +863,279 @@ class WavCheck(unittest.TestCase):
         )
 
 
+STEP_FRAMES = STEP_S * RATE
+
+
+def sounding(seconds, *spans):
+    """S32LE stereo of `seconds`: a 110 Hz tone at 0.3 of full scale in each (first step, last step) span of the
+    capture's own frames (in steps of STEP_S, fractions allowed), digital silence elsewhere."""
+    frames = int(seconds * RATE)
+    loud = bytearray(frames)
+    for first, last in spans:
+        for i in range(int(first * STEP_FRAMES), min(frames, int(last * STEP_FRAMES))):
+            loud[i] = 1
+    out = bytearray()
+    for i in range(frames):
+        v = int(0.3 * 2**31 * math.sin(2 * math.pi * 110 * i / RATE)) if loud[i] else 0
+        out += struct.pack("<ii", v, v)
+    return bytes(out)
+
+
+def lost_steps(since, until, steps):
+    """A DumpLoss of `steps` steps' frames somewhere between steps `since` and `until` of the firmware's grid."""
+    return gen_emu.DumpLoss(
+        int(since * STEP_FRAMES), int(until * STEP_FRAMES), int(steps * STEP_FRAMES)
+    )
+
+
+class WavCheckOnTheFirmwaresGrid(unittest.TestCase):
+    """#568: delugemu's dump loses frames the firmware rendered (a whole 128-frame ring when its copy falls a ring
+    behind), so a capture runs early after each loss. The check moves each step by the frames the capture recorded
+    as lost before it."""
+
+    # The harness plays every step of bars 0 and 1 and ends the phrase on a short note (step 31, 0.3 of a step), then
+    # rests in bars 2 and 3. The dump lost 1.5 steps' frames early in bar 0, so the capture sounds 1.5 steps early
+    # from there: its last note ends at 31.3 - 1.5 = 29.8 steps, before the nominal grid's step 30 even starts.
+    LOSS: ClassVar = [lost_steps(3, 4, 1.5)]
+    STEPS: ClassVar = set(range(32))
+
+    def test_a_capture_running_early_after_a_recorded_loss_passes(self):
+        verdict = gen_emu.wav_failures(
+            sounding(2.0, (0, 29.8)), 2.0, self.STEPS, STEP_S, lost=self.LOSS
+        )
+        self.assertEqual((verdict.failures, verdict.checked), ([], 32))
+
+    def test_a_missing_last_note_still_fails_with_the_loss_counted(self):
+        # The same capture without step 31's note: the sound ends with step 30's, at 31 - 1.5 steps.
+        self.assertEqual(
+            failures(sounding(2.0, (0, 29.5)), 2.0, self.STEPS, STEP_S, (), self.LOSS),
+            [
+                "silent in 1 bar(s) where the harness has notes (bar 0 at PLAY): 1 at 0.5 s"
+            ],
+        )
+
+    def test_a_capture_running_early_with_no_loss_recorded_fails(self):
+        # Off the firmware's grid with nothing lost to account for it (or a WAV captured before the record): the
+        # check doesn't guess.
+        self.assertEqual(
+            failures(sounding(2.0, (0, 29.8)), 2.0, self.STEPS, STEP_S),
+            [
+                "silent in 1 bar(s) where the harness has notes (bar 0 at PLAY): 1 at 0.5 s"
+            ],
+        )
+
+    def test_a_step_inside_a_losss_span_is_checked_from_either_side(self):
+        # The record only says the 1.5 steps went somewhere between steps 10 and 12: step 11's short note may sound
+        # at 9.5 (lost before it) or at 11 (after it). Silence in both places still fails.
+        for at in (9.5, 11):
+            with self.subTest(at=at):
+                self.assertEqual(
+                    failures(
+                        sounding(2.0, (at, at + 0.3)),
+                        2.0,
+                        {11},
+                        STEP_S,
+                        (),
+                        [lost_steps(10, 12, 1.5)],
+                    ),
+                    [],
+                )
+        self.assertEqual(
+            failures(
+                sounding(2.0, (0, 9.4), (16.5, 32)),
+                2.0,
+                {11},
+                STEP_S,
+                (),
+                [lost_steps(10, 12, 1.5)],
+            ),
+            [
+                "silent in 1 bar(s) where the harness has notes (bar 0 at PLAY): 0 at 0 s"
+            ],
+        )
+
+    def test_losses_of_a_step_or_more_warn(self):
+        verdict = gen_emu.wav_failures(
+            sounding(2.0, (0, 29.8)), 2.0, self.STEPS, STEP_S, lost=self.LOSS
+        )
+        self.assertEqual(
+            verdict.warnings,
+            [
+                (
+                    "delugemu's dump lost 2067 frames the firmware rendered (1.5 steps; at 0.1 s): the WAV runs "
+                    "that much early after them, and its steps were checked where the firmware played them"
+                )
+            ],
+        )
+
+    def test_losses_under_a_step_only_move_the_grid(self):
+        # Two 128-frame rings: 256 frames, under a step (1378 frames here).
+        two_rings = [
+            gen_emu.DumpLoss(4000, 8000, 128),
+            gen_emu.DumpLoss(20000, 24000, 128),
+        ]
+        verdict = gen_emu.wav_failures(
+            sounding(2.0, (0, 32)), 2.0, self.STEPS, STEP_S, lost=two_rings
+        )
+        self.assertEqual(verdict, gen_emu.WavVerdict([], [], 32))
+
+
+class DumpLosses(unittest.TestCase):
+    """Where the dump grew less than the firmware's sample timer, from (dump frames, timer frames) after each step
+    since the capture's first frame. A step is 4410 frames (gen_emu's 100 ms STEP)."""
+
+    def test_a_dump_that_keeps_up_lost_nothing(self):
+        # Each step's edges move the two apart by up to 16 frames either way, and back.
+        rows = [(0, 0), (4400, 4410), (8836, 8820), (13230, 13230)]
+        self.assertEqual(gen_emu.dump_losses(rows), [])
+
+    def test_a_lost_ring_is_placed_in_its_step_and_the_ring_before(self):
+        # The frames lost were rendered by the timer's read at the step's end, and after the render head the
+        # step before left uncopied: up to a ring before that step's read.
+        rows = [(0, 0), (4410, 4410), (8692, 8820), (13102, 13230)]
+        self.assertEqual(
+            gen_emu.dump_losses(rows), [gen_emu.DumpLoss(4410 - 256, 8820, 128)]
+        )
+
+    def test_losses_in_steps_in_a_row_are_one(self):
+        rows = [(0, 0), (4410, 4410), (8436, 8820), (12460, 13230), (16870, 17640)]
+        self.assertEqual(
+            gen_emu.dump_losses(rows), [gen_emu.DumpLoss(4410 - 256, 13230, 770)]
+        )
+
+    def test_each_loss_apart_is_its_own(self):
+        rows = [(0, 0), (4282, 4410), (8692, 8820), (12846, 13230)]
+        self.assertEqual(
+            gen_emu.dump_losses(rows),
+            [gen_emu.DumpLoss(0, 4410, 128), gen_emu.DumpLoss(8820 - 256, 13230, 256)],
+        )
+
+    def test_a_dump_that_gains_frames_counts_them_negative(self):
+        rows = [(0, 0), (4410, 4410), (8948, 8820)]
+        self.assertEqual(
+            gen_emu.dump_losses(rows), [gen_emu.DumpLoss(4410 - 256, 8820, -128)]
+        )
+
+
+class LossyEmu:
+    """An emulator whose firmware renders 4410 frames a 100 ms step, at a sample timer that started long before the
+    capture, into a dump that drops `drops[step]` of them. Its RAM is the timer's one word."""
+
+    TIMER = 0x2000_1234
+
+    def __init__(self, drops):
+        self.t, self.watch, self.drops = 0, None, drops
+        self.timer, self.dumped = (
+            2**32 - 6000,
+            1000,
+        )  # the timer wraps during the capture
+
+    def run_to(self, ns, each_step=None):
+        while self.t < ns:
+            self.t += gen_emu.STEP
+            step = self.t // gen_emu.STEP
+            self.timer = (self.timer + 4410) % 2**32
+            self.dumped += 4410 - self.drops.get(step, 0)
+            if self.watch:
+                self.watch(self.t)
+
+    def dump_size(self):
+        return self.dumped * gen_emu.FRAME
+
+    def read_word(self, address):
+        assert address == self.TIMER
+        return self.timer
+
+
+class DumpWatching(unittest.TestCase):
+    def test_it_reads_the_dumps_losses_from_begin_to_stop(self):
+        emu = LossyEmu({3: 128, 9: 384})
+        emu.run_to(2 * gen_emu.STEP)  # before PLAY: a loss here is not the capture's
+        watch = gen_emu.DumpWatch(emu, LossyEmu.TIMER)
+        watch.begin(emu.dump_size())
+        emu.run_to(8 * gen_emu.STEP)
+        watch.stop()
+        emu.run_to(10 * gen_emu.STEP)
+        self.assertEqual(watch.lost(), [gen_emu.DumpLoss(0, 4410, 128)])
+        self.assertIsNone(emu.watch)
+
+
+class SampleTimerAddress(unittest.TestCase):
+    NM = (
+        "20001230 B AudioEngine::cpuDireness\n"
+        "20001234 B AudioEngine::audioSampleTimer\n"
+        "0c001001 T AudioEngine::routine()\n"
+    )
+
+    def test_it_is_read_from_the_elfs_symbols(self):
+        done = mock.Mock(returncode=0, stdout=self.NM)
+        with (
+            mock.patch.object(gen_emu.arm_tools, "find", return_value="/nm"),
+            mock.patch.object(gen_emu.subprocess, "run", return_value=done) as run,
+        ):
+            self.assertEqual(gen_emu.sample_timer_address("f.elf"), (0x20001234, None))
+        self.assertEqual(run.call_args.args[0], ["/nm", "-C", "f.elf"])
+
+    def test_without_nm_or_the_symbol_it_says_why(self):
+        with mock.patch.object(
+            gen_emu.arm_tools, "find", side_effect=FileNotFoundError("no nm")
+        ):
+            self.assertEqual(gen_emu.sample_timer_address("f.elf"), (None, "no nm"))
+        done = mock.Mock(returncode=0, stdout="20001230 B AudioEngine::cpuDireness\n")
+        with (
+            mock.patch.object(gen_emu.arm_tools, "find", return_value="/nm"),
+            mock.patch.object(gen_emu.subprocess, "run", return_value=done),
+        ):
+            self.assertEqual(
+                gen_emu.sample_timer_address("f.elf"),
+                (None, "f.elf has no AudioEngine::audioSampleTimer"),
+            )
+
+
+class DumpLossRecord(unittest.TestCase):
+    """A capture keeps its dump's losses in its WAV, for `gen_emu.py check` to read later."""
+
+    def test_the_losses_round_trip_and_the_audio_is_untouched(self):
+        audio = pcm(0.1)
+        lost = [gen_emu.DumpLoss(0, 4410, 128), gen_emu.DumpLoss(8564, 13230, -3)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "c.wav")
+            gen_emu.write_wav(path, audio, lost)
+            self.assertEqual(gen_emu.read_wav(path), audio)
+            self.assertEqual(gen_emu.read_dump_lost(path), lost)
+            gen_emu.write_wav(path, audio, [])
+            self.assertEqual(gen_emu.read_dump_lost(path), [])
+
+    def test_a_wav_with_no_record_reads_none(self):
+        # Captured before the record, by hand, or with no sample timer to read.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "c.wav")
+            gen_emu.write_wav(path, pcm(0.1))
+            self.assertIsNone(gen_emu.read_dump_lost(path))
+
+    def test_check_reads_a_wavs_losses(self):
+        args = gen_emu.parser().parse_args(
+            ["check", "x.wav", "--seconds", "2", "--genre", "techno-acid"]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            args.wavs = [os.path.join(tmp, "c.wav")]
+            gen_emu.write_wav(
+                args.wavs[0],
+                sounding(2.0, (0, 29.8)),
+                WavCheckOnTheFirmwaresGrid.LOSS,
+            )
+            with (
+                mock.patch.object(gen_emu, "find_render", return_value="/r"),
+                mock.patch.object(gen_emu, "require_render"),
+                mock.patch.object(gen_emu, "log_render"),
+                mock.patch.object(gen_emu, "harness_piece", return_value=([], STEP_S)),
+                mock.patch.object(gen_emu, "active_steps", return_value=set(range(32))),
+                mock.patch.object(gen_emu, "log") as log,
+            ):
+                self.assertEqual(gen_emu.check_wavs(args), 0)
+        self.assertIn("1.5 steps", log.call_args_list[0].args[0])
+
+
 class Note:
     def __init__(self, tick, end, key=60):
         self.tick, self.end, self.key = tick, end, key
@@ -1408,7 +1681,7 @@ class RecipeOverTestPort(unittest.TestCase):
 class CaptureOne(unittest.TestCase):
     """capture_one around a faked emulator: what it leaves on disk and what it logs."""
 
-    def run_one(self, pcm, harness, argv=()):
+    def run_one(self, pcm, harness, argv=(), timer=(0x2000_1234, None), lost=()):
         self.sent = []
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         args = gen_emu.parser().parse_args(
@@ -1433,6 +1706,8 @@ class CaptureOne(unittest.TestCase):
             mock.patch.object(gen_emu, "settle"),
             mock.patch.object(gen_emu, "enter_perform", return_value=True),
             mock.patch.object(gen_emu, "check_perform_plays", return_value=pcm),
+            mock.patch.object(gen_emu, "sample_timer_address", return_value=timer),
+            mock.patch.object(gen_emu.DumpWatch, "lost", return_value=list(lost)),
             mock.patch.object(gen_emu, "log") as log,
         ):
             wav, fails = gen_emu.capture_one(args, "fw.elf", [], harness)
@@ -1444,6 +1719,30 @@ class CaptureOne(unittest.TestCase):
         tmp, wav, fails, _ = self.run_one(bars_pcm([0.3] * 4), (parts, STEP_S))
         self.assertEqual(fails, [])
         self.assertEqual(os.listdir(tmp), [os.path.basename(wav)])
+
+    def test_the_dumps_losses_move_the_check_and_go_into_the_wav(self):
+        # #568: the capture runs 1.5 steps early after a loss and ends its phrase on a short note.
+        parts = [Part(*(Note(s * STEP, s * STEP + 2) for s in range(32)))]
+        audio = sounding(2.0, (0, 29.8))
+        loss = WavCheckOnTheFirmwaresGrid.LOSS
+        _, wav, fails, logged = self.run_one(audio, (parts, STEP_S), lost=loss)
+        self.assertEqual(fails, [])
+        self.assertEqual(gen_emu.read_dump_lost(wav), loss)
+        self.assertIn("delugemu's dump lost 2067 frames by 0.1 s", logged)
+        self.assertTrue(any("WARNING delugemu's dump lost" in line for line in logged))
+
+    def test_without_the_sample_timer_it_checks_the_nominal_grid_and_says_so(self):
+        parts = [Part(*(Note(s * STEP, s * STEP + 2) for s in range(32)))]
+        _, wav, fails, logged = self.run_one(
+            sounding(2.0, (0, 29.8)), (parts, STEP_S), timer=(None, "no nm")
+        )
+        self.assertEqual(len(fails), 1)
+        self.assertIsNone(gen_emu.read_dump_lost(wav))
+        self.assertIn(
+            "WARNING can't read the firmware's sample timer (no nm): the dump's losses are unknown, so the steps "
+            "were checked on the nominal grid",
+            logged,
+        )
 
     def test_it_boots_the_build_with_the_test_port_and_sends_its_recipe(self):
         parts = [Part(*(Note(s * STEP, s * STEP + 6) for s in range(64)))]
