@@ -19,7 +19,7 @@
 #include <cctype>
 #include <cstring>
 
-namespace MonoWav {
+namespace deluge::mono_wav {
 
 MonoMode resolveAutoMode(uint64_t sumAbsLeft, uint64_t sumAbsRight) {
 	if (sumAbsRight < (sumAbsLeft >> 6)) {
@@ -163,20 +163,23 @@ private:
 	bool fits_ = true;
 };
 
-} // namespace
-
-bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number) {
+/// Builds <sourcePath without its extension><suffix><number, if above 1><extension>, where a null extension keeps the
+/// source's (or its lack of one)
+bool makeSiblingPath(char* out, size_t outSize, char const* sourcePath, char const* suffix, int32_t number,
+                     char const* extension) {
+	size_t stemLength = lengthWithoutExtension(sourcePath);
 	Builder builder(out, outSize);
-	builder.add(sourcePath, lengthWithoutExtension(sourcePath)).add("_MONO");
+	builder.add(sourcePath, stemLength).add(suffix);
 	if (number > 1) {
 		builder.add(number);
 	}
-	return builder.add(".WAV").fits();
+	return builder.add((extension != nullptr) ? extension : &sourcePath[stemLength]).fits();
 }
 
-PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path)) {
+PickResult pickSiblingPath(char* out, size_t outSize, char const* sourcePath, char const* suffix, char const* extension,
+                           bool (*isTaken)(char const* path)) {
 	for (int32_t number = 1; number <= kMaxMonoFileNumber; number++) {
-		if (!makeMonoFilePath(out, outSize, sourcePath, number)) {
+		if (!makeSiblingPath(out, outSize, sourcePath, suffix, number, extension)) {
 			return PickResult::TOO_LONG;
 		}
 		if (!isTaken(out)) {
@@ -186,18 +189,42 @@ PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, b
 	return PickResult::ALL_TAKEN;
 }
 
-bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath) {
-	char const* slash = strrchr(sourcePath, '/');
-	char const* name = (slash != nullptr) ? slash + 1 : sourcePath;
-	size_t length = lengthWithoutExtension(name);
+} // namespace
 
-	// Recordings are named <channel>_<3 digits>
-	if (length > 4 && name[length - 4] == '_' && isdigit(name[length - 3]) && isdigit(name[length - 2])
-	    && isdigit(name[length - 1])) {
-		length -= 4;
-	}
-
-	return Builder(out, outSize).add(name, length).add("_MONO").fits();
+bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number) {
+	return makeSiblingPath(out, outSize, sourcePath, "_MONO", number, ".WAV");
 }
 
-} // namespace MonoWav
+PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path)) {
+	return pickSiblingPath(out, outSize, sourcePath, "_MONO", ".WAV", isTaken);
+}
+
+PickResult pickBackupFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path)) {
+	return pickSiblingPath(out, outSize, sourcePath, "_ORIGINAL", nullptr, isTaken);
+}
+
+std::string_view fileNameWithoutExtension(char const* path) {
+	char const* slash = strrchr(path, '/');
+	char const* name = (slash != nullptr) ? slash + 1 : path;
+	char const* dot = strrchr(name, '.');
+	size_t length = (dot != nullptr && dot != name) ? dot - name : strlen(name);
+	return {name, length};
+}
+
+bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath) {
+	std::string_view name = fileNameWithoutExtension(sourcePath);
+	size_t length = name.size();
+
+	// Recordings are named <channel>_<number>: drop the number, if a name is left
+	size_t digitsStart = length;
+	while (digitsStart > 0 && isdigit(static_cast<unsigned char>(name[digitsStart - 1]))) {
+		digitsStart--;
+	}
+	if (digitsStart > 1 && digitsStart < length && name[digitsStart - 1] == '_') {
+		length = digitsStart - 1;
+	}
+
+	return Builder(out, outSize).add(name.data(), length).add("_MONO").fits();
+}
+
+} // namespace deluge::mono_wav

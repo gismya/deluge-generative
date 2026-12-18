@@ -1217,7 +1217,6 @@ Language english{
         {STRING_FOR_CONVERT_TO_MONO, "Convert to mono"},
         {STRING_FOR_MAKE_MONO_QMARK, "Make mono?"},
         {STRING_FOR_MAKE_MONO, "Make mono"},
-        {STRING_FOR_ORIGINAL_FILE_KEPT, "Original kept"},
         {STRING_FOR_MIX_LEFT_AND_RIGHT, "Mix L+R"},
         {STRING_FOR_LEFT_CHANNEL, "Left"},
         {STRING_FOR_RIGHT_CHANNEL, "Right"},
@@ -1230,6 +1229,9 @@ Language english{
         {STRING_FOR_LEFT_CHANNEL_SHORT, "L"},
         {STRING_FOR_RIGHT_CHANNEL_SHORT, "R"},
         {STRING_FOR_CANT_CONVERT, "Can't convert"},
+        {STRING_FOR_NEW_FILE, "New file"},
+        {STRING_FOR_REPLACE_ORIGINAL, "Replace original"},
+        {STRING_FOR_REPLACED_WITH_MONO, "Replaced with mono"},
     },
 };
 } // namespace deluge::l10n::built_in

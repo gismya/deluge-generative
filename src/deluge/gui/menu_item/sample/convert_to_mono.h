@@ -29,32 +29,40 @@
 
 namespace deluge::gui::menu_item::sample {
 
-/// The Sample a holder plays, or nullptr if it has none
-inline Sample* sampleIn(AudioFileHolder const* holder) {
-	if (holder == nullptr || holder->audioFile == nullptr || holder->audioFile->type != AudioFileType::SAMPLE) {
-		return nullptr;
-	}
-	return static_cast<Sample*>(holder->audioFile);
-}
+/// Converts the sample of one slot of the zone the sound editor holds on an oscillator: slot 0 is the zone's own
+/// sample, 1 to 3 its variants. On the oscillator's page or the slot's.
+class ZoneConvertToMono : public menu_item::ConvertToMono {
+public:
+	ZoneConvertToMono(l10n::String newName, l10n::String newTitle, uint8_t sourceId, uint8_t slotIndex)
+	    : menu_item::ConvertToMono(newName, newTitle), sourceId_(sourceId), slotIndex_(slotIndex) {}
 
-/// Whether the oscillator has several zones
-inline bool hasSeveralZones(uint8_t sourceId) {
-	Sound* sound = soundEditor.currentSound;
-	return sound != nullptr && sound->sources[sourceId].ranges.getNumElements() > 1;
-}
+	[[nodiscard]] Sample* getSample() const override {
+		MultisampleRange* zone = getRoundRobinRange(sourceId_);
+		return (zone != nullptr) ? sampleIn(zone->getVariantHolder(slotIndex_)) : nullptr;
+	}
+
+	[[nodiscard]] bool isOneOfSeveralZones() const override { return hasSeveralZones(sourceId_); }
+
+	// The zone picked stays picked while it's highlighted, as for the oscillator's TRANSPOSE (see RoundRobinSlot for a
+	// slot's page, which edits one zone)
+	bool isRangeDependent() override { return true; }
+	[[nodiscard]] int32_t getSourceIndexForRangeSelection() const override { return sourceId_; }
+
+protected:
+	/// The oscillator's page or the slot's
+	[[nodiscard]] bool isOnHorizontalMenuPage() const override { return true; }
+
+	uint8_t sourceId_;
+	uint8_t slotIndex_;
+};
 
 /// Converts the sample of the zone the oscillator's file browser loads into: its only zone (a kit row's), or on a
 /// multisample oscillator the zone picked for it. There while any zone's sample is stereo. Like the file browser, it
 /// steps aside on an oscillator using variants: each slot has its own (VariantConvertToMono).
-class ConvertToMono final : public menu_item::ConvertToMono {
+class ConvertToMono final : public ZoneConvertToMono {
 public:
 	ConvertToMono(l10n::String newName, l10n::String newTitle, uint8_t sourceId)
-	    : menu_item::ConvertToMono(newName, newTitle), sourceId_(sourceId) {}
-
-	[[nodiscard]] Sample* getSample() const override {
-		MultisampleRange* zone = getRoundRobinRange(sourceId_);
-		return (zone != nullptr) ? sampleIn(zone->getVariantHolder(0)) : nullptr;
-	}
+	    : ZoneConvertToMono(newName, newTitle, sourceId, 0) {}
 
 	bool isRelevant(ModControllableAudio* modControllable, int32_t /*whichThing*/) const override {
 		if (getCurrentClip()->type == ClipType::AUDIO || !isSampleModeSample(modControllable, sourceId_)) {
@@ -66,18 +74,12 @@ public:
 		}
 		for (int32_t z = 0; z < source.ranges.getNumElements(); z++) {
 			auto* zone = static_cast<MultisampleRange*>(source.ranges.getElement(z));
-			if (MonoConverter::isConvertible(sampleIn(zone->getVariantHolder(0)))) {
+			if (mono_converter::isConvertible(sampleIn(zone->getVariantHolder(0)))) {
 				return true;
 			}
 		}
 		return false;
 	}
-
-	[[nodiscard]] bool isOneOfSeveralZones() const override { return hasSeveralZones(sourceId_); }
-
-	// The zone picked stays picked while it's highlighted, as for the oscillator's TRANSPOSE
-	bool isRangeDependent() override { return true; }
-	[[nodiscard]] int32_t getSourceIndexForRangeSelection() const override { return sourceId_; }
 
 protected:
 	MenuPermission rangePermission(ModControllableAudio* modControllable, int32_t /*whichThing*/,
@@ -89,48 +91,23 @@ protected:
 		}
 		return permission;
 	}
-
-	/// The oscillator's page
-	[[nodiscard]] bool isOnHorizontalMenuPage() const override { return true; }
-
-private:
-	uint8_t sourceId_;
 };
 
 /// Converts one variant slot's sample, in the zone the slot's page is for
-class VariantConvertToMono final : public menu_item::ConvertToMono {
+class VariantConvertToMono final : public ZoneConvertToMono {
 public:
-	VariantConvertToMono(l10n::String newName, l10n::String newTitle, uint8_t sourceId, uint8_t slotIndex)
-	    : menu_item::ConvertToMono(newName, newTitle), sourceId_(sourceId), slotIndex_(slotIndex) {}
-
-	[[nodiscard]] Sample* getSample() const override {
-		MultisampleRange* zone = getRoundRobinRange(sourceId_);
-		return (zone != nullptr) ? sampleIn(zone->getVariantHolder(slotIndex_)) : nullptr;
-	}
+	using ZoneConvertToMono::ZoneConvertToMono;
 
 	bool isRelevant(ModControllableAudio* modControllable, int32_t whichThing) const override {
 		return isSampleModeSample(modControllable, sourceId_)
 		       && menu_item::ConvertToMono::isRelevant(modControllable, whichThing);
 	}
 
-	[[nodiscard]] bool isOneOfSeveralZones() const override { return hasSeveralZones(sourceId_); }
-
-	// See RoundRobinSlot: the slot's page edits one zone
-	bool isRangeDependent() override { return true; }
-	[[nodiscard]] int32_t getSourceIndexForRangeSelection() const override { return sourceId_; }
-
 protected:
 	MenuPermission rangePermission(ModControllableAudio* modControllable, int32_t /*whichThing*/,
 	                               ::MultiRange** currentRange) override {
 		return checkVariantHolderPermission(modControllable, sourceId_, slotIndex_, currentRange);
 	}
-
-	/// The slot's page
-	[[nodiscard]] bool isOnHorizontalMenuPage() const override { return true; }
-
-private:
-	uint8_t sourceId_;
-	uint8_t slotIndex_;
 };
 
 } // namespace deluge::gui::menu_item::sample

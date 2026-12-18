@@ -722,6 +722,9 @@ Language seven_segment{
         {STRING_FOR_LEFT_CHANNEL_SHORT, "LEFT"},
         {STRING_FOR_RIGHT_CHANNEL_SHORT, "RIGH"},
         {STRING_FOR_CANT_CONVERT, "CANT"},
+        {STRING_FOR_NEW_FILE, "NEW"},
+        {STRING_FOR_REPLACE_ORIGINAL, "REPLACE"},
+        {STRING_FOR_REPLACED_WITH_MONO, "DONE"},
     },
     &built_in::english,
 };

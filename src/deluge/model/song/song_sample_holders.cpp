@@ -29,9 +29,17 @@
 #include "processing/source.h"
 #include "storage/multi_range/multisample_range.h"
 
-namespace song_sample_holders {
+namespace deluge::song_sample_holders {
 
 namespace {
+
+/// Gets each SampleHolder forEach() finds, whether its sample plays reversed there, and the synth or kit it's in
+/// (nullptr for an audio clip's).
+class Visitor {
+public:
+	virtual ~Visitor() = default;
+	virtual void visit(SampleHolder& holder, bool reversed, Instrument* instrument) = 0;
+};
 
 void visitSound(Sound& sound, Instrument& instrument, Visitor& visitor) {
 	for (Source& source : sound.sources) {
@@ -89,18 +97,14 @@ public:
 			// Not beenEdited(), which also takes the clip's arp settings as the instrument's: only the file changed
 			instrument->editedByUser = true;
 		}
-		count++;
 	}
-
-	int32_t count = 0;
 
 private:
 	Sample& from_;
 	Sample& to_;
 };
 
-} // namespace
-
+/// Calls the visitor for every SampleHolder the song holds (see repoint()), holders with no file included
 void forEach(Song& song, Visitor& visitor) {
 	for (Clip* clip : AllClips::everywhere(&song)) {
 		if (clip->type == ClipType::AUDIO) {
@@ -112,7 +116,9 @@ void forEach(Song& song, Visitor& visitor) {
 	visitOutputs(song.firstHibernatingInstrument, visitor);
 }
 
-int32_t repoint(Song& song, Sample& from, Sample& to) {
+} // namespace
+
+void repoint(Song& song, Sample& from, Sample& to) {
 	// Our own reason, for the whole walk: once its last holder lets go, `from` could be stolen (freed) by the very
 	// cluster allocation that setAudioFile() makes for `to`, and the holders after it are still compared with it
 	from.addReason();
@@ -123,8 +129,7 @@ int32_t repoint(Song& song, Sample& from, Sample& to) {
 			clip->renderData.xScroll = -1; // Its waveform was drawn from the old Sample
 		}
 	}
-	from.removeReason("MON4"); // With no holder left, it's stealable from now on: don't use `from` after this
-	return repointer.count;
+	from.removeReason("E474"); // With no holder left, it's stealable from now on: don't use `from` after this
 }
 
-} // namespace song_sample_holders
+} // namespace deluge::song_sample_holders

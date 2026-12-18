@@ -25,7 +25,7 @@ namespace deluge::gui::menu_item {
 
 /// Converts a stereo sample to mono. It offers how (AUTO, MIX L+R, LEFT, RIGHT, AUTO each time); SELECT on one asks
 /// for confirmation (context_menu::ConfirmConvertToMono), which converts. Hidden unless the sample is one
-/// MonoConverter can convert. Refused with a popup while playback runs or anything records.
+/// mono_converter can convert. Refused with a popup while playback runs or anything records.
 ///
 /// In a vertical menu it's entered, as a picker of its own. On a horizontal menu's page (the oscillator's, a variant
 /// slot's) it's used in place, as the page's other selections are: SELECT turns through the modes in its column, and a
@@ -66,6 +66,9 @@ public:
 	/// Called by the confirmation once the sample is converted. The mode goes back to AUTO; used in place, if the
 	/// item is hidden now, its page highlights the item before it rather than its first.
 	void converted();
+
+	/// The mode goes back to AUTO, as after converting: called by the confirmation when converting failed
+	void resetMode();
 
 protected:
 	/// Whether the sample is known, for an item whose sample is in one zone of an oscillator: YES once the sound
