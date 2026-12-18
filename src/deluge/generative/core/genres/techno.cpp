@@ -868,6 +868,9 @@ constexpr PartSpec kDubParts[] = {
         .expression = {.spread = 4},
         .gestures = kGestures,
         .volume = kDubRest,
+        // POLY, so the sub set's doubled drop sounds both notes, a live switch included (#120 round 2). It never
+        // slides, and each note ends before the next starts, so only a release tail can overlap.
+        .polyVoices = true,
     },
     {
         .role = Role::Chords,

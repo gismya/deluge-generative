@@ -113,6 +113,13 @@ constexpr SoundSettings partSoundSettings(const PartSpec& part, uint8_t presetVo
 		settings.slides = true;
 		settings.portamento = part.role == Role::Bass ? 6 : 8;
 	}
+	if (part.polyVoices) {
+		// Every mode but POLY keeps one voice, and portamento glides each new note from the last outside LEGATO.
+		settings.voiceMode = VoiceMode::Poly;
+		settings.maxVoices = 2;
+		settings.slides = false;
+		settings.portamento = 0;
+	}
 	return settings;
 }
 

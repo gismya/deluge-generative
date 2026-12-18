@@ -127,7 +127,7 @@ Role defaults, which flavour and genre may override, applied when the sound load
 
 | Role | Voice mode |
 |---|---|
-| Bass | LEGATO |
+| Bass | LEGATO (a Loop that never slides may load POLY, 2 voices, no portamento: `PartSpec::polyVoices`, Dub techno's Sub, so a doubled octave drop sounds both notes) |
 | Lead | LEGATO with Loop. POLY with Arp or Motif |
 | Chords, Pad | POLY, at most 4 notes |
 | Drums, FX | per lane. Open hat and Closed hat use CHOKE |

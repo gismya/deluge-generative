@@ -337,6 +337,11 @@ otherwise.
   clips match the pieces before it. With its first variant as written the golden and `kPinned` play the same stream
   (both pin every set to variant 0): only the golden's version line moves. Pin the trial sets in the genre's own spec
   recipes (`dubRecipe()`, `detroitRecipe()`), or a random trial variant breaks what they measure.
+- Trap: two notes at once on a Loop part play as one in the firmware. A Bass loads LEGATO, and every mode but POLY
+  keeps one voice (`Sound::noteOn` moves a held voice to the new note), so `sub=double`'s first captures sounded like
+  `nodrop` (G#0 26 dB down, G#1 in full) while `gen_emu.py check` passed them. Outside LEGATO, portamento glides each
+  new note from the last, the doubled one too. `PartSpec::polyVoices` loads POLY, 2 voices, no portamento. The song is
+  built from the constant table (`recipe.genre`), not the resolved one, so a voice mode can't follow a variant.
 - Trap: a Build ramps from wherever the Section before it left the macros (`Arc::buildFrom_`), so a Break variant that
   moves the Break's Density offset (House's and Psytrance's `lead` Breaks, +6) also moves the next Build's first bars.
 - Trap: the test port's picks text (`gen_variants_landed`, `gen_pending_variants`) grows with a genre's set count and

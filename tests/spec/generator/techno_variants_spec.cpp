@@ -20,6 +20,7 @@
 // techno's LIFT. Their names, weights and shares, and what each variant plays.
 
 #include "core_walk.h"
+#include "generative/core/sound_settings.h"
 #include "generative/core/variants.h"
 #include "harness.h"
 #include "stream_helpers.h"
@@ -424,6 +425,14 @@ describe techno_variants("Techno's variant sets", $ {
 				}
 			}
 			expect(pairs).to_equal(drops);
+		});
+
+		it("loads the Sub POLY with 2 voices and no portamento, so both notes of a doubled drop sound", _ {
+			const SoundSettings settings = partSoundSettings(genres::technoDub.parts[kBassPart]);
+			expect(settings.voiceMode == VoiceMode::Poly).to_be_true();
+			expect(static_cast<int32_t>(settings.maxVoices)).to_equal(2);
+			expect(settings.slides).to_be_false();
+			expect(genres::technoDub.parts[kBassPart].loop.slide.atFull).to_equal(0); // it never slides
 		});
 
 		it("never drops with nodrop: every note on the root the line plays as written", _ {

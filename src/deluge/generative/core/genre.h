@@ -577,6 +577,10 @@ struct PartSpec {
 	/// How far a Throw lifts delay feedback above home where the part, a row or its kit has a delay setup, in menu
 	/// units, before the driver's cap at 23 (spec §11.4, tuning).
 	uint8_t throwDelayDepth = 12;
+	/// A Loop that never slides, loaded POLY with at most 2 voices and no portamento instead of its role's voice mode
+	/// (spec §5.8): a doubled octave drop (LoopSpec::doubleOctaveDown) then sounds both notes, where LEGATO would move
+	/// the dropped note's voice up to the second, and a live switch to the doubling needs no reload (Dub techno's Sub).
+	bool polyVoices = false;
 
 	[[nodiscard]] constexpr Register registerOrDefault() const { return reg.anchor ? reg : defaultRegister(role); }
 	/// A synth part plays one card preset; a Kit part (Drums, FX) plays its lanes' sounds instead (spec §10.1).
