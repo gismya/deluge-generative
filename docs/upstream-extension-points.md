@@ -102,8 +102,8 @@ command), checked once where MIDI comes in.
 Stock decides the gold knobs' target from the current Clip, and MIDI follow decides it from the current UI with a
 `switch` on `UIType`. Perform has no current Clip: the knobs point at a focused part's Clip, at the song, or at
 Perform's own macros, and CCs 114 to 117 steer the macros. The knob rings show Perform's values, and MIDI follow's
-feedback sends them. We edited `midi_follow.cpp` (the target, the CC claim, feedback), `view.cpp` (the rings, the
-feedback, and `View::knobsOutput()`), `ui.cpp` (knobs and mod buttons go to Perform under any overlay), and made
+feedback sends them. We edited `midi_follow.cpp` (the target, the CC claim, feedback), `view.cpp` (the rings and the
+feedback; upstream's #5320 since reads the popup's Output from the knobs too), `ui.cpp` (knobs and mod buttons go to Perform under any overlay), and made
 `ledStates` and MIDI follow's feedback helpers public.
 
 On `next`, `ui::controls::Sink::write_param()` is already the single write path for knobs, learned MIDI and MIDI

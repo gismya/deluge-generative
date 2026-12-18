@@ -410,12 +410,20 @@ bool SoundEditor::editingKitAffectEntire() const {
 }
 
 bool SoundEditor::shouldEditKitAffectEntire() {
+	// The song's menu opens with no current clip, e.g. once the clip last entered is deleted, and with no clip there's
+	// no kit
+	if (getCurrentClip() == nullptr) {
+		return false;
+	}
 	auto kit = (getCurrentOutputType() == OutputType::KIT);
-	// Generative mode (F6, spec §13.7): song-level menus have no current Clip (Perform has none)
-	InstrumentClip* clip = getCurrentInstrumentClip();
-	auto affectEntire = clip != nullptr && clip->affectEntire;
-	D_PRINTLN("checking kit? %b Affect entire? %b", kit, affectEntire);
-	return kit and affectEntire;
+	if (!kit) {
+		return false;
+	}
+	return getCurrentInstrumentClip()->affectEntire;
+}
+
+bool SoundEditor::wouldEditKitAffectEntire() {
+	return isUIOpen(this) ? editingKitAffectEntire() : shouldEditKitAffectEntire();
 }
 
 bool SoundEditor::editingKitRow() {
@@ -1391,8 +1399,6 @@ void SoundEditor::selectEncoderAction(int8_t offset) {
 		bool hadNoteTails;
 		SynthMode oldMode;
 		OscType oldOscTypes[kNumSources];
-		char modelStackMemory[MODEL_STACK_MAX_SIZE];
-		ModelStackWithSoundFlags* modelStack = getCurrentModelStack(modelStackMemory)->addSoundFlags();
 
 		if (currentSound) {
 			char modelStackMemory[MODEL_STACK_MAX_SIZE];
@@ -1522,12 +1528,17 @@ static bool isModSourceShortcutPad(int32_t x, int32_t y) {
 static const uint32_t shortcutPadUIModes[] = {UI_MODE_AUDITIONING, UI_MODE_HOLDING_AFFECT_ENTIRE_IN_SOUND_EDITOR, 0};
 
 ActionResult SoundEditor::potentialShortcutPadAction(int32_t x, int32_t y, bool on) {
+	// Underlying views can forward pads here while the sound editor is open. Apply
+	// this restriction here too, so keyboard/performance shortcuts cannot bypass it.
+	// Settings has no clip parameter context for sound parameter shortcuts.
+	if (isUIOpen(this) && (inSettingsMenu() || inNoteEditor() || inNoteRowEditor())) {
+		return ActionResult::NOT_DEALT_WITH;
+	}
+
 	// a bunch of other views call this, in which case we actually want to know if we *would* edit kit affect entire
 	// if we were to open a menu. There's a weird edge case in kits otherwise where trying to open a kit param that
 	// doesn't exist in the current selected drum row (like if a filter is off or different modfx) otherwise
-	if (not isUIOpen(this)) {
-		setupKitGlobalFXMenu = shouldEditKitAffectEntire();
-	}
+	const bool kitAffectEntire = wouldEditKitAffectEntire();
 	bool ignoreAction = false;
 	bool modulationItemFound = false;
 	if (!Buttons::isShiftButtonPressed()) {
@@ -1562,9 +1573,9 @@ ActionResult SoundEditor::potentialShortcutPadAction(int32_t x, int32_t y, bool 
 		uiNeedsRendering(this, 0xFFFFFFFF, 0);
 		const MenuItem* item = nullptr;
 
-		D_PRINTLN("getting potential actions, kit? %b", editingKitAffectEntire());
+		D_PRINTLN("getting potential actions, kit? %b", kitAffectEntire);
 		// session views (arranger, song, performance)
-		auto [potential_item, do_sound_checks] = get_basic_shortcut_action(x, y, editingKitAffectEntire());
+		auto [potential_item, do_sound_checks] = get_basic_shortcut_action(x, y, kitAffectEntire);
 		item = potential_item;
 		if (do_sound_checks) {
 			D_PRINTLN("doing sound checks");
@@ -1733,11 +1744,6 @@ void SoundEditor::enterOrUpdateSoundEditor(bool on) {
 	// If not in SoundEditor yet
 	if (getCurrentUI() != &soundEditor) {
 		D_PRINTLN("updating sound editor");
-		// setup kit fx menu if we're here from shift and not auditioning, or if it was already true
-		setupKitGlobalFXMenu = setupKitGlobalFXMenu
-		                       or (shouldEditKitAffectEntire() and Buttons::isShiftButtonPressed()
-		                           and not isUIModeActive(UI_MODE_AUDITIONING));
-
 		if (getCurrentUI() == &sampleMarkerEditor) {
 			display->setNextTransitionDirection(0);
 			changeUIAtLevel(&soundEditor, 1);
@@ -1780,11 +1786,9 @@ ActionResult SoundEditor::padAction(int32_t x, int32_t y, int32_t on) {
 		return rootUI->padAction(x, y, on);
 	}
 
-	if (!inSettingsMenu() && !inNoteEditor() && !inNoteRowEditor()) {
-		ActionResult result = potentialShortcutPadAction(x, y, on);
-		if (result != ActionResult::NOT_DEALT_WITH) {
-			return result;
-		}
+	ActionResult result = potentialShortcutPadAction(x, y, on);
+	if (result != ActionResult::NOT_DEALT_WITH) {
+		return result;
 	}
 
 	if (rootUI == &keyboardScreen) {
@@ -1988,7 +1992,21 @@ void SoundEditor::modEncoderButtonAction(uint8_t whichModEncoder, bool on) {
 	}
 }
 
-bool SoundEditor::setup(Clip* clip, const MenuItem* item, int32_t sourceIndex) {
+bool SoundEditor::setup(Clip* clip, const MenuItem* item, int32_t sourceIndex, KitTarget kitTarget) {
+	// What a kit's menu edits. The root menu chosen below and what it edits both come from this
+	bool newKitGlobalFXMenu;
+	switch (kitTarget) {
+	case KitTarget::KIT:
+		newKitGlobalFXMenu = true;
+		break;
+	case KitTarget::DRUM:
+		newKitGlobalFXMenu = false;
+		break;
+	default:
+		newKitGlobalFXMenu = wouldEditKitAffectEntire();
+		break;
+	}
+
 	Sound* newSound = nullptr;
 	ParamManagerForTimeline* newParamManager = nullptr;
 	ArpeggiatorSettings* newArpSettings = nullptr;
@@ -2024,7 +2042,7 @@ bool SoundEditor::setup(Clip* clip, const MenuItem* item, int32_t sourceIndex) {
 				Drum* selectedDrum = ((Kit*)output)->selectedDrum;
 
 				// If Affect Entire is selected and you didn't enter menu using a grid shortcut for a kit row param
-				if (setupKitGlobalFXMenu) {
+				if (newKitGlobalFXMenu) {
 					newModControllable = (ModControllableAudio*)(Instrument*)output->toModControllable();
 					newParamManager = &instrumentClip->paramManager;
 					newArpSettings = &instrumentClip->arpSettings;
@@ -2113,18 +2131,16 @@ doMIDIOrCV:
 					goto doMIDIOrCV;
 				}
 
-				else if ((outputType == OutputType::KIT) && instrumentClip->affectEntire) {
+				else if ((outputType == OutputType::KIT) && newKitGlobalFXMenu) {
 					newItem = &soundEditorRootMenuKitGlobalFX;
 				}
 
-				else if ((outputType == OutputType::KIT) && !instrumentClip->affectEntire
-				         && ((Kit*)output)->selectedDrum != nullptr
+				else if ((outputType == OutputType::KIT) && ((Kit*)output)->selectedDrum != nullptr
 				         && ((Kit*)output)->selectedDrum->type == DrumType::MIDI) {
 					newItem = &soundEditorRootMenuMidiDrum;
 				}
 
-				else if ((outputType == OutputType::KIT) && !instrumentClip->affectEntire
-				         && ((Kit*)output)->selectedDrum != nullptr
+				else if ((outputType == OutputType::KIT) && ((Kit*)output)->selectedDrum != nullptr
 				         && ((Kit*)output)->selectedDrum->type == DrumType::GATE) {
 					newItem = &soundEditorRootMenuGateDrum;
 				}
@@ -2152,17 +2168,17 @@ doMIDIOrCV:
 		}
 	}
 
-	// A refused session puts these back, so the editor stays on what it edited (a fix to stock, not specific to
-	// Generative mode: docs/upstream-candidates.md)
-	ParamManagerForTimeline* const oldParamManager = currentParamManager;
-	ModControllableAudio* const oldModControllable = currentModControllable;
-
 	// This isn't a very nice solution, but we have to set currentParamManager before calling
 	// checkPermissionToBeginSession(), because in a minority of cases, like "patch cable strength" / "modulation
-	// depth", it needs this.
+	// depth", it needs this. If permission is refused, the menu that's open stays open, so put these back - or it'd
+	// be left reading through another output's ParamManager (E411 if that has no patched params)
+	ParamManagerForTimeline* const previousParamManager = currentParamManager;
+	ModControllableAudio* const previousModControllable = currentModControllable;
+	const bool previousKitGlobalFXMenu = setupKitGlobalFXMenu;
 	currentParamManager = newParamManager;
 	// And we also have to set currentModControllable before focusing on the child item in a horizontal menu
 	currentModControllable = newModControllable;
+	setupKitGlobalFXMenu = newKitGlobalFXMenu;
 
 	MenuItem* horizontal_menu_child = newItem;
 	HorizontalMenu* parent = maybeGetParentMenu(horizontal_menu_child);
@@ -2177,9 +2193,12 @@ doMIDIOrCV:
 	    horizontal_menu_child->checkPermissionToBeginSession(newModControllable, sourceIndex, &newRange);
 
 	if (result == MenuPermission::NO) {
+		// The browser won't be opened so forget where maybeGetParentMenu() said to go once a file is chosen
+		sampleBrowser.clearMenuHeadingTo();
+		currentParamManager = previousParamManager;
+		currentModControllable = previousModControllable;
+		setupKitGlobalFXMenu = previousKitGlobalFXMenu;
 		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_PARAMETER_NOT_APPLICABLE));
-		currentParamManager = oldParamManager;
-		currentModControllable = oldModControllable;
 		return false;
 	}
 	if (result == MenuPermission::MUST_SELECT_RANGE) {
@@ -2377,27 +2396,22 @@ ModelStackWithThreeMainThings* SoundEditor::getCurrentModelStack(void* memory) {
 		// Generative mode (F6, spec §13.7): song level, before reading the current Clip; there may be none
 		return currentSong->setupModelStackWithSongAsTimelineCounter(memory);
 	}
-	InstrumentClip* clip = getCurrentInstrumentClip();
-	Instrument* instrument = getCurrentInstrument();
 
-	if (instrument->type == OutputType::KIT && clip->affectEntire) {
-		ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(memory);
-
-		return modelStack->addOtherTwoThingsButNoNoteRow(currentModControllable, currentParamManager);
-	}
-	else {
-		NoteRow* noteRow = nullptr;
-		int32_t noteRowIndex;
-		if (instrument->type == OutputType::KIT) {
-			Drum* selectedDrum = ((Kit*)instrument)->selectedDrum;
-			if (selectedDrum) {
-				noteRow = clip->getNoteRowForDrum(selectedDrum, &noteRowIndex);
+	auto* modelStack = currentSong->setupModelStackWithCurrentClip(memory);
+	auto* clip = getCurrentClip();
+	if (clip && clip->type == ClipType::INSTRUMENT && clip->output && clip->output->type == OutputType::KIT
+	    && !static_cast<InstrumentClip*>(clip)->affectEntire) {
+		auto* drum = static_cast<Kit*>(clip->output)->selectedDrum;
+		if (drum) {
+			int32_t noteRowIndex;
+			auto* noteRow = static_cast<InstrumentClip*>(clip)->getNoteRowForDrum(drum, &noteRowIndex);
+			if (noteRow) {
+				return modelStack->addNoteRow(noteRowIndex, noteRow)
+				    ->addOtherTwoThings(currentModControllable, currentParamManager);
 			}
 		}
-
-		return setupModelStackWithThreeMainThingsIncludingNoteRow(memory, currentSong, getCurrentClip(), noteRowIndex,
-		                                                          noteRow, currentModControllable, currentParamManager);
 	}
+	return modelStack->addOtherTwoThingsButNoNoteRow(currentModControllable, currentParamManager);
 }
 
 void SoundEditor::mpeZonesPotentiallyUpdated() {
