@@ -61,6 +61,9 @@
 #include "RZA1/uart/sio_char.h" // IWYU pragma: keep false positive, needed for R_INTC_Init
 #include "definitions.h"        // IWYU pragma: keep false positive, needed for memory limits
 #include "deluge/deluge.h"
+#if ENABLE_SYSEX_TEST
+#include "deluge/drivers/dmac/dmac.h"
+#endif
 #include <string.h> //memset
 
 #if defined(__thumb2__) || (defined(__thumb__) && defined(__ARM_ARCH_6M__))
@@ -133,6 +136,11 @@ static void relocateSDRAMSection(uint32_t* start, uint32_t* end, uint32_t* src) 
  * Return Value : none
  *******************************************************************************/
 void resetprg(void) {
+#if ENABLE_SYSEX_TEST
+	// For the test port's "report boot_dma": what the firmware that chainloaded this one left running, before anything
+	// here touches the channels. reset_handler.S has already cleared .bss, where dmaBootStates lives.
+	dmaRecordBootStates();
+#endif
 	emptySection(&__frunk_bss_start, &__frunk_bss_end);
 	emptySection(&__sdram_bss_start, &__sdram_bss_end);
 	// Enable all modules' clocks --------------------------------------------------------------

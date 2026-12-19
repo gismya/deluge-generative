@@ -52,6 +52,7 @@
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_follow.h"
+#include "io/midi/test_port.h"
 #include "lib/printf.h" // IWYU pragma: keep this over rides printf with a non allocating version
 #include "memory/general_memory_allocator.h"
 #include "model/clip/instrument_clip.h"
@@ -278,6 +279,18 @@ ActionResult sendPadOrButton(PIC::Response value, int32_t velocity) {
 	return Buttons::buttonAction(deluge::hid::Button(value), velocity, sdRoutineLock);
 }
 
+/// The PIC's "no presses happening" safety net: releases any pad or button the firmware still thinks is held. Not
+/// while the sysex test port holds an injected press down, which the PIC knows nothing of.
+static void noPressesHappening() {
+#if ENABLE_SYSEX_TEST
+	if (TestPort::holdingInjectedPresses()) {
+		return;
+	}
+#endif
+	matrixDriver.noPressesHappening(sdRoutineLock);
+	Buttons::noPressesHappening(sdRoutineLock);
+}
+
 // Mic velocity (hid/mic_velocity.h): a press that plays notes at its velocity waits here for its thump, with anything
 // that has to stay behind it (that pad's release; the "no presses happening" safety net). Everything else goes on
 // as it arrives.
@@ -360,8 +373,7 @@ bool sendQueuedEvents() {
 				waitingForSDRoutineToEnd = true;
 				return sentAny;
 			}
-			matrixDriver.noPressesHappening(sdRoutineLock);
-			Buttons::noPressesHappening(sdRoutineLock);
+			noPressesHappening();
 		}
 		else {
 			if (!event.measured) {
@@ -435,8 +447,7 @@ bool readButtonsAndPadsMeasuring() {
 				waitingForSDRoutineToEnd = true;
 			}
 			else {
-				matrixDriver.noPressesHappening(sdRoutineLock);
-				Buttons::noPressesHappening(sdRoutineLock);
+				noPressesHappening();
 			}
 		}
 		else if (util::to_underlying(value) == oledWaitingForMessage && deluge::hid::display::have_oled_screen) {
@@ -487,8 +498,7 @@ bool readButtonsAndPadsUnqueued() {
 				waitingForSDRoutineToEnd = true;
 				return false;
 			}
-			matrixDriver.noPressesHappening(sdRoutineLock);
-			Buttons::noPressesHappening(sdRoutineLock);
+			noPressesHappening();
 		}
 		else if (util::to_underlying(value) == oledWaitingForMessage && deluge::hid::display::have_oled_screen) {
 			oledAcknowledgementReceived(util::to_underlying(value));
@@ -498,6 +508,9 @@ bool readButtonsAndPadsUnqueued() {
 }
 
 bool readButtonsAndPads() {
+#if ENABLE_SYSEX_TEST
+	TestPort::sendPendingEvent();
+#endif
 
 	if (!usbInitializationPeriodComplete && (int32_t)(AudioEngine::audioSampleTimer - timeUSBInitializationEnds) >= 0) {
 		usbInitializationPeriodComplete = 1;
@@ -520,8 +533,29 @@ bool readButtonsAndPads() {
 	}
 
 	// Queued presses still go on (unmeasured) if mic velocity stops
-	bool const anything = (deluge::mic_velocity::active() || eventQueueCount > 0) ? readButtonsAndPadsMeasuring()
-	                                                                              : readButtonsAndPadsUnqueued();
+	bool anything = (deluge::mic_velocity::active() || eventQueueCount > 0) ? readButtonsAndPadsMeasuring()
+	                                                                        : readButtonsAndPadsUnqueued();
+
+#if ENABLE_SYSEX_TEST
+	// Injected edges go through the same call as the PIC's, one per call and only when the PIC has sent nothing.
+	if (!anything && !waitingForSDRoutineToEnd) {
+		if (auto injected = TestPort::takeHidEvent()) {
+			anything = true;
+			deluge::hid::display::Screensaver::noteActivity();
+			// "hold card_routine": the press is handled as one read inside a card wait.
+			const bool wasLocked = sdRoutineLock;
+			sdRoutineLock = wasLocked || TestPort::cardRoutineHeld();
+			const ActionResult result =
+			    sendPadOrButton(static_cast<PIC::Response>(injected->value), injected->velocity);
+			sdRoutineLock = wasLocked;
+			if (result == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
+				TestPort::putBackHidEvent();
+				waitingForSDRoutineToEnd = true;
+				return false;
+			}
+		}
+	}
+#endif
 
 	if (!sdRoutineLock && Buttons::shiftHasChanged()
 	    && runtimeFeatureSettings.get(RuntimeFeatureSettingType::LightShiftLed) == RuntimeFeatureStateToggle::On) {

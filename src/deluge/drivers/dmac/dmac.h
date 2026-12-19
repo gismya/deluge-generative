@@ -29,3 +29,17 @@ void dmaChannelStart(const uint32_t dma_channel);
 /// Stops every DMA channel and clears its status; a channel that won't stop is left as it is. The link-descriptor
 /// channels (audio, UART) keep reloading descriptors from RAM, so stop them before overwriting that RAM (chainload).
 void dmaStopAllChannels(void);
+
+#define NUM_DMA_CHANNELS 16
+
+#if ENABLE_SYSEX_TEST
+/// One channel's state as the firmware found it at boot. Test builds only, for the test port's "report boot_dma".
+struct DmaBootState {
+	uint32_t chstat; ///< CHSTAT_n: bit 0 EN (running), bit 2 TACT, bit 4 ER, bit 10 DER
+	uint32_t crla;   ///< CRLA_n: the link descriptor it last loaded
+	uint32_t crsa;   ///< CRSA_n: current source address
+	uint32_t crda;   ///< CRDA_n: current destination address
+};
+extern struct DmaBootState dmaBootStates[NUM_DMA_CHANNELS];
+void dmaRecordBootStates(void);
+#endif
