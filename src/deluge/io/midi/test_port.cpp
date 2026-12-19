@@ -59,6 +59,7 @@
 #include "io/midi/midi_engine.h"
 #include "io/midi/midi_follow.h"
 #include "io/midi/sysex.h"
+#include "io/midi/test_port_render.h"
 #include "model/action/action.h"
 #include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
@@ -100,6 +101,7 @@ enum class Kind : uint8_t {
 	ReportInput,
 	ReportBootDma,
 	ReportSidebar,
+	ReportRender, ///< "report render"
 	ResetRecipe,
 	ResetSettings,
 	PickGenre,
@@ -706,6 +708,8 @@ bool buttonFromName(const char* name, uint8_t* value) {
 ///   report input                an input_lag event: the longest press lag and gold-knob edge gap since the last one
 ///   report sidebar              pads_sidebar lit=<n>: how many of the 16 sidebar pads are lit in the frame sent to
 ///                               the pads (PadLEDs::image)
+///   report render               render_stats: the audio engine's render time and culls since the last report (in any
+///                               mode), then starts a new window, see reportRender()
 ///   report boot_dma             boot_dma events: the DMA channels that were still running, or had stopped on an
 ///                               error, when this firmware started (left by the firmware that chainloaded it, see
 ///                               dmaRecordBootStates() and reportBootDma())
@@ -831,6 +835,10 @@ bool parseLine(char* line, Entry* entry, const char** path) {
 		}
 		if (t.count == 2 && strcmp(t.token[1], "sidebar") == 0) {
 			*entry = {Kind::ReportSidebar, 0, 0};
+			return true;
+		}
+		if (t.count == 2 && strcmp(t.token[1], "render") == 0) {
+			*entry = {Kind::ReportRender, 0, 0};
 			return true;
 		}
 		if (t.count == 2 && strcmp(t.token[1], "sample") == 0) {
@@ -1296,6 +1304,30 @@ void reportSample() {
 	event("sample_timer sample=%lu", static_cast<unsigned long>(AudioEngine::audioSampleTimer));
 }
 
+/// "report render": the audio engine's renders since the last report, in any mode, then a new window starts (Perform's
+/// 4-bar report, gen_h16, also starts one). render_stats renders=<renderAudio() calls> samples=<rendered>
+/// counts=<getSystemTicks() counts in renderAudio()> ns_per_sample=<counts / samples, in ns> max_us=<the slowest
+/// render> culls=<voices culled for CPU> voices=<sounding now> underruns=<audio routine entries after the TX ring ran
+/// dry>. Send one to start a window: the first after boot covers everything since.
+void reportRender() {
+	const TestPort::RenderTiming render = TestPort::renderTiming;
+	TestPort::renderTiming = {};
+	uint32_t renders = 0;
+	for (uint32_t n : render.hist) {
+		renders += n;
+	}
+	constexpr uint64_t kNsPerCount = 1'000'000'000;
+	const uint64_t nsTotal = uint64_t{render.counts} * kNsPerCount / DELUGE_CLOCKS_PER;
+	event("render_stats renders=%lu samples=%lu counts=%lu ns_per_sample=%lu max_us=%lu culls=%lu voices=%ld "
+	      "underruns=%lu",
+	      static_cast<unsigned long>(renders), static_cast<unsigned long>(render.samples),
+	      static_cast<unsigned long>(render.counts),
+	      static_cast<unsigned long>(render.samples > 0 ? nsTotal / render.samples : 0),
+	      static_cast<unsigned long>(render.maxCounts / (DELUGE_CLOCKS_PER / 1'000'000)),
+	      static_cast<unsigned long>(render.culls), static_cast<long>(AudioEngine::getNumVoices()),
+	      static_cast<unsigned long>(render.underruns));
+}
+
 /// A "wait <ms>" taken under the sample clock, at the start of a render window: it ends ms * 44.1 samples (rounded)
 /// later, and takeClockedEntries() ends a window there.
 void startSampleWait(int32_t ms) {
@@ -1639,6 +1671,10 @@ std::optional<HidEvent> takeHidEvent() {
 
 		case Kind::ReportBootDma:
 			reportBootDma();
+			break;
+
+		case Kind::ReportRender:
+			reportRender();
 			break;
 
 		case Kind::ReportSidebar: {
