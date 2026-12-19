@@ -1,0 +1,214 @@
+// The package planner: from an analysis and the ticked fixes, write the optimized package.
+//
+// Non-destructive: converted files get new names next to the originals, named after their content
+// (<NAME>_OPT_<crc32>.WAV), the song is written as a new song (<NAME> OPT.XML), and every reference in it is repointed.
+// Other songs and presets on the card keep the originals: a resampled file under the old name would break their sample
+// positions. The content name matters because a zip shows us only this song's files, not the card: an _OPT file
+// already on the card (from optimizing another song) can only share a name with ours if it holds the same audio.
+
+import { parseAudio, decodeAudio, encodeWav } from "./audio.js";
+import { downmix } from "./mono.js";
+import { resample, resampledLength } from "./resample.js";
+import { rescaleZone, rescaleSmplLoops } from "./rescale.js";
+import { spliceText } from "./songxml.js";
+import { unicodeToCp437 } from "./cp437.js";
+import { nextTick } from "./analyze.js";
+import { crc32 } from "./zip.js";
+
+const splitExt = (p) => {
+	const slash = p.lastIndexOf("/");
+	const dot = p.lastIndexOf(".");
+	return dot > slash ? [p.slice(0, dot), p.slice(dot)] : [p, ""];
+};
+
+/** <stem>_OPT_<crc32 of data><ext>, with _<n> for n > 1. Other extensions become .wav, in the original's case. */
+export function optName(path, data, n = 1) {
+	const [stem, ext0] = splitExt(path);
+	const ext = /^\.wav$/i.test(ext0) ? ext0 : ext0 && ext0 === ext0.toLowerCase() ? ".wav" : ".WAV";
+	const tag = crc32(data).toString(16).toUpperCase().padStart(8, "0");
+	return `${stem}_OPT_${tag}${n === 1 ? "" : `_${n}`}${ext}`;
+}
+
+const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The first optName that the package doesn't hold, or holds with these exact bytes: {name, existing}. A device
+ * package sees the whole folder on the card, so the name is free there too. The size is compared before the bytes,
+ * which over USB costs a read.
+ */
+export async function freeOptName(pkg, path, data, takenLower) {
+	for (let n = 1; ; n++) {
+		const name = optName(path, data, n);
+		if (!takenLower.has(name.toLowerCase())) return { name, existing: false };
+		const e = pkg.get(name);
+		if (e && (e.size == null || e.size === data.length) && sameBytes(await e.read(), data)) return { name, existing: true };
+	}
+}
+
+/** SONGS/<NAME> OPT.XML, then OPT2... */
+export function optSongName(songPath, takenLower) {
+	const [stem] = splitExt(songPath);
+	for (let n = 1; ; n++) {
+		const name = `${stem} OPT${n === 1 ? "" : n}.XML`;
+		if (!takenLower.has(name.toLowerCase())) return name;
+	}
+}
+
+/** Per-file conversion ops from the ticked fix findings: Map path -> {rate?, mono?, bits?, format?, fixes: []}. */
+export function fileOps(findings, selected) {
+	const ops = new Map();
+	for (const f of findings) {
+		if (f.kind !== "fix" || !selected.has(f.id) || !f.apply) continue;
+		if (!ops.has(f.file)) ops.set(f.file, { fixes: [] });
+		const op = ops.get(f.file);
+		f.apply(op);
+		op.fixes.push(f);
+	}
+	return ops;
+}
+
+/** Convert one file's bytes by op. Returns {data, info (of the output), oldFrames, newFrames, summary}. */
+export function convertFile(bytes, op) {
+	const info = parseAudio(bytes);
+	let ch = decodeAudio(bytes, info);
+	const steps = [];
+	if (op.mono && ch.length === 2) {
+		ch = [downmix(ch[0], ch[1], op.mono)];
+		steps.push(op.mono === "MIX" ? "stereo mixed down to mono" : "stereo → mono");
+	}
+	const oldFrames = info.frames;
+	let rate = info.rate;
+	if (op.rate && op.rate !== info.rate) {
+		ch = ch.map((c) => resample(c, info.rate, op.rate));
+		steps.push(`${info.rate / 1000} kHz → ${op.rate / 1000} kHz`);
+		rate = op.rate;
+	}
+	const newFrames = resampledLength(oldFrames, info.rate, rate);
+	const inBits = info.float ? 32 : info.bits;
+	const bits = op.bits ?? (inBits <= 16 ? 16 : 24);
+	if (bits !== inBits || info.float) steps.push(`${info.float ? "32-bit float" : `${inBits}-bit`} → ${bits}-bit`);
+	if (info.extensible || info.container === "aiff" || info.float) steps.push("re-saved as a standard WAV");
+	const dither = bits < inBits || info.float || rate !== info.rate;
+	let smpl = null;
+	if (info.smpl) {
+		const loops = rate !== info.rate ? rescaleSmplLoops(info.smpl.loops, oldFrames, newFrames) : info.smpl.loops;
+		smpl = { raw: info.smpl.raw, loops };
+	}
+	const data = encodeWav({ channels: ch, rate, bits, smpl, inst: info.inst, dither });
+	return { data, oldFrames, newFrames, resampled: rate !== info.rate, summary: steps.join(", ") || "rewritten" };
+}
+
+const toXmlPath = (unicodePath) => {
+	const p = unicodeToCp437(unicodePath);
+	if (p === null) throw new Error(`${unicodePath} has characters the Deluge's FAT code page (437) can't hold.`);
+	return p;
+};
+
+const latin1Encode = (s) => {
+	const out = new Uint8Array(s.length);
+	for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+	return out;
+};
+
+/**
+ * Build the optimized package. Returns {songName, entries: [{name, data, kind, existing}], notes, changes}.
+ * kind: "song", "converted" (a new _OPT file), "sample" (an unchanged one) or "notes"; existing: the package already
+ * holds this exact file (a converted file from an earlier run).
+ * selected: Set of finding ids that are ticked. includeUnchanged: false leaves out the unchanged samples (and doesn't
+ * read them): writing back to a card only needs the new files.
+ */
+export async function buildOptimized(
+	pkg,
+	a,
+	findings,
+	selected,
+	{ onProgress = () => {}, yieldEvery = nextTick, includeUnchanged = true, reserved = new Set() } = {},
+) {
+	// reserved: lower-case paths to treat as taken too (e.g. a zip's song name, so a later write can't reuse it)
+	const taken = new Set([...pkg.paths.map((p) => p.toLowerCase()), ...reserved]);
+	const ops = fileOps(findings, selected);
+	const edits = [];
+	const entries = new Map(); // name -> {data, kind, existing}
+	const changes = [];
+	let done = 0;
+	const total = a.files.size;
+
+	for (const f of a.files.values()) {
+		onProgress({ done, total, file: f.path });
+		const op = f.wavetable ? null : ops.get(f.path);
+		const bytes = op || includeUnchanged ? await pkg.get(f.path).read() : null;
+		let outPath = f.path;
+		if (op) {
+			const conv = convertFile(bytes, op);
+			const free = await freeOptName(pkg, f.path, conv.data, taken);
+			outPath = free.name;
+			taken.add(outPath.toLowerCase());
+			entries.set(outPath, { data: conv.data, kind: "converted", existing: free.existing });
+			changes.push({ from: f.path, to: outPath, summary: conv.summary, fixes: op.fixes.map((x) => x.title), existing: free.existing });
+			if (conv.resampled) {
+				for (const r of f.refs) {
+					const old = Object.fromEntries(Object.entries(r.positions).map(([k, v]) => [k, v.value]));
+					const scaled = rescaleZone(old, conv.oldFrames, conv.newFrames, { audioClip: r.owner === "audioClip" });
+					for (const [k, v] of Object.entries(scaled)) {
+						if (v !== old[k]) edits.push({ start: r.positions[k].start, end: r.positions[k].end, value: String(v) });
+					}
+				}
+			}
+		} else if (bytes) {
+			entries.set(f.path, { data: bytes, kind: "sample", existing: true });
+		}
+		for (const r of f.refs) {
+			// repoint a converted file, and spell out a collect-media path (the new song name breaks that fallback)
+			if (outPath !== f.path || r.viaFallback) edits.push({ ...r.span, value: toXmlPath(outPath) });
+		}
+		if (outPath === f.path && f.refs.some((r) => r.viaFallback))
+			changes.push({ from: f.path, to: f.path, summary: "path written out in full (it was found in the song's collected-media folder)", fixes: [] });
+		done++;
+		await yieldEvery();
+	}
+
+	const songName = optSongName(a.songPath, taken);
+	const songText = spliceText(a.songText, edits);
+	const missing = [...new Set(a.refs.filter((r) => r.active && r.path && !r.resolved).map((r) => r.path))];
+	const notes = optimizedNotes(a, songName, changes, missing);
+	onProgress({ done, total, file: null });
+	return {
+		songName,
+		changes,
+		notes,
+		entries: [
+			{ name: songName, data: latin1Encode(songText), kind: "song", existing: false },
+			...[...entries].sort(([x], [y]) => (x < y ? -1 : 1)).map(([name, e]) => ({ name, ...e })),
+			{ name: "OPTIMIZED.txt", data: new TextEncoder().encode(notes), kind: "notes", existing: false },
+		],
+	};
+}
+
+function optimizedNotes(a, songName, changes, missing) {
+	const lines = [
+		"Deluge song optimizer",
+		"",
+		`Original song: ${a.songPath} (not changed, not included)`,
+		`Optimized song: ${songName}`,
+		"",
+		"How to use: copy the files in this zip into the same folders on your SD card (SONGS into SONGS, SAMPLES into",
+		"SAMPLES), keeping the folders inside them. On a Mac, hold Option while you drag a folder onto one that's already",
+		"on the card, then choose Merge. Never choose Replace: it deletes the card's folder and everything in it.",
+		"",
+		"Your original song and samples stay as they are: converted samples get new names (_OPT_ and a code), and the",
+		"song is a new song. Other songs, kits and synths keep using the original samples.",
+		"Converted samples are named after their content, so a file of that name already on the card holds the same audio.",
+		`If the card already has a song called ${songName.replace(/^.*\//, "")}, copying replaces it.`,
+		"",
+	];
+	if (changes.length) {
+		lines.push("Changed samples:");
+		for (const c of changes) lines.push(`- ${c.from} -> ${c.to}: ${c.summary}`);
+	} else lines.push("No samples were changed.");
+	if (missing.length) {
+		lines.push("", "Still missing (not in the package you gave; these stay silent):");
+		for (const m of missing) lines.push(`- ${m}`);
+	}
+	lines.push("");
+	return lines.join("\r\n");
+}

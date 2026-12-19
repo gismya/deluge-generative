@@ -1,0 +1,459 @@
+// The diagnostics: one table entry per rule. Adding a rule = adding an entry.
+//
+// Entry: {id, kind: "fix" | "advice" | "error", title, why?, cite, detect(analysis) -> [finding fields]}
+//   A finding: {message, file?, label?, saves?: ["CPU","RAM","SD"], changesSound?: string|false, restores?, defaultOn?,
+//   apply?(op)}
+//   kind "fix" findings get a checkbox, grouped by file on the page: `label` is the short text next to it ("48 kHz →
+//   44.1 kHz"), `message` the per-file detail, and the rule's `why` is said once for all its files. apply(op) adds the
+//   change to that file's conversion (planner.js). `restores` marks a fix that makes an unplayable sample play.
+//   Wording is for musicians: no firmware jargon in title, label, message or why; the firmware lives in `cite`.
+//   `cite` says where in the firmware the rule comes from (src/deluge/...).
+
+import { decodable } from "./analyze.js";
+import { decaySamples } from "./load.js";
+
+// A long release only keeps a voice going if the note ends before the envelope does: with sustain 0 and a short decay
+// (under half a second), the envelope switches off first (modulation/envelope.cpp:62-66), whatever the release.
+const longRelease = (s) => (s.release ?? -1) >= 0 && !(s.env?.sustain === -2147483648 && decaySamples(s.env.decay) < 22050);
+
+const base = (p) => p.slice(p.lastIndexOf("/") + 1);
+const list = (names) => {
+	const a = [...names];
+	return a.length <= 3 ? a.join(", ") : `${a.slice(0, 3).join(", ")} and ${a.length - 3} more`;
+};
+const used = (f) => `used by ${list(f.users)}`;
+
+// Files a sample fix may touch: decodable, not a wavetable (resampling or mono-izing breaks a wavetable's cycles,
+// audio_file.cpp:107-119), and in a shape the converter writes (1-2 channels).
+const convertible = (a) => [...a.files.values()].filter((f) => decodable(f.info) && !f.wavetable && f.info.channels <= 2);
+
+const srcBits = (info) => (info.float ? 32 : info.bits);
+
+// One channel silent: AUTO keeps the other. The sound then plays in the centre instead of on one side.
+const oneSided = (f) => f.stereo && !f.stereo.identical && f.stereo.auto !== "MIX";
+
+// A load problem (audio.js loadProblems) in plain words; the firmware detail stays in the finding's `technical`.
+function plainProblem(p, info) {
+	switch (p.code) {
+		case "empty":
+			return "the file is empty";
+		case "tooBig":
+			return "it's over 1 GB";
+		case "aifc":
+			return "it's a compressed AIFF (AIFF-C)";
+		case "notAudio":
+			return "it isn't a WAV or AIFF file";
+		case "noFmt":
+		case "noData":
+			return "the file is damaged";
+		case "extensible":
+		case "format":
+			return "it's in a WAV variant the Deluge can't open";
+		case "comm18":
+			return "its AIFF header is in a form the Deluge can't read";
+		case "bits":
+			return `${info.bits}-bit audio isn't supported`;
+		case "channels":
+			return `it has ${info.channels} channels (only mono or stereo play)`;
+		case "rate":
+			return `its sample rate (${info.rate / 1000} kHz) is outside what the Deluge plays`;
+		default:
+			return p.message;
+	}
+}
+
+// A file some fix rule offers to convert (whether or not it ends up ticked).
+const wouldConvert = (f) =>
+	f.info.rate !== 44100 || f.info.channels === 2 || srcBits(f.info) > 16 || f.info.container === "aiff" || f.info.extensible || f.info.formatTag !== 1;
+
+export const RULES = [
+	// ---- errors ----
+	{
+		id: "E-missing",
+		kind: "error",
+		title: "Missing sample",
+		cite: "storage/audio/audio_file_manager.cpp:481-760 (no card-wide search); processing/source.cpp:112-125",
+		detect(a) {
+			const byPath = new Map();
+			for (const r of a.refs) {
+				if (!r.active || !r.path || r.resolved) continue;
+				if (!byPath.has(r.path)) byPath.set(r.path, new Set());
+				byPath.get(r.path).add(r.context.kind === "audioClip" ? `audio clip “${r.context.name}”` : `the sound “${r.context.name}”`);
+			}
+			return [...byPath].map(([path, who]) => ({
+				file: path,
+				message: `${path} isn't ${a.onCard ? "on the card" : "in what you opened"}, so ${list(who)} will be silent${
+					[...who].some((w) => w.startsWith("audio clip")) ? " (and the Deluge shows an error when the song loads)" : ""
+				}. Put the file back at that path, or pick another sample for ${[...who].length > 1 ? "them" : "it"} on the Deluge.`,
+			}));
+		},
+	},
+	{
+		id: "E-unloadable",
+		kind: "error",
+		title: "The Deluge can't load this sample",
+		cite: "storage/audio/audio_file.cpp:131-186, 308-354; audio_file_manager.cpp:861-875",
+		detect(a) {
+			return [...a.files.values()]
+				.filter((f) => f.problems.length)
+				.map((f) => {
+					const fixable = f.problems.every((p) => p.code === "extensible" || p.code === "rate" || p.code === "comm18" || p.code === "format");
+					return {
+						file: f.path,
+						message: `${base(f.path)} won't play on the Deluge: ${f.problems.map((p) => plainProblem(p, f.info)).join("; ")}.${
+							fixable && decodable(f.info) && !f.wavetable ? " The “Re-save as a standard WAV” fix below makes it play." : ""
+						}`,
+						technical: f.problems.map((p) => p.message).join(" "),
+					};
+				});
+		},
+	},
+
+	// ---- fixes ----
+	{
+		id: "F-rate",
+		kind: "fix",
+		title: "Convert to 44.1 kHz",
+		why: "The Deluge runs at 44.1 kHz. A sample at another rate has to be recalculated to play, even at its original pitch. The Deluge keeps a recalculated copy in spare RAM when it can, but the first note, and every note whose pitch moves, costs CPU, and the copy takes RAM. At 44.1 kHz it plays straight from the card. The start, end and loop points the song sets in it are moved to match, and only sound above 20 kHz is lost, which nobody hears.",
+		cite: "model/sample/sample_holder_for_voice.cpp:179 (neutral increment = rate/44100); model/voice/voice_sample.cpp:1082-1106 (sinc unless native); model/sample/sample.cpp:171-240 (cache of resampled audio)",
+		detect(a) {
+			return convertible(a)
+				.filter((f) => f.info.rate !== 44100)
+				.map((f) => ({
+					file: f.path,
+					label: `${f.info.rate / 1000} kHz → 44.1 kHz`,
+					message: f.info.rate < 44100 ? "Below 44.1 kHz, so the file gets bigger, but it plays without the extra work." : "",
+					saves: f.info.rate > 44100 ? ["CPU", "RAM", "SD"] : ["CPU"],
+					changesSound: false,
+					defaultOn: true,
+					apply: (op) => (op.rate = 44100),
+				}));
+		},
+	},
+	{
+		id: "F-mono-safe",
+		kind: "fix",
+		title: "Stereo to mono",
+		why: "A stereo sample makes the whole voice stereo: twice the work, memory and card reading. When both channels carry the same sound, mono sounds the same.",
+		cite: "processing/source.cpp:89-101 (a stereo file makes the whole voice stereo); model/voice/voice.cpp:1514-1606",
+		detect(a) {
+			return convertible(a)
+				.filter((f) => f.stereo?.safe && !oneSided(f))
+				.map((f) => {
+					const how = f.stereo.identical ? "Left and right are identical." : "Left and right are practically identical.";
+					return {
+						file: f.path,
+						label: "Stereo → mono",
+						message: how,
+						saves: ["CPU", "RAM", "SD"],
+						changesSound: false,
+						defaultOn: true,
+						apply: (op) => (op.mono = f.stereo.auto),
+					};
+				});
+		},
+	},
+	{
+		id: "F-mono-side",
+		kind: "fix",
+		title: "Stereo with one silent channel to mono",
+		why: "A sample with one silent channel is usually a mono recording that landed on one side. It costs twice the work of mono and plays only on that side. As mono it plays in the centre, so it's not ticked unless you tick it.",
+		cite: "processing/source.cpp:89-101 (a stereo file makes the whole voice stereo); model/sample/sample_recorder.cpp (inputHasNoRightChannel); gismya/deluge-generative#614 (AUTO)",
+		detect(a) {
+			return convertible(a)
+				.filter((f) => f.stereo?.safe && oneSided(f))
+				.map((f) => {
+					const side = f.stereo.auto === "LEFT" ? "left" : "right";
+					return {
+						file: f.path,
+						label: "Stereo → mono",
+						message: `The ${side === "left" ? "right" : "left"} channel is silent, so it plays only on the ${side} now.`,
+						saves: ["CPU", "RAM", "SD"],
+						changesSound: "moves it to the centre",
+						defaultOn: false,
+						apply: (op) => (op.mono = f.stereo.auto),
+					};
+				});
+		},
+	},
+	{
+		id: "F-mono-stereo",
+		kind: "fix",
+		title: "Mix stereo down to mono",
+		why: "Mixing left and right together halves the cost, but the sound is no longer wide. Worth it for sounds that don't need width, like kicks and basses. Not ticked unless you tick it.",
+		cite: "processing/source.cpp:89-101; gismya/deluge-generative#614 (MIX = (L+R)/2)",
+		detect(a) {
+			return convertible(a)
+				.filter((f) => f.stereo && !f.stereo.safe)
+				.map((f) => ({
+					file: f.path,
+					label: "Mix stereo → mono",
+					message: "",
+					saves: ["CPU", "RAM", "SD"],
+					changesSound: "loses stereo width",
+					defaultOn: false,
+					apply: (op) => (op.mono = "MIX"),
+				}));
+		},
+	},
+	{
+		id: "F-bits",
+		kind: "fix",
+		title: "Convert to 16-bit",
+		why: "16-bit sounds the same for nearly all music and takes a third less memory and card reading than 24-bit, and half of what 32-bit takes. It doesn't save CPU.",
+		cite: "model/sample/sample_low_level_reader.cpp:1121-1133 (same CPU at any depth); storage/cluster/cluster.cpp:68-161",
+		detect(a) {
+			return convertible(a)
+				.filter((f) => srcBits(f.info) > 16)
+				.map((f) => ({
+					file: f.path,
+					label: `${f.info.float ? "32-bit float" : `${f.info.bits}-bit`} → 16-bit`,
+					message: "",
+					saves: ["RAM", "SD"],
+					changesSound: false,
+					defaultOn: true,
+					apply: (op) => (op.bits = 16),
+				}));
+		},
+	},
+	{
+		id: "F-format",
+		kind: "fix",
+		title: "Re-save as a standard WAV",
+		why: "Some WAV variants don't load on the Deluge at all, and AIFF and floating-point files are converted every time the song loads. A standard WAV loads directly.",
+		cite: "storage/audio/audio_file.cpp:159-166 (EXTENSIBLE rejected), 336-340 (AIFF byte-swapped); util/fixedpoint.h:136-138",
+		detect(a) {
+			return convertible(a)
+				.filter((f) => f.info.container === "aiff" || f.info.float || f.info.extensible || f.info.formatTag !== 1)
+				.map((f) => {
+					const restores = f.info.extensible || (f.info.container === "wav" && !(f.info.formatTag === 1 || f.info.formatTag === 3));
+					return {
+						file: f.path,
+						label: f.info.container === "aiff" ? "AIFF → WAV" : "Re-save as a standard WAV",
+						message: "",
+						restores,
+						saves: restores ? [] : ["CPU"],
+						changesSound: false,
+						defaultOn: true,
+						apply: (op) => (op.format = true),
+					};
+				});
+		},
+	},
+
+	// ---- advice (settings on the Deluge; nothing written) ----
+	{
+		id: "A-unison",
+		kind: "advice",
+		title: "Unison",
+		why: "Every note plays as many copies of the sound as UNISON > NUMBER says. Lower it where you don't need the thickness.",
+		cite: "model/voice/voice.cpp:1970 (each unison part renders the whole source); processing/source.cpp:94-96",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.unison > 1)
+				.map((s) => {
+					// the page adds "twice that work while its sample is stereo" unless a mono fix for it is ticked
+					const stereo = a.refs.find((r) => r.context.name === s.name && a.files.get(r.resolved)?.info.channels === 2);
+					return {
+						message: `${s.name}: UNISON is ${s.unison}, so every note plays ${s.unison} copies of the sound. Lower UNISON > NUMBER if you don't need the thickness.`,
+						subject: s.name,
+						detail: `UNISON ${s.unison}`,
+						stereoFile: stereo?.resolved ?? null,
+					};
+				});
+		},
+	},
+	{
+		id: "A-timestretch",
+		kind: "advice",
+		title: "Time-stretched samples",
+		why: "These sounds' samples are time-stretched (PITCH/SPEED independent, or SPEED moved). That's the most expensive way to play a sample. Turn it off where you don't need it.",
+		cite: "model/voice/voice_unison_part_source.cpp:143-150, 201-218; model/voice/voice_sample.cpp:1323-1369",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.timeStretch)
+				.map((s) => ({
+					subject: s.name,
+					message: `${s.name}: its sample is time-stretched (PITCH/SPEED independent, or SPEED moved). That's the most expensive way to play a sample. Turn it off where you don't need it.`,
+				}));
+		},
+	},
+	{
+		id: "A-clip-stretch",
+		kind: "advice",
+		title: "Audio clip stretched in real time",
+		why: "An audio clip with PITCH/SPEED independent on a file that isn't 44.1 kHz most likely keeps the Deluge stretching it in real time for as long as it plays, which is heavy. Converting the file to 44.1 kHz (above) stops that.",
+		cite: "model/clip/audio_clip.cpp:617-651 (snaps to no-stretch only at the native rate)",
+		detect(a) {
+			return a.audioClips
+				.filter((c) => c.pitchSpeedIndependent)
+				.map((c) => ({ c, f: a.files.get(a.refs.find((r) => r.owner === "audioClip" && r.path === c.path)?.resolved) }))
+				.filter(({ f }) => f && f.info.rate && f.info.rate !== 44100)
+				.map(({ c, f }) => ({
+					file: f.path,
+					subject: `audio clip ${c.name}`,
+					detail: `${base(f.path)}, ${f.info.rate / 1000} kHz`,
+					message: `Audio clip ${c.name} plays ${base(f.path)} (${f.info.rate / 1000} kHz) with PITCH/SPEED independent, so the Deluge most likely stretches it in real time for as long as it plays, which is heavy. Converting the file to 44.1 kHz (above) stops that.`,
+				}));
+		},
+	},
+	{
+		id: "A-poly",
+		kind: "advice",
+		title: "Voices piling up",
+		why: "With POLYPHONY on poly, notes from the arpeggiator or with a long release keep sounding and stack up. AUTO, or a shorter release, keeps the count down. Or lower MAX VOICES in the same VOICE menu: past it, the oldest note fades out.",
+		cite: "processing/sound/sound.cpp:1612-1644 (non-POLY releases older voices); sound.cpp:4909-4915 (maxVoices, default 8, sound.h:121); gui/menu_item/voice/polyphony.h (1-16 or OFF = 127, POLY only)",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.polyphonic === "poly" && (s.arp || longRelease(s)) && !(s.maxVoices != null && s.maxVoices <= 4))
+				.map((s) => {
+					const max = s.maxVoices ?? 8;
+					const cap = max > 16 ? "Max Voices off" : `Max Voices ${max}`;
+					const why = [s.arp && "arpeggiator on", longRelease(s) && "long release"].filter(Boolean);
+					return {
+						subject: s.name,
+						detail: [...why, cap].join(", "),
+						message: `${s.name}: POLYPHONY is poly, with ${[s.arp && "the arpeggiator on", longRelease(s) && "a long release"]
+							.filter(Boolean)
+							.join(" and ")}, so voices stack up (${cap}). AUTO, a shorter release or a lower MAX VOICES keeps the count down.`,
+					};
+				});
+		},
+	},
+	{
+		id: "A-pitch-moves",
+		kind: "advice",
+		title: "Samples with moving pitch",
+		why: "An LFO, envelope or portamento moves the pitch of these samples, so the Deluge can't reuse a prepared copy: it recalculates every note live with its finest interpolation, the costliest kind. Setting INTERPOLATION to LINEAR in the sample's oscillator menu makes that much cheaper. It can sound a little harsher on notes pitched far up, so listen before you keep it.",
+		cite: "model/voice/voice.cpp:2131-2192 (no cache with porta, or env/LFO/random/aftertouch to pitch); model/voice/voice_sample.cpp:430-439 (pitch change drops the cache); model/sample/sample_controls.cpp:28-50 (linear: 2 taps, sinc: 16)",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.pitchMovers?.length)
+				.map((s) => ({
+					subject: s.name,
+					detail: s.pitchMovers.join(", "),
+					message: `${s.name}: ${s.pitchMovers.join(", ")} moves a sample's pitch, so every note is recalculated live. INTERPOLATION set to LINEAR is cheaper.`,
+				}));
+		},
+	},
+	{
+		id: "A-many-sounds",
+		kind: "advice",
+		title: "Many sounds",
+		cite: "website manual, cpu_and_memory.mdx (per-sound overhead); processing/sound/sound.cpp:2176-2215",
+		detect(a) {
+			return a.sounds.length > 50
+				? [
+						{
+							message: `The song has ${a.sounds.length} sounds (synths and kit rows). Each one carries its own FX chain; past about 50 the overhead shows. Delete unused kit rows and tracks.`,
+						},
+					]
+				: [];
+		},
+	},
+	{
+		id: "A-drive",
+		kind: "advice",
+		title: "Drive filter always on",
+		why: "LPF MODE Drive runs on every voice, even with the filter open. Use 24dB where you don't need the drive.",
+		cite: "processing/sound/sound.cpp:2526-2537 (drive LPF always runs); dsp/filter/lpladder.cpp:58-75",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.lpfMode === "24dBDrive")
+				.map((s) => ({
+					subject: s.name,
+					message: `${s.name}: LPF MODE is Drive, which runs on every voice even with the filter open. Use 24dB if you don't need the drive.`,
+				}));
+		},
+	},
+	{
+		id: "A-grain",
+		kind: "advice",
+		title: "Grain mod FX",
+		why: "MOD-FX TYPE Grain is one of the heaviest mod FX. Another type, or none, is lighter.",
+		cite: "model/mod_controllable/mod_controllable_audio.cpp:168-174",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.modFXType === "grain")
+				.map((s) => ({ subject: s.name, message: `${s.name}: MOD-FX TYPE is Grain, one of the heaviest mod FX. Another type, or none, is lighter.` }));
+		},
+	},
+	{
+		id: "A-dx7",
+		kind: "advice",
+		title: "DX7 engine",
+		why: "A DX7 oscillator runs 6-operator FM on every voice, and the MkI engine is the slowest. Fewer voices, or the modern engine, help.",
+		cite: "dsp/dx/dx7note.cpp:66-78 (MkI core is the slow path); model/voice/voice.cpp:1273+",
+		detect(a) {
+			return a.sounds
+				.filter((s) => s.oscTypes.includes("dx7"))
+				.map((s) => ({
+					subject: s.name,
+					detail: s.dx7EngineMode === "2" ? "MkI engine" : null,
+					message: `${s.name}: a DX7 oscillator runs 6-operator FM on every voice${
+						s.dx7EngineMode === "2" ? ", and it's set to the MkI engine, the slowest" : ""
+					}. Fewer voices, or the modern engine, help.`,
+				}));
+		},
+	},
+	{
+		id: "A-priority",
+		kind: "advice",
+		title: "Voice priority",
+		cite: "model/voice/voice.cpp:2565-2581 (cull order); processing/engines/audio_engine.cpp:454-527",
+		detect(a) {
+			const heavy = RULES.filter((r) => ["A-unison", "A-timestretch", "A-poly", "A-many-sounds", "A-drive", "A-grain", "A-dx7"].includes(r.id)).some(
+				(r) => r.detect(a).length,
+			);
+			const same = new Set(a.sounds.map((s) => s.voicePriority)).size <= 1;
+			return heavy && same && a.sounds.length > 1
+				? [
+						{
+							message:
+								"All sounds have the same voice PRIORITY. When the Deluge runs out of CPU it drops voices from low-priority sounds first: set your lead and drums to high, pads to low.",
+						},
+					]
+				: [];
+		},
+	},
+	{
+		id: "A-shared",
+		kind: "advice",
+		title: "Other songs use these samples too",
+		why: "Other songs aren't changed: they keep the original files. Check them here too if you want them lighter.",
+		cite: "storage/audio/audio_file_manager.cpp:435-461 (a song loads the files it names; converted files get new names, so other songs keep the originals)",
+		detect: (a) =>
+			a.otherUsers
+				? convertible(a)
+						.filter((f) => a.otherUsers.get(f.path)?.size && wouldConvert(f))
+						.map((f) => ({
+							file: f.path,
+							subject: base(f.path),
+							detail: `also in ${list([...a.otherUsers.get(f.path)].map((s) => base(s).replace(/\.xml$/i, "")))}`,
+							message: `${base(f.path)} is also used by ${list([...a.otherUsers.get(f.path)].map((s) => base(s).replace(/\.xml$/i, "")))}. They aren't changed: they keep the original file. Check them here too if you want them lighter.`,
+						}))
+				: [],
+	},
+];
+
+/** Run every rule. Returns findings with {id, rule, kind, title, cite, ...detected fields}. */
+export function runRules(analysis, rules = RULES) {
+	const out = [];
+	for (const rule of rules) {
+		rule.detect(analysis).forEach((f, i) => {
+			out.push({
+				id: `${rule.id}:${f.file ?? i}`,
+				rule: rule.id,
+				kind: rule.kind,
+				title: rule.title,
+				why: rule.why ?? null,
+				cite: rule.cite,
+				defaultOn: false,
+				changesSound: false,
+				saves: [],
+				...f,
+			});
+		});
+	}
+	return out;
+}

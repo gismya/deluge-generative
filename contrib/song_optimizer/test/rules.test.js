@@ -1,0 +1,86 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { runRules } from "../lib/rules.js";
+
+// An analysis with only the fields the advice rules read.
+const sound = (name, more = {}) => ({
+	name,
+	unison: 1,
+	timeStretch: false,
+	polyphonic: "auto",
+	arp: false,
+	release: null,
+	lpfMode: "24dB",
+	modFXType: "none",
+	oscTypes: [],
+	dx7EngineMode: null,
+	voicePriority: "1",
+	...more,
+});
+const analysis = (sounds) => ({ sounds, audioClips: [], refs: [], files: new Map() });
+
+test("advice says the setting's why once, and each sound it applies to as a subject with a short detail", () => {
+	const findings = runRules(
+		analysis([
+			sound("VOX_D", { timeStretch: true }),
+			sound("VOX_D2", { timeStretch: true }),
+			sound("PAD", { unison: 4, polyphonic: "poly", arp: true, release: 10 }),
+			sound("BASS", { unison: 2 }),
+		]),
+	);
+	const stretch = findings.filter((f) => f.rule === "A-timestretch");
+	assert.deepEqual(
+		stretch.map((f) => f.subject),
+		["VOX_D", "VOX_D2"],
+	);
+	assert.match(stretch[0].why, /most expensive way to play a sample/);
+	assert.equal(stretch[0].why, stretch[1].why, "one explanation for the whole setting");
+	assert.doesNotMatch(stretch[0].detail ?? "", /most expensive/, "the per-sound detail doesn't repeat the why");
+
+	const unison = findings.filter((f) => f.rule === "A-unison");
+	assert.deepEqual(
+		unison.map((f) => [f.subject, f.detail]),
+		[
+			["PAD", "UNISON 4"],
+			["BASS", "UNISON 2"],
+		],
+	);
+	const poly = findings.find((f) => f.rule === "A-poly");
+	assert.equal(poly.subject, "PAD");
+	assert.equal(poly.detail, "arpeggiator on, long release, Max Voices 8");
+	assert.match(poly.why, /MAX VOICES/);
+});
+
+test("voices piling up: says the current Max Voices, and leaves a sound already capped low alone", () => {
+	const findings = runRules(
+		analysis([
+			sound("OFF", { polyphonic: "poly", arp: true, maxVoices: 127 }),
+			sound("SIX", { polyphonic: "poly", release: 10, maxVoices: 6 }),
+			sound("CAPPED", { polyphonic: "poly", arp: true, maxVoices: 4 }),
+			sound("OLD SONG", { polyphonic: "poly", arp: true, maxVoices: null }),
+			sound("DRUM", { polyphonic: "poly", release: 2147483647, env: { decay: -1889785613, sustain: -2147483648, release: 2147483647 } }),
+		]),
+	);
+	assert.deepEqual(
+		findings.filter((f) => f.rule === "A-poly").map((f) => [f.subject, f.detail]),
+		[
+			["OFF", "arpeggiator on, Max Voices off"],
+			["SIX", "long release, Max Voices 6"],
+			["OLD SONG", "arpeggiator on, Max Voices 8"],
+		],
+		"DRUM's short decay with sustain 0 ends each note before the release matters",
+	);
+});
+
+test("samples with moving pitch: one card, the sounds and what moves them", () => {
+	const findings = runRules(
+		analysis([sound("LEAD", { pitchMovers: ["LFO 1", "portamento"] }), sound("KICK", { pitchMovers: [] }), sound("OLD")]),
+	);
+	const moving = findings.filter((f) => f.rule === "A-pitch-moves");
+	assert.deepEqual(
+		moving.map((f) => [f.subject, f.detail]),
+		[["LEAD", "LFO 1, portamento"]],
+	);
+	assert.match(moving[0].why, /INTERPOLATION/);
+	assert.match(moving[0].why, /LINEAR/);
+});
