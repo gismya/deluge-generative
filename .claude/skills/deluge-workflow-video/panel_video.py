@@ -5,7 +5,7 @@
 
     with launch(firmware="/abs/build/Release/deluge.bin", card="/abs/work/card.img", work="/abs/work") as dz:
         vid = PanelVideo(dz, "/abs/work")           # frames go to work/frames
-        vid.caption("Open the clip's sound menu")   # a caption with no control, held for CAPTION_SECONDS
+        vid.caption("Open the clip's sound menu")   # a caption with no control (shown until the next one)
         vid.press("SELECT_ENC")                     # press: ring + caption "Press SELECT"
         vid.turn("SELECT_ENC", 2)                   # turn a knob: "Turn SELECT +2" (detents may be lost)
         vid.turn_until("SELECT_ENC", 1, lambda: highlighted_row(dz) == 2)   # turn until the OLED shows it
@@ -18,9 +18,10 @@
 
 Frames are QMP screendumps of the composited panel (2256 x 1584), grabbed in the caller's thread between inputs (the
 QMP socket is not shared across threads). Each frame keeps its wall-clock time, so the video plays in real time
-whatever the grab rate (7 to 12 fps), except where it holds a frame so it can be read: render() keeps each new screen
-on the OLED up for at least SCREEN_SECONDS and each caption for its reading time (READ_BASE + READ_PER_CHAR a
-character, at least READ_MIN), and the last frame for END_SECONDS. `PanelVideo(..., pace=1.5)` scales those holds.
+whatever the grab rate (7 to 12 fps), except where it holds a frame so it can be read: render() keeps the screen each
+input finds (where a turn stopped, before the press) and each screen that appears by itself (a popup) up for at least
+SCREEN_SECONDS, each caption for its reading time (READ_BASE + READ_PER_CHAR a character, at least READ_MIN), and the
+last frame for END_SECONDS; a turn's frames play in real time. `PanelVideo(..., pace=1.5)` scales those holds.
 render() draws a yellow ring on the control for RING_SECONDS after each input, puts the caption (it stays until the
 next one) and an enlarged copy of the OLED in a bar under the panel, scales to WIDTH and encodes H.264.
 
@@ -36,7 +37,7 @@ import sys
 import time
 import zlib
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 REPO = os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
@@ -60,8 +61,10 @@ CAPTION_SECONDS = (
 SCREEN_SECONDS = 2.0  # each new screen on the OLED stays up at least this long
 READ_BASE, READ_PER_CHAR, READ_MIN = 1.0, 0.06, 2.2  # a caption's reading time
 END_SECONDS = 3.0  # the last frame
-SCREEN_CHANGE = 0.02  # share of the OLED's pixels that must change for a new screen (a progress bar's step is less)
-SCREEN_STILL = 0.005  # ... and must not change by the next frame (scrolling text does)
+SCREEN_CHANGE = (
+    0.02  # share of the OLED's pixels a screen that appears by itself (a popup) changes
+)
+SCREEN_STILL = 0.002  # any smaller change is the same screen
 WIDTH = 1280
 OLED_BOX = (1146, 266, 1452, 366)  # the OLED window on the skin (x0, y0, x1, y1)
 OLED_ZOOM = 2.6
@@ -157,14 +160,17 @@ class PanelVideo:
         self.dir = os.path.join(work_dir, "frames")
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
-        self.frames = []  # (path, t)
+        self.frames = []  # (path, t, oled): oled is the OLED's pixels as an int, one bit each
         self.events = []  # (t, cx, cy, r, caption); cx None = caption only
+        self.turns = []  # (start, end) of each knob turn: its frames play in real time
 
     # -- capture ---------------------------------------------------------
     def grab(self):
         path = os.path.join(self.dir, f"f{len(self.frames):05d}.png")
         self.dz.screenshot(path)
-        self.frames.append((path, time.monotonic()))
+        t = time.monotonic()
+        bits = "".join("1" if px else "0" for row in self.dz.read_oled() for px in row)
+        self.frames.append((path, t, int(bits, 2)))
 
     def idle(self, seconds):
         end = time.monotonic() + seconds
@@ -211,18 +217,22 @@ class PanelVideo:
         one after a menu opens, often): when the position matters, use turn_until()."""
         self._mark(name, caption or f"Turn {_nice(name)} {delta:+d}")
         step = 1 if delta > 0 else -1
+        start = time.monotonic()
         for _ in range(abs(delta)):
             self._detent(name, step)
         self.grab()
+        self.turns.append((start, time.monotonic()))
 
     def turn_until(self, name, step, done, caption=None, max_detents=20):
         """Turns one detent (`step`, +1 or -1) at a time until done() holds, e.g. until the OLED shows the menu item you
         want. Returns done(). The way to reach a menu position reliably."""
         self._mark(name, caption or f"Turn {_nice(name)}")
+        start = time.monotonic()
         while not done() and max_detents:
             self._detent(name, step)
             self.grab()
             max_detents -= 1
+        self.turns.append((start, time.monotonic()))
         return done()
 
     def _detent(self, name, step):
@@ -259,52 +269,70 @@ class PanelVideo:
 
     # -- output ----------------------------------------------------------
     def _paced_durations(self):
-        """Each frame's time in the video: its wall-clock time, plus holds so every new screen and every caption can
-        be read. A segment starts at a new screen (more than SCREEN_CHANGE of the OLED changed since the frame before,
-        and less than SCREEN_STILL by the frame after) or a new caption and runs to the next; one shorter than it needs
-        is lengthened by holding its last frame."""
+        """Each frame's time in the video: its wall-clock time, plus holds so every screen and caption can be read.
+
+        The OLED's frames fall into runs: a run ends where the OLED changes (more than SCREEN_STILL of its pixels) or
+        an input happens. A run is held (its last frame lengthened) to SCREEN_SECONDS when it's the screen an input
+        found (the last run before each input: where a turn stopped, before the press), or when it appeared by itself
+        (a change of more than SCREEN_CHANGE, outside a turn) and stayed for two grabs or more (a popup). Frames during
+        a turn, scrolling text and progress bars play in real time. Then each caption gets its reading time, from its
+        input to the next, added to the last frame before the next input: a frame that shows the input's result."""
         n = len(self.frames)
-        durs = [
-            max(self.frames[i + 1][1] - self.frames[i][1], 0.01) for i in range(n - 1)
-        ] + [END_SECONDS * self.pace]
-        oleds = [
-            Image.open(p)
-            .convert("L")
-            .crop(OLED_BOX)
-            .point(lambda v: 255 if v > 128 else 0)
-            for p, _ in self.frames
+        times = [t for _, t, _ in self.frames]
+        durs = [max(times[i + 1] - times[i], 0.01) for i in range(n - 1)] + [
+            END_SECONDS * self.pace
         ]
-        area = oleds[0].width * oleds[0].height
-        captions = sorted((te, cap) for te, _, _, _, cap in self.events)
+        oled = [o for _, _, o in self.frames]
+        area = 128 * 48
 
         def changed(a, b):  # share of the OLED's pixels that differ
-            return (
-                sum(ImageChops.difference(oleds[a], oleds[b]).histogram()[128:]) / area
-            )
+            return (oled[a] ^ oled[b]).bit_count() / area
 
-        need = []  # (frame index where a segment starts, seconds it needs)
-        ci = 0
-        for i, (_, t) in enumerate(self.frames):
-            want = 0.0
-            # A new screen: a big change that then holds still (text scrolling or a progress bar never does both)
-            if i == 0 or (
-                changed(i - 1, i) > SCREEN_CHANGE
-                and (i + 1 == n or changed(i, i + 1) < SCREEN_STILL)
-            ):
-                want = SCREEN_SECONDS
-            while ci < len(captions) and captions[ci][0] <= t:
-                text = captions[ci][1] or ""
-                want = max(want, READ_BASE + READ_PER_CHAR * len(text), READ_MIN)
-                ci += 1
-            if want:
-                need.append((i, want * self.pace))
-        for k, (start, want) in enumerate(need):
-            end = (
-                need[k + 1][0] if k + 1 < len(need) else n
-            )  # the segment is frames start..end-1
-            have = sum(durs[start:end])
+        def in_turn(t):
+            return any(start <= t <= end for start, end in self.turns)
+
+        # The first frame of each input's span: inputs before the first frame, or with no frame of their own, merge
+        events = sorted((te, cap) for te, _, _, _, cap in self.events)
+        spans = []  # (first frame, caption): the latest caption reaching that frame
+        e = 0
+        for i, t in enumerate(times):
+            cap = None
+            while e < len(events) and events[e][0] <= t:
+                cap = events[e][1]
+                e += 1
+            if cap is not None:
+                spans.append((i, cap))
+        span_starts = {i for i, _ in spans}
+
+        # Runs of a still screen
+        runs = []  # [first, last]
+        for i in range(n):
+            if i == 0 or i in span_starts or changed(i - 1, i) > SCREEN_STILL:
+                runs.append([i, i])
+            else:
+                runs[-1][1] = i
+        for k, (first, last) in enumerate(runs):
+            ends_span = last + 1 == n or (last + 1) in span_starts
+            appeared = (
+                first > 0
+                and first not in span_starts
+                and changed(first - 1, first) > SCREEN_CHANGE
+                and not in_turn(times[first])
+                and last > first
+            )
+            if first == 0 or ends_span or appeared:
+                have = sum(durs[first : last + 1])
+                want = SCREEN_SECONDS * self.pace
+                if have < want:
+                    durs[last] += want - have
+
+        # Captions: from the input to the next input
+        for k, (first, cap) in enumerate(spans):
+            last = spans[k + 1][0] - 1 if k + 1 < len(spans) else n - 1
+            want = max(READ_BASE + READ_PER_CHAR * len(cap or ""), READ_MIN) * self.pace
+            have = sum(durs[first : last + 1])
             if have < want:
-                durs[end - 1] += want - have
+                durs[last] += want - have
         return durs
 
     def render(self, out_path, width=WIDTH):
@@ -316,7 +344,7 @@ class PanelVideo:
         os.makedirs(tmp)
         durations = self._paced_durations()
         concat = []
-        for i, (path, t) in enumerate(self.frames):
+        for i, (path, t, _) in enumerate(self.frames):
             panel = Image.open(path).convert("RGB")
             im = Image.new("RGB", (panel.width, panel.height + BAR), (0, 0, 0))
             im.paste(panel, (0, 0))
