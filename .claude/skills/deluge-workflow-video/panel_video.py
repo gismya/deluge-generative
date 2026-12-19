@@ -18,8 +18,11 @@
 
 Frames are QMP screendumps of the composited panel (2256 x 1584), grabbed in the caller's thread between inputs (the
 QMP socket is not shared across threads). Each frame keeps its wall-clock time, so the video plays in real time
-whatever the grab rate (7 to 12 fps). render() draws a yellow ring on the control for RING_SECONDS after each input,
-puts the caption and an enlarged copy of the OLED in a bar under the panel, scales to WIDTH and encodes H.264.
+whatever the grab rate (7 to 12 fps), except where it holds a frame so it can be read: render() keeps each new screen
+on the OLED up for at least SCREEN_SECONDS and each caption for its reading time (READ_BASE + READ_PER_CHAR a
+character, at least READ_MIN), and the last frame for END_SECONDS. `PanelVideo(..., pace=1.5)` scales those holds.
+render() draws a yellow ring on the control for RING_SECONDS after each input, puts the caption (it stays until the
+next one) and an enlarged copy of the OLED in a bar under the panel, scales to WIDTH and encodes H.264.
 
 Needs Pillow (the Homebrew ffmpeg has no drawtext filter, so the overlay is drawn in Python) and ffmpeg on PATH.
 """
@@ -33,7 +36,7 @@ import sys
 import time
 import zlib
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 REPO = os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
@@ -50,7 +53,15 @@ sys.path.insert(0, os.path.join(REPO, "scripts", "generative"))
 from delugemu import DelugeSession, geometry
 
 RING_SECONDS = 0.8
-CAPTION_SECONDS = 1.6
+CAPTION_SECONDS = (
+    1.6  # recorded time caption() waits; on screen a caption stays until the next one
+)
+# Holds that make a step readable, in video seconds (scaled by PanelVideo's pace)
+SCREEN_SECONDS = 2.0  # each new screen on the OLED stays up at least this long
+READ_BASE, READ_PER_CHAR, READ_MIN = 1.0, 0.06, 2.2  # a caption's reading time
+END_SECONDS = 3.0  # the last frame
+SCREEN_CHANGE = 0.02  # share of the OLED's pixels that must change for a new screen (a progress bar's step is less)
+SCREEN_STILL = 0.005  # ... and must not change by the next frame (scrolling text does)
 WIDTH = 1280
 OLED_BOX = (1146, 266, 1452, 366)  # the OLED window on the skin (x0, y0, x1, y1)
 OLED_ZOOM = 2.6
@@ -140,8 +151,9 @@ def oled_png(rows, path, scale=4):
 
 
 class PanelVideo:
-    def __init__(self, session, work_dir):
+    def __init__(self, session, work_dir, pace=1.0):
         self.dz = session
+        self.pace = pace
         self.dir = os.path.join(work_dir, "frames")
         shutil.rmtree(self.dir, ignore_errors=True)
         os.makedirs(self.dir)
@@ -246,6 +258,55 @@ class PanelVideo:
         self.idle(seconds)
 
     # -- output ----------------------------------------------------------
+    def _paced_durations(self):
+        """Each frame's time in the video: its wall-clock time, plus holds so every new screen and every caption can
+        be read. A segment starts at a new screen (more than SCREEN_CHANGE of the OLED changed since the frame before,
+        and less than SCREEN_STILL by the frame after) or a new caption and runs to the next; one shorter than it needs
+        is lengthened by holding its last frame."""
+        n = len(self.frames)
+        durs = [
+            max(self.frames[i + 1][1] - self.frames[i][1], 0.01) for i in range(n - 1)
+        ] + [END_SECONDS * self.pace]
+        oleds = [
+            Image.open(p)
+            .convert("L")
+            .crop(OLED_BOX)
+            .point(lambda v: 255 if v > 128 else 0)
+            for p, _ in self.frames
+        ]
+        area = oleds[0].width * oleds[0].height
+        captions = sorted((te, cap) for te, _, _, _, cap in self.events)
+
+        def changed(a, b):  # share of the OLED's pixels that differ
+            return (
+                sum(ImageChops.difference(oleds[a], oleds[b]).histogram()[128:]) / area
+            )
+
+        need = []  # (frame index where a segment starts, seconds it needs)
+        ci = 0
+        for i, (_, t) in enumerate(self.frames):
+            want = 0.0
+            # A new screen: a big change that then holds still (text scrolling or a progress bar never does both)
+            if i == 0 or (
+                changed(i - 1, i) > SCREEN_CHANGE
+                and (i + 1 == n or changed(i, i + 1) < SCREEN_STILL)
+            ):
+                want = SCREEN_SECONDS
+            while ci < len(captions) and captions[ci][0] <= t:
+                text = captions[ci][1] or ""
+                want = max(want, READ_BASE + READ_PER_CHAR * len(text), READ_MIN)
+                ci += 1
+            if want:
+                need.append((i, want * self.pace))
+        for k, (start, want) in enumerate(need):
+            end = (
+                need[k + 1][0] if k + 1 < len(need) else n
+            )  # the segment is frames start..end-1
+            have = sum(durs[start:end])
+            if have < want:
+                durs[end - 1] += want - have
+        return durs
+
     def render(self, out_path, width=WIDTH):
         if not self.frames:
             raise ValueError("no frames grabbed")
@@ -253,6 +314,7 @@ class PanelVideo:
         tmp = self.dir + "-out"
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(tmp)
+        durations = self._paced_durations()
         concat = []
         for i, (path, t) in enumerate(self.frames):
             panel = Image.open(path).convert("RGB")
@@ -266,8 +328,8 @@ class PanelVideo:
                     d.ellipse(
                         [cx - R, cy - R, cx + R, cy + R], outline=YELLOW, width=10
                     )
-                if te <= t <= te + CAPTION_SECONDS:
-                    text = cap
+                if te <= t:
+                    text = cap  # the latest caption: it stays until the next
             zoom = panel.crop(OLED_BOX)
             zoom = zoom.resize(
                 (int(zoom.width * OLED_ZOOM), int(zoom.height * OLED_ZOOM)),
@@ -289,8 +351,7 @@ class PanelVideo:
                 d.text((40, panel.height + BAR // 2 - 36), text, font=font, fill=YELLOW)
             out = os.path.join(tmp, f"f{i:05d}.png")
             im.save(out)
-            dur = (self.frames[i + 1][1] - t) if i + 1 < len(self.frames) else 1.0
-            concat.append(f"file '{out}'\nduration {max(dur, 0.01):.3f}\n")
+            concat.append(f"file '{out}'\nduration {durations[i]:.3f}\n")
         concat.append(
             f"file '{os.path.join(tmp, f'f{len(self.frames) - 1:05d}.png')}'\n"
         )
