@@ -614,7 +614,7 @@ Here is a list of general improvements that have been made, ordered from newest 
     file (`Can't replace an AIFF`, `AIFF`, as soon as you choose `Replace file`, without asking `Overwrite?`): the mono
     copy is a WAV file, which the AIFF's name would misname. `New file` works for all three, and for an AIFF writes
     `<NAME>_MONO.WAV`.
-  - When `Replace file` is refused before anything is written (a full card, say), you're back on the choice with
+  - When `Replace file` is refused before anything is written (not enough free space, say), you're back on the choice with
     `New file` selected and the mode you picked kept, so `New file` is one press away. When it fails once writing has
     started, the error is shown and the menus close, as when `New file` fails.
   - Nothing is lost if the card fails part-way: the mono copy is written as `<NAME>_MONO.WAV` first, the original is

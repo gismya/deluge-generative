@@ -230,7 +230,7 @@ ConfirmConvertToMono::Result ConfirmConvertToMono::convert(mono_converter::Targe
 	Sample* source = (item != nullptr) ? item->getSample() : nullptr;
 	if (!mono_converter::isConvertible(source) || AudioEngine::isSampleBeingRecorded(source)) {
 		display->displayError(Error::BUG); // The item is hidden for such a sample
-		return Result::FAILED;
+		return Result::REFUSED;            // Nothing was written
 	}
 
 	display->displayLoadingAnimationText(l10n::get(l10n::String::STRING_FOR_CONVERTING));
