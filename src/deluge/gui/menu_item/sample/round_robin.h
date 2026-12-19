@@ -652,7 +652,7 @@ private:
 	uint8_t slotIndex_;
 };
 
-// Horizontal, icon-based menu for one round-robin slot: [File, Mono, Strt, End, Transpose, VMin, VMax, Vol] -
+// Horizontal, icon-based menu for one round-robin slot: [File, Strt, End, Transpose, VMin, VMax, Vol, Mono] -
 // the same horizontal/paging mechanics OSC1/OSC2 (submenu::ActualSource) use one level up. The columns
 // overflow onto further pages automatically (see HorizontalMenu::preparePaging()), so the optional ones
 // needed no special-casing: they hide themselves when they don't apply (VMin and VMax outside

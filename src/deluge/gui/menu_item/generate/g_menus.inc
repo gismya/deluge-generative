@@ -61,82 +61,81 @@ std::array<MenuItem*, 2> child5 = {
 HorizontalMenu recorderMenu{STRING_FOR_SAMPLE_RECORDER, child5};
 osc::Type osc0TypeMenu{STRING_FOR_TYPE, STRING_FOR_OSC_TYPE_MENU_TITLE, 0};
 FileSelector deluge::gui::menu_item::file0SelectorMenu{STRING_FOR_FILE_BROWSER, 0};
-sample::ConvertToMono sample0ConvertToMonoMenu{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0};
 sample::RoundRobinMode sample0RoundRobinModeMenu{STRING_FOR_MODE, 0};
 sample::RoundRobinFileItem sample0RRFile1{STRING_FOR_FILE, 0, 0};
-sample::VariantConvertToMono sample0RRConvertToMono1{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 0};
 sample::VariantStart sample0RRStart1{STRING_FOR_START_POINT, 0, 0};
 sample::VariantEnd sample0RREnd1{STRING_FOR_END_POINT, 0, 0};
 sample::VariantTranspose sample0RRTranspose1{STRING_FOR_TRANSPOSE, 0, 0};
 sample::VariantVelocityEdge sample0RRVelocityMin1{STRING_FOR_VELOCITY_MIN, 0, 0, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample0RRVelocityMax1{STRING_FOR_VELOCITY_MAX, 0, 0, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample0RRVolume1{STRING_FOR_VARIANT_VOLUME, 0, 0};
+sample::VariantConvertToMono sample0RRConvertToMono1{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 0};
 std::array<MenuItem*, 8> child6 = {
     &sample0RRFile1,
-    &sample0RRConvertToMono1,
     &sample0RRStart1,
     &sample0RREnd1,
     &sample0RRTranspose1,
     &sample0RRVelocityMin1,
     &sample0RRVelocityMax1,
     &sample0RRVolume1,
+    &sample0RRConvertToMono1,
 };
 sample::RoundRobinSlot sample0RoundRobinSlot1Menu{STRING_FOR_VARIANT_SLOT_1, child6, 0, 0};
 sample::RoundRobinFileItem sample0RRFile2{STRING_FOR_FILE, 0, 1};
-sample::VariantConvertToMono sample0RRConvertToMono2{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 1};
 sample::VariantStart sample0RRStart2{STRING_FOR_START_POINT, 0, 1};
 sample::VariantEnd sample0RREnd2{STRING_FOR_END_POINT, 0, 1};
 sample::VariantTranspose sample0RRTranspose2{STRING_FOR_TRANSPOSE, 0, 1};
 sample::VariantVelocityEdge sample0RRVelocityMin2{STRING_FOR_VELOCITY_MIN, 0, 1, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample0RRVelocityMax2{STRING_FOR_VELOCITY_MAX, 0, 1, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample0RRVolume2{STRING_FOR_VARIANT_VOLUME, 0, 1};
+sample::VariantConvertToMono sample0RRConvertToMono2{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 1};
 std::array<MenuItem*, 8> child7 = {
     &sample0RRFile2,
-    &sample0RRConvertToMono2,
     &sample0RRStart2,
     &sample0RREnd2,
     &sample0RRTranspose2,
     &sample0RRVelocityMin2,
     &sample0RRVelocityMax2,
     &sample0RRVolume2,
+    &sample0RRConvertToMono2,
 };
 sample::RoundRobinSlot sample0RoundRobinSlot2Menu{STRING_FOR_VARIANT_SLOT_2, child7, 0, 1};
 sample::RoundRobinFileItem sample0RRFile3{STRING_FOR_FILE, 0, 2};
-sample::VariantConvertToMono sample0RRConvertToMono3{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 2};
 sample::VariantStart sample0RRStart3{STRING_FOR_START_POINT, 0, 2};
 sample::VariantEnd sample0RREnd3{STRING_FOR_END_POINT, 0, 2};
 sample::VariantTranspose sample0RRTranspose3{STRING_FOR_TRANSPOSE, 0, 2};
 sample::VariantVelocityEdge sample0RRVelocityMin3{STRING_FOR_VELOCITY_MIN, 0, 2, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample0RRVelocityMax3{STRING_FOR_VELOCITY_MAX, 0, 2, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample0RRVolume3{STRING_FOR_VARIANT_VOLUME, 0, 2};
+sample::VariantConvertToMono sample0RRConvertToMono3{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 2};
 std::array<MenuItem*, 8> child8 = {
     &sample0RRFile3,
-    &sample0RRConvertToMono3,
     &sample0RRStart3,
     &sample0RREnd3,
     &sample0RRTranspose3,
     &sample0RRVelocityMin3,
     &sample0RRVelocityMax3,
     &sample0RRVolume3,
+    &sample0RRConvertToMono3,
 };
 sample::RoundRobinSlot sample0RoundRobinSlot3Menu{STRING_FOR_VARIANT_SLOT_3, child8, 0, 2};
 sample::RoundRobinFileItem sample0RRFile4{STRING_FOR_FILE, 0, 3};
-sample::VariantConvertToMono sample0RRConvertToMono4{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 3};
 sample::VariantStart sample0RRStart4{STRING_FOR_START_POINT, 0, 3};
 sample::VariantEnd sample0RREnd4{STRING_FOR_END_POINT, 0, 3};
 sample::VariantTranspose sample0RRTranspose4{STRING_FOR_TRANSPOSE, 0, 3};
 sample::VariantVelocityEdge sample0RRVelocityMin4{STRING_FOR_VELOCITY_MIN, 0, 3, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample0RRVelocityMax4{STRING_FOR_VELOCITY_MAX, 0, 3, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample0RRVolume4{STRING_FOR_VARIANT_VOLUME, 0, 3};
+sample::VariantConvertToMono sample0RRConvertToMono4{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0, 3};
 std::array<MenuItem*, 8> child9 = {
     &sample0RRFile4,
-    &sample0RRConvertToMono4,
     &sample0RRStart4,
     &sample0RREnd4,
     &sample0RRTranspose4,
     &sample0RRVelocityMin4,
     &sample0RRVelocityMax4,
     &sample0RRVolume4,
+    &sample0RRConvertToMono4,
 };
 sample::RoundRobinSlot sample0RoundRobinSlot4Menu{STRING_FOR_VARIANT_SLOT_4, child9, 0, 3};
 std::array<MenuItem*, 5> child10 = {
@@ -160,10 +159,10 @@ sample::PitchSpeed sample0PitchSpeedMenu{STRING_FOR_PITCH_SPEED, 0};
 sample::Interpolation sample0InterpolationMenu{STRING_FOR_INTERPOLATION, STRING_FOR_SAMP_INTERP_MENU_TITLE, 0};
 sample::Start sample0StartMenu{STRING_FOR_START_POINT, 0};
 sample::End sample0EndMenu{STRING_FOR_END_POINT, 0};
+sample::ConvertToMono sample0ConvertToMonoMenu{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 0};
 std::array<MenuItem*, 17> child11 = {
     &osc0TypeMenu,
     &deluge::gui::menu_item::file0SelectorMenu,
-    &sample0ConvertToMonoMenu,
     &sample0RoundRobinMenu,
     &source0TransposeMenu,
     &source0WaveIndexMenu,
@@ -178,86 +177,86 @@ std::array<MenuItem*, 17> child11 = {
     &sample0InterpolationMenu,
     &sample0StartMenu,
     &sample0EndMenu,
+    &sample0ConvertToMonoMenu,
 };
 submenu::ActualSource source0Menu{STRING_FOR_OSCILLATOR_1, child11, 0};
 osc::Type osc1TypeMenu{STRING_FOR_TYPE, STRING_FOR_OSC_TYPE_MENU_TITLE, 1};
 FileSelector deluge::gui::menu_item::file1SelectorMenu{STRING_FOR_FILE_BROWSER, 1};
-sample::ConvertToMono sample1ConvertToMonoMenu{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1};
 sample::RoundRobinMode sample1RoundRobinModeMenu{STRING_FOR_MODE, 1};
 sample::RoundRobinFileItem sample1RRFile1{STRING_FOR_FILE, 1, 0};
-sample::VariantConvertToMono sample1RRConvertToMono1{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 0};
 sample::VariantStart sample1RRStart1{STRING_FOR_START_POINT, 1, 0};
 sample::VariantEnd sample1RREnd1{STRING_FOR_END_POINT, 1, 0};
 sample::VariantTranspose sample1RRTranspose1{STRING_FOR_TRANSPOSE, 1, 0};
 sample::VariantVelocityEdge sample1RRVelocityMin1{STRING_FOR_VELOCITY_MIN, 1, 0, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample1RRVelocityMax1{STRING_FOR_VELOCITY_MAX, 1, 0, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample1RRVolume1{STRING_FOR_VARIANT_VOLUME, 1, 0};
+sample::VariantConvertToMono sample1RRConvertToMono1{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 0};
 std::array<MenuItem*, 8> child12 = {
     &sample1RRFile1,
-    &sample1RRConvertToMono1,
     &sample1RRStart1,
     &sample1RREnd1,
     &sample1RRTranspose1,
     &sample1RRVelocityMin1,
     &sample1RRVelocityMax1,
     &sample1RRVolume1,
+    &sample1RRConvertToMono1,
 };
 sample::RoundRobinSlot sample1RoundRobinSlot1Menu{STRING_FOR_VARIANT_SLOT_1, child12, 1, 0};
 sample::RoundRobinFileItem sample1RRFile2{STRING_FOR_FILE, 1, 1};
-sample::VariantConvertToMono sample1RRConvertToMono2{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 1};
 sample::VariantStart sample1RRStart2{STRING_FOR_START_POINT, 1, 1};
 sample::VariantEnd sample1RREnd2{STRING_FOR_END_POINT, 1, 1};
 sample::VariantTranspose sample1RRTranspose2{STRING_FOR_TRANSPOSE, 1, 1};
 sample::VariantVelocityEdge sample1RRVelocityMin2{STRING_FOR_VELOCITY_MIN, 1, 1, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample1RRVelocityMax2{STRING_FOR_VELOCITY_MAX, 1, 1, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample1RRVolume2{STRING_FOR_VARIANT_VOLUME, 1, 1};
+sample::VariantConvertToMono sample1RRConvertToMono2{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 1};
 std::array<MenuItem*, 8> child13 = {
     &sample1RRFile2,
-    &sample1RRConvertToMono2,
     &sample1RRStart2,
     &sample1RREnd2,
     &sample1RRTranspose2,
     &sample1RRVelocityMin2,
     &sample1RRVelocityMax2,
     &sample1RRVolume2,
+    &sample1RRConvertToMono2,
 };
 sample::RoundRobinSlot sample1RoundRobinSlot2Menu{STRING_FOR_VARIANT_SLOT_2, child13, 1, 1};
 sample::RoundRobinFileItem sample1RRFile3{STRING_FOR_FILE, 1, 2};
-sample::VariantConvertToMono sample1RRConvertToMono3{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 2};
 sample::VariantStart sample1RRStart3{STRING_FOR_START_POINT, 1, 2};
 sample::VariantEnd sample1RREnd3{STRING_FOR_END_POINT, 1, 2};
 sample::VariantTranspose sample1RRTranspose3{STRING_FOR_TRANSPOSE, 1, 2};
 sample::VariantVelocityEdge sample1RRVelocityMin3{STRING_FOR_VELOCITY_MIN, 1, 2, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample1RRVelocityMax3{STRING_FOR_VELOCITY_MAX, 1, 2, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample1RRVolume3{STRING_FOR_VARIANT_VOLUME, 1, 2};
+sample::VariantConvertToMono sample1RRConvertToMono3{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 2};
 std::array<MenuItem*, 8> child14 = {
     &sample1RRFile3,
-    &sample1RRConvertToMono3,
     &sample1RRStart3,
     &sample1RREnd3,
     &sample1RRTranspose3,
     &sample1RRVelocityMin3,
     &sample1RRVelocityMax3,
     &sample1RRVolume3,
+    &sample1RRConvertToMono3,
 };
 sample::RoundRobinSlot sample1RoundRobinSlot3Menu{STRING_FOR_VARIANT_SLOT_3, child14, 1, 2};
 sample::RoundRobinFileItem sample1RRFile4{STRING_FOR_FILE, 1, 3};
-sample::VariantConvertToMono sample1RRConvertToMono4{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 3};
 sample::VariantStart sample1RRStart4{STRING_FOR_START_POINT, 1, 3};
 sample::VariantEnd sample1RREnd4{STRING_FOR_END_POINT, 1, 3};
 sample::VariantTranspose sample1RRTranspose4{STRING_FOR_TRANSPOSE, 1, 3};
 sample::VariantVelocityEdge sample1RRVelocityMin4{STRING_FOR_VELOCITY_MIN, 1, 3, sample::VariantVelocityEdge::Edge::Min};
 sample::VariantVelocityEdge sample1RRVelocityMax4{STRING_FOR_VELOCITY_MAX, 1, 3, sample::VariantVelocityEdge::Edge::Max};
 sample::VariantVolume sample1RRVolume4{STRING_FOR_VARIANT_VOLUME, 1, 3};
+sample::VariantConvertToMono sample1RRConvertToMono4{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1, 3};
 std::array<MenuItem*, 8> child15 = {
     &sample1RRFile4,
-    &sample1RRConvertToMono4,
     &sample1RRStart4,
     &sample1RREnd4,
     &sample1RRTranspose4,
     &sample1RRVelocityMin4,
     &sample1RRVelocityMax4,
     &sample1RRVolume4,
+    &sample1RRConvertToMono4,
 };
 sample::RoundRobinSlot sample1RoundRobinSlot4Menu{STRING_FOR_VARIANT_SLOT_4, child15, 1, 3};
 std::array<MenuItem*, 5> child16 = {
@@ -281,10 +280,10 @@ sample::PitchSpeed sample1PitchSpeedMenu{STRING_FOR_PITCH_SPEED, 1};
 sample::Interpolation sample1InterpolationMenu{STRING_FOR_INTERPOLATION, STRING_FOR_SAMP_INTERP_MENU_TITLE, 1};
 sample::Start sample1StartMenu{STRING_FOR_START_POINT, 1};
 sample::End sample1EndMenu{STRING_FOR_END_POINT, 1};
+sample::ConvertToMono sample1ConvertToMonoMenu{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO, 1};
 std::array<MenuItem*, 17> child17 = {
     &osc1TypeMenu,
     &deluge::gui::menu_item::file1SelectorMenu,
-    &sample1ConvertToMonoMenu,
     &sample1RoundRobinMenu,
     &source1TransposeMenu,
     &source1WaveIndexMenu,
@@ -299,6 +298,7 @@ std::array<MenuItem*, 17> child17 = {
     &sample1InterpolationMenu,
     &sample1StartMenu,
     &sample1EndMenu,
+    &sample1ConvertToMonoMenu,
 };
 submenu::ActualSource source1Menu{STRING_FOR_OSCILLATOR_2, child17, 1};
 modulator::WarpType modulator0WarpTypeMenu{STRING_FOR_TYPE, STRING_FOR_MOD_TYPE_MENU_TITLE, 0};
