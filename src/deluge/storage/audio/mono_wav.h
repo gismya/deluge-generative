@@ -19,6 +19,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
+
+namespace deluge {
 
 /// How a stereo sample becomes mono. AUTO picks one of the others from the audio.
 enum class MonoMode : uint8_t {
@@ -28,8 +31,10 @@ enum class MonoMode : uint8_t {
 	RIGHT,
 };
 
+} // namespace deluge
+
 /// The pure parts of converting a stereo sample to a mono WAV file: no card, no Sample.
-namespace MonoWav {
+namespace deluge::mono_wav {
 
 /// AUTO's choice, from the sums of |L| and |R| over the whole sample: a channel quieter than the other one / 64 (the
 /// sample recorder's "no right channel" rule) is dropped, otherwise both are mixed.
@@ -93,14 +98,15 @@ size_t writeHeader(uint8_t* out, Format const& format);
 /// The zero byte that must follow audio data of an odd length, as RIFF chunks are word-aligned.
 uint32_t dataPaddingBytes(Format const& format);
 
-/// pickMonoFilePath() tries this many names before giving up.
+/// The pick...FilePath() functions try this many names before giving up: pickMonoFilePath()'s mono names and
+/// pickBackupFilePath()'s backup names alike.
 constexpr int32_t kMaxMonoFileNumber = 9999;
 
 /// The path for a mono copy of sourcePath, next to it: <NAME>_MONO.WAV for number 1, <NAME>_MONO<number>.WAV after
 /// that. False if it doesn't fit in out.
 bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number);
 
-/// What pickMonoFilePath() found.
+/// What the pick...FilePath() functions found.
 enum class PickResult : uint8_t {
 	PICKED,    ///< out holds a free name
 	TOO_LONG,  ///< The names don't fit in out
@@ -110,8 +116,16 @@ enum class PickResult : uint8_t {
 /// Puts in out the first path makeMonoFilePath() makes that isTaken() says is free.
 PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path));
 
+/// Puts in out a free path for the original file while its mono copy takes its name: next to it, as
+/// <NAME>_ORIGINAL<extension>, then <NAME>_ORIGINAL2<extension> ..., keeping the original's extension (or lack of one),
+/// so a backup left behind is still the file it was.
+PickResult pickBackupFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path));
+
+/// The name of the file at path, without its folders or its extension. A name starting with a dot keeps it.
+std::string_view fileNameWithoutExtension(char const* path);
+
 /// The channel name a mono copy of the recording at sourcePath gets in its new recording file name: the source's name
-/// without its extension and its recording number ("_003"), then "_MONO". False if it doesn't fit in out.
+/// without its extension and its recording number ("_003", "_1000"), then "_MONO". False if it doesn't fit in out.
 bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath);
 
 /// Frames handled between two calls of forEachFrame()'s onYield
@@ -140,11 +154,12 @@ private:
 	int32_t lastPercent_ = -1;
 };
 
-/// Calls onFrame(frame) for frames 0 to numFrames - 1, and onYield() before each block of kFramesPerYield frames but
-/// the first. Advances progress by every frame done, so after the last one it has counted all numFrames. Stops, and
-/// returns false, as soon as onFrame returns false.
+/// Calls onFrame() numFrames times, and onYield() before each block of kFramesPerYield frames but the first. Advances
+/// progress by every frame done, so after the last one it has counted all numFrames. Stops, and returns false, as soon
+/// as onFrame returns false. Always inlined, so the loop is in its caller's code section.
 template <typename OnFrame, typename OnYield>
-bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame, OnYield onYield) {
+[[gnu::always_inline]] inline bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame,
+                                                OnYield onYield) {
 	uint32_t sinceProgress = 0;
 	for (uint32_t frame = 0; frame < numFrames; frame++) {
 		if (sinceProgress == kFramesPerYield) {
@@ -152,7 +167,7 @@ bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame, OnYie
 			sinceProgress = 0;
 			onYield();
 		}
-		if (!onFrame(frame)) {
+		if (!onFrame()) {
 			return false;
 		}
 		sinceProgress++;
@@ -161,4 +176,4 @@ bool forEachFrame(uint32_t numFrames, Progress& progress, OnFrame onFrame, OnYie
 	return true;
 }
 
-} // namespace MonoWav
+} // namespace deluge::mono_wav

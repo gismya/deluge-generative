@@ -93,7 +93,7 @@ public:
 		return stringMemory;
 	}
 
-	inline bool isEmpty() { return !stringMemory; }
+	inline bool isEmpty() const { return !stringMemory; }
 	int32_t getNumReasons() const;
 
 private:

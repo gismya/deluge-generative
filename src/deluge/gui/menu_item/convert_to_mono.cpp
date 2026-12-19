@@ -52,7 +52,7 @@ constexpr std::array kModeOptions{
 } // namespace
 
 bool ConvertToMono::isRelevant(ModControllableAudio* /*modControllable*/, int32_t /*whichThing*/) const {
-	return MonoConverter::isConvertible(getSample());
+	return mono_converter::isConvertible(getSample());
 }
 
 void ConvertToMono::beginSession(MenuItem* navigatedBackwardFrom) {
@@ -77,7 +77,7 @@ bool ConvertToMono::usedInPlace() const {
 
 bool ConvertToMono::explainIfUnconvertible() const {
 	Sample const* sample = getSample();
-	if (MonoConverter::isConvertible(sample)) {
+	if (mono_converter::isConvertible(sample)) {
 		return true;
 	}
 	using enum l10n::String;
@@ -91,6 +91,17 @@ bool ConvertToMono::explainIfUnconvertible() const {
 
 MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio* modControllable, int32_t whichThing,
                                                             ::MultiRange** currentRange) {
+	// Highlighted again on its page after the zone picker was left without a zone: that trip is over, so leaving the
+	// page now resets the mode (parentMenuClosed()). Whatever sends it to the picker again sets this after asking. Not
+	// while a picker is still in the way back (a zone picked earlier on the way here): BACK goes through it.
+	bool inZonePicker = soundEditor.getCurrentMenuItem() == &multiRangeMenu;
+	if (multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr) {
+		auto* record = soundEditor.menuItemNavigationRecord;
+		auto* recordEnd = record + soundEditor.navigationDepth + 1;
+		if (std::find(record, recordEnd, &multiRangeMenu) == recordEnd) {
+			multiRangeMenu.menuItemHeadingTo = nullptr;
+		}
+	}
 	if (!isRelevant(modControllable, whichThing)) {
 		return MenuPermission::NO;
 	}
@@ -107,11 +118,11 @@ MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio
 	if (inPlace) {
 		// The item is there while any zone can be converted. If the zone held (picked for another column) can't
 		// be, another zone is picked, as when none is held.
-		bool pickAnother = isOneOfSeveralZones() && !MonoConverter::isConvertible(getSample());
+		bool pickAnother = isOneOfSeveralZones() && !mono_converter::isConvertible(getSample());
 		if (!pickAnother) {
 			return MenuPermission::YES;
 		}
-		if (soundEditor.getCurrentMenuItem() != &multiRangeMenu) {
+		if (!inZonePicker || multiRangeMenu.menuItemHeadingTo != this) {
 			return MenuPermission::MUST_SELECT_RANGE;
 		}
 		// Just picked in the zone picker: say why below, and stay there for another pick rather than opening it again
@@ -182,9 +193,13 @@ MenuItem* ConvertToMono::selectButtonPress() {
 	return destination;
 }
 
-void ConvertToMono::converted() {
+void ConvertToMono::resetMode() {
 	chosen_ = 0;
 	setValue(0);
+}
+
+void ConvertToMono::converted() {
+	resetMode();
 	MenuItem* menu = soundEditor.getCurrentMenuItem();
 	if (!usedInPlace() || parent == nullptr || !menu->isSubmenu()
 	    || isRelevant(soundEditor.currentModControllable, soundEditor.currentSourceIndex)) {

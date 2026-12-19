@@ -559,30 +559,52 @@ Here is a list of general improvements that have been made, ordered from newest 
   - The item is only there when the sample is stereo (not on a wavetable).
   - Pick how the two channels become one:
     - `AUTO`: keeps the left channel if the right one is (nearly) silent, the right one if the left one is, and
-      otherwise mixes them. This is the default each time.
+      otherwise mixes them. It only takes one side when the other is about 36 dB quieter or more, over the whole
+      sample; otherwise it mixes, which keeps a quiet part such as a room mic, at the cost of about 6 dB of level.
+      This is the default each time.
     - `MIX L+R`: the average of both channels.
     - `LEFT` / `RIGHT`: keeps only that channel.
 
     In a list (audio clip, or with Horizontal Menus off) the item opens a list of these; on a horizontal menu page,
-    turn :key[Select] with the item highlighted to change the mode shown in its column (`AUTO`, `L+R`, `L`, `R`).
+    turn :key[Select] with the item highlighted to change the mode shown in its column (`AUTO`, `L+R`, `L`, `R`). The
+    7-segment display always shows the list.
 
-  - Press :key[Select], then confirm with `OK`. The conversion shows its progress while the audio engine keeps
-    running.
+  - Press :key[Select], then pick where the mono copy goes: `New file` (the default) or `Replace file` (see below),
+    and press :key[Select] again. `Replace file` asks once more, `Overwrite?`: confirm with `OK`, or press
+    :key[Back] to go back to the choice. On the 7-segment display the choices are `NEW` and `REPLACE`, then
+    `OVERWRITE`. The conversion shows its progress while the audio engine keeps running.
 
-- The original file is kept. The mono copy is written next to it as `<NAME>_MONO.WAV` (then `<NAME>_MONO2.WAV` and so
-  on), 16-bit if the original was 16-bit and 24-bit otherwise, keeping its loop points and MIDI note. For a song saved
-  with its media collected, "next to it" is the original's place in `SAMPLES`, as for a new recording; saving with
-  collect media again copies the mono file into the song's folder.
+- `New file` keeps the original file. The mono copy is written next to it as `<NAME>_MONO.WAV` (then
+  `<NAME>_MONO2.WAV` and so on), 16-bit if the original was 16-bit and 24-bit otherwise, keeping its loop points and
+  MIDI note. For a song saved with its media collected, "next to it" is the original's place in `SAMPLES`, as for a
+  new recording; saving with collect media again copies the mono file into the song's folder.
   - For a recording in a song that hasn't been saved yet, the mono copy is a new recording too: saving the song keeps
-    it, leaving the song without saving discards it. The stereo take is not kept: nothing in the song uses it any
-    more, and saving the song moves only the mono copy into the song's clips folder. The stereo one stays behind in
-    `SAMPLES/CLIPS/TEMP/`, where the file browser doesn't show it, so the confirmation doesn't say `Original kept`
-    for it.
+    it, leaving the song without saving discards it. There's no choice to make then: confirm with `OK` (`SURE` on the
+    7-segment display). The stereo take is not kept: nothing in the song uses it any more, and saving the song moves
+    only the mono copy into the song's clips folder. The stereo one stays behind in `SAMPLES/CLIPS/TEMP/`, where the
+    file browser doesn't show it.
+- `Replace file` puts the mono copy in place of the original file, under the same name, and the original is
+  deleted. Use it to make a kit's samples mono without remaking the kit, or the songs and presets that use it.
+  - **Every song, kit and synth preset on the card that uses the file gets the mono version from then on**, the next
+    time it loads. This can't be undone: the stereo original is gone.
+  - The file replaced is the one the sample was read from: for a song saved with its media collected, the copy in
+    the song's folder. Until the card is reloaded, another song loaded afterwards that uses the same file in `SAMPLES`
+    also gets the mono version, as the Deluge keeps it in memory under that name.
+  - It's refused, before anything is written, for a file marked read-only (`File is read-only`), and for a song saved
+    with its media collected whose copy of the file was also loaded from the file browser (`File is loaded twice`).
+    `New file` works for both.
+  - The new file is a WAV file even if the original was an AIFF file: it keeps the original's name, extension
+    included, and the Deluge reads it as before, but a computer may not.
+  - Nothing is lost if the card fails part-way: the mono copy is written as `<NAME>_MONO.WAV` first, the original is
+    renamed `<NAME>_ORIGINAL` (keeping its extension) and only deleted once the mono copy has its name. If a step
+    fails, the original gets its name back, the mono copy is deleted, and the error is shown; if even giving the
+    original its name back fails, both files are kept. If the Deluge loses power during a replace, a
+    `<NAME>_ORIGINAL…` file left next to it is the original, and can be renamed back on a computer.
 - Everything in the song that used the original file switches to the mono copy, keeping its start and end markers:
   every audio clip, and every synth and kit row playing that file (in any zone or variant slot), including synths
-  and kits the song keeps but no clip uses. Other songs, and the synth and kit presets, are not changed: the song's
-  synths and kits count as edited, so changing one's preset keeps the converted one in the song.
-- The conversion can't be undone (the original file is still on the card), so it clears the undo history.
+  and kits the song keeps but no clip uses. With `New file`, other songs and the synth and kit presets are not
+  changed: the song's synths and kits count as edited, so changing one's preset keeps the converted one in the song.
+- The conversion can't be undone, so it clears the undo history.
 - It's refused while playback runs (`Stop playback first`) or while anything records (`Recording in progress`).
 
 ## 4. New Features Added

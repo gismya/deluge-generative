@@ -22,47 +22,60 @@
 
 class Sample;
 
-/// Converts a loaded stereo Sample to a new mono WAV file, keeping the original file. It has no UI: the menus call it.
+/// Converts a loaded stereo Sample to a mono WAV file. It has no UI: the menus call it.
 ///
-/// Where the new file goes:
-/// - The Sample is an unsaved audio clip recording (tempFilePathForRecording set): a new recording in the CLIPS folder,
-///   written to its temp path, so saving the song moves it like any recording and not saving discards it.
-/// - Otherwise: next to the source, as <NAME>_MONO.WAV, then <NAME>_MONO2.WAV ... if taken. "Next to" means next to the
-///   Sample's filePath, also when the Sample was read from loadedFromAlternatePath (a song saved with its media
-///   collected): the new file goes to the original location, not the song's folder.
+/// Where the mono file goes (Target):
+/// - NEW_FILE, the Sample being an unsaved audio clip recording (tempFilePathForRecording set): a new recording in the
+///   CLIPS folder, written to its temp path, so saving the song moves it like any recording and not saving discards it.
+/// - NEW_FILE, any other Sample: next to the source, as <NAME>_MONO.WAV, then <NAME>_MONO2.WAV ... if taken. "Next to"
+///   means next to the Sample's filePath, also when the Sample was read from loadedFromAlternatePath (a song saved with
+///   its media collected): the new file goes to the original location, not the song's folder. The original is kept.
+/// - REPLACE_ORIGINAL: in place of the file the Sample was read from (loadedFromAlternatePath if set, else filePath),
+///   under its name, so everything that uses the file gets the mono version from now on. Not for an unsaved recording.
 ///
 /// The output is PCM at the source's sample rate, 16-bit if the source is 16-bit and 24-bit otherwise, and keeps the
 /// source file's loop points and MIDI note. A note below 0 (an AIFF or inst note 0 tuned down) isn't kept, and note
 /// 0 exactly is written but reads back as no note: the smpl chunk can't tell the two apart. Positions in the song
 /// (start, end, loop points) are in frames, so they stay valid for the new Sample.
-namespace MonoConverter {
+namespace deluge::mono_converter {
 
 /// Gets the progress of a conversion, 0 to 100, each time it changes.
-using ProgressCallback = void (*)(int32_t percent);
+using ProgressCallback = mono_wav::Progress::Callback;
 
 /// Called each time a conversion lets the audio run (every few hundred frames), so the caller can send what it shows
 /// (the loading animation) to the display.
 using RedrawCallback = void (*)();
 
-/// What a successful convert() made.
-struct Result {
-	/// The Sample for the new file, already in audioFileManager.audioFiles. It holds one reason for the caller, so it
-	/// can't be stolen before the caller points its holders at it: remove that reason once they hold their own.
-	Sample* sample = nullptr;
-	/// The mode used: AUTO is resolved to MIX, LEFT or RIGHT.
-	MonoMode mode = MonoMode::MIX;
+/// Where the mono file goes: see the namespace's comment
+enum class Target : uint8_t {
+	NEW_FILE,
+	REPLACE_ORIGINAL,
 };
 
 /// Whether convert() can work on this Sample: a loaded stereo Sample whose length is known. False for nullptr. Cheap,
 /// for a menu item's isRelevant().
 bool isConvertible(Sample const* sample);
 
-/// Writes a mono copy of the Sample as a new WAV file and loads a Sample for it. Audio keeps running meanwhile.
-/// The caller must make sure isConvertible() and that nothing is recording into the Sample (that's Error::BUG).
-/// On an error, no file is left behind and nothing else has changed. Errors: SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM,
-/// FILE_CORRUPTED, FILE_ALREADY_EXISTS (every _MONO name taken), POS_PAST_STRING (the path would be too long), or
-/// what creating or loading the file returns.
-Error convert(Sample& source, MonoMode mode, Result& result, ProgressCallback onProgress = nullptr,
+/// Whether the Sample's file can be replaced: false for an unsaved recording, which has no file anything else uses.
+bool canReplaceOriginal(Sample const& sample);
+
+/// Writes a mono copy of the Sample as a WAV file and loads a Sample for it, `converted`. Audio keeps running
+/// meanwhile. The caller must make sure isConvertible(), that nothing is recording into the Sample, and for
+/// REPLACE_ORIGINAL canReplaceOriginal() (else it's Error::BUG).
+///
+/// On success, `converted` is in audioFileManager.audioFiles and holds one reason for the caller, so it can't be stolen
+/// before the caller points its holders at it: remove that reason once they hold their own. With REPLACE_ORIGINAL it
+/// has the source's filePath and loadedFromAlternatePath, and the source is left with the path of the original's
+/// backup and, if the backup was deleted, marked unloadable: the caller must cut its voices and point its holders at
+/// `converted` before anything plays it again.
+///
+/// On an error, no new file is left behind, the original is where it was, and nothing in memory has changed. (Should
+/// even putting the original back fail, the original is left as <NAME>_ORIGINAL and the mono file as <NAME>_MONO.WAV.)
+/// Errors: SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM, FILE_CORRUPTED, FILE_TOO_BIG, FILE_ALREADY_EXISTS (every name
+/// taken), POS_PAST_STRING (the path would be too long), what creating, renaming or loading a file returns, and for
+/// REPLACE_ORIGINAL, before anything is written, FILE_READ_ONLY (the original is marked read-only) and
+/// FILE_LOADED_TWICE (another AudioFile in memory has the original's path).
+Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted, ProgressCallback onProgress = nullptr,
               RedrawCallback onRedraw = nullptr);
 
-} // namespace MonoConverter
+} // namespace deluge::mono_converter

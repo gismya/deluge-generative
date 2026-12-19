@@ -88,6 +88,12 @@ std::string_view getErrorMessage(Error error) {
 	case Error::FILE_NOT_SAVED:
 		return l10n::getView(STRING_FOR_ERROR_FILE_NOT_SAVED);
 
+	case Error::FILE_READ_ONLY:
+		return l10n::getView(STRING_FOR_ERROR_FILE_READ_ONLY);
+
+	case Error::FILE_LOADED_TWICE:
+		return l10n::getView(STRING_FOR_ERROR_FILE_LOADED_TWICE);
+
 	default:
 		return l10n::getView(STRING_FOR_ERROR_GENERIC);
 	}

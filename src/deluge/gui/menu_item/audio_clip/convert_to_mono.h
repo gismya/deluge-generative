@@ -18,7 +18,7 @@
 #pragma once
 
 #include "gui/menu_item/convert_to_mono.h"
-#include "gui/menu_item/sample/convert_to_mono.h"
+#include "gui/menu_item/sample/utils.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
 #include "model/song/song.h"
@@ -35,7 +35,7 @@ public:
 		if (clip == nullptr || clip->type != ClipType::AUDIO) {
 			return nullptr;
 		}
-		return sample::sampleIn(&static_cast<AudioClip*>(clip)->sampleHolder);
+		return sampleIn(&static_cast<AudioClip*>(clip)->sampleHolder);
 	}
 };
 

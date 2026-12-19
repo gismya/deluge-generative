@@ -16,12 +16,13 @@
  */
 
 #include "storage/audio/mono_wav.h"
+#include "definitions.h"
 #include <cctype>
 #include <cstring>
 
-namespace MonoWav {
+namespace deluge::mono_wav {
 
-MonoMode resolveAutoMode(uint64_t sumAbsLeft, uint64_t sumAbsRight) {
+PLACE_SDRAM_TEXT MonoMode resolveAutoMode(uint64_t sumAbsLeft, uint64_t sumAbsRight) {
 	if (sumAbsRight < (sumAbsLeft >> 6)) {
 		return MonoMode::LEFT;
 	}
@@ -33,18 +34,18 @@ MonoMode resolveAutoMode(uint64_t sumAbsLeft, uint64_t sumAbsRight) {
 
 namespace {
 
-void put32(uint8_t*& pos, uint32_t value) {
+PLACE_SDRAM_TEXT void put32(uint8_t*& pos, uint32_t value) {
 	for (int32_t i = 0; i < 4; i++) {
 		*pos++ = value >> (8 * i);
 	}
 }
 
-void put16(uint8_t*& pos, uint16_t value) {
+PLACE_SDRAM_TEXT void put16(uint8_t*& pos, uint16_t value) {
 	*pos++ = value;
 	*pos++ = value >> 8;
 }
 
-void putTag(uint8_t*& pos, char const* fourCC) {
+PLACE_SDRAM_TEXT void putTag(uint8_t*& pos, char const* fourCC) {
 	for (int32_t i = 0; i < 4; i++) {
 		*pos++ = fourCC[i];
 	}
@@ -52,11 +53,11 @@ void putTag(uint8_t*& pos, char const* fourCC) {
 
 } // namespace
 
-uint32_t dataPaddingBytes(Format const& format) {
+PLACE_SDRAM_TEXT uint32_t dataPaddingBytes(Format const& format) {
 	return (format.numFrames * format.byteDepth) & 1;
 }
 
-size_t writeHeader(uint8_t* out, Format const& format) {
+PLACE_SDRAM_TEXT size_t writeHeader(uint8_t* out, Format const& format) {
 	uint8_t* pos = out;
 	uint32_t dataLength = format.numFrames * format.byteDepth;
 	bool hasMidiNote = format.midiNote >= 0 && format.midiNote < 128;
@@ -117,7 +118,7 @@ size_t writeHeader(uint8_t* out, Format const& format) {
 namespace {
 
 /// The length of path without the extension of its file name, if it has one.
-size_t lengthWithoutExtension(char const* path) {
+PLACE_SDRAM_TEXT size_t lengthWithoutExtension(char const* path) {
 	char const* dot = strrchr(path, '.');
 	char const* slash = strrchr(path, '/');
 	if (dot != nullptr && (slash == nullptr || dot > slash)) {
@@ -131,7 +132,7 @@ class Builder {
 public:
 	Builder(char* out, size_t outSize) : out_(out), outSize_(outSize) {}
 
-	Builder& add(char const* text, size_t length) {
+	PLACE_SDRAM_TEXT Builder& add(char const* text, size_t length) {
 		if (length_ + length >= outSize_) {
 			fits_ = false;
 			return *this;
@@ -144,7 +145,7 @@ public:
 
 	Builder& add(char const* text) { return add(text, strlen(text)); }
 
-	Builder& add(int32_t number) {
+	PLACE_SDRAM_TEXT Builder& add(int32_t number) {
 		char digits[12];
 		int32_t numDigits = 0;
 		do {
@@ -163,20 +164,23 @@ private:
 	bool fits_ = true;
 };
 
-} // namespace
-
-bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number) {
+/// Builds <sourcePath without its extension><suffix><number, if above 1><extension>, where a null extension keeps the
+/// source's (or its lack of one)
+PLACE_SDRAM_TEXT bool makeSiblingPath(char* out, size_t outSize, char const* sourcePath, char const* suffix,
+                                      int32_t number, char const* extension) {
+	size_t stemLength = lengthWithoutExtension(sourcePath);
 	Builder builder(out, outSize);
-	builder.add(sourcePath, lengthWithoutExtension(sourcePath)).add("_MONO");
+	builder.add(sourcePath, stemLength).add(suffix);
 	if (number > 1) {
 		builder.add(number);
 	}
-	return builder.add(".WAV").fits();
+	return builder.add((extension != nullptr) ? extension : &sourcePath[stemLength]).fits();
 }
 
-PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, bool (*isTaken)(char const* path)) {
+PLACE_SDRAM_TEXT PickResult pickSiblingPath(char* out, size_t outSize, char const* sourcePath, char const* suffix,
+                                            char const* extension, bool (*isTaken)(char const* path)) {
 	for (int32_t number = 1; number <= kMaxMonoFileNumber; number++) {
-		if (!makeMonoFilePath(out, outSize, sourcePath, number)) {
+		if (!makeSiblingPath(out, outSize, sourcePath, suffix, number, extension)) {
 			return PickResult::TOO_LONG;
 		}
 		if (!isTaken(out)) {
@@ -186,18 +190,44 @@ PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath, b
 	return PickResult::ALL_TAKEN;
 }
 
-bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath) {
-	char const* slash = strrchr(sourcePath, '/');
-	char const* name = (slash != nullptr) ? slash + 1 : sourcePath;
-	size_t length = lengthWithoutExtension(name);
+} // namespace
 
-	// Recordings are named <channel>_<3 digits>
-	if (length > 4 && name[length - 4] == '_' && isdigit(name[length - 3]) && isdigit(name[length - 2])
-	    && isdigit(name[length - 1])) {
-		length -= 4;
-	}
-
-	return Builder(out, outSize).add(name, length).add("_MONO").fits();
+PLACE_SDRAM_TEXT bool makeMonoFilePath(char* out, size_t outSize, char const* sourcePath, int32_t number) {
+	return makeSiblingPath(out, outSize, sourcePath, "_MONO", number, ".WAV");
 }
 
-} // namespace MonoWav
+PLACE_SDRAM_TEXT PickResult pickMonoFilePath(char* out, size_t outSize, char const* sourcePath,
+                                             bool (*isTaken)(char const* path)) {
+	return pickSiblingPath(out, outSize, sourcePath, "_MONO", ".WAV", isTaken);
+}
+
+PLACE_SDRAM_TEXT PickResult pickBackupFilePath(char* out, size_t outSize, char const* sourcePath,
+                                               bool (*isTaken)(char const* path)) {
+	return pickSiblingPath(out, outSize, sourcePath, "_ORIGINAL", nullptr, isTaken);
+}
+
+PLACE_SDRAM_TEXT std::string_view fileNameWithoutExtension(char const* path) {
+	char const* slash = strrchr(path, '/');
+	char const* name = (slash != nullptr) ? slash + 1 : path;
+	char const* dot = strrchr(name, '.');
+	size_t length = (dot != nullptr && dot != name) ? dot - name : strlen(name);
+	return {name, length};
+}
+
+PLACE_SDRAM_TEXT bool makeRecordingChannelName(char* out, size_t outSize, char const* sourcePath) {
+	std::string_view name = fileNameWithoutExtension(sourcePath);
+	size_t length = name.size();
+
+	// Recordings are named <channel>_<number>: drop the number, if a name is left
+	size_t digitsStart = length;
+	while (digitsStart > 0 && isdigit(static_cast<unsigned char>(name[digitsStart - 1]))) {
+		digitsStart--;
+	}
+	if (digitsStart > 1 && digitsStart < length && name[digitsStart - 1] == '_') {
+		length = digitsStart - 1;
+	}
+
+	return Builder(out, outSize).add(name.data(), length).add("_MONO").fits();
+}
+
+} // namespace deluge::mono_wav
