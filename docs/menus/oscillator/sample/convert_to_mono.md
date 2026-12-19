@@ -13,4 +13,4 @@ a mix, which keeps a quiet part such as a room mic at the cost of about 6 dB of 
 sample of one zone: on a multisample oscillator, pick the zone first. Refused while playback runs or anything records.
 
 It's the last item of the oscillator's menu and of a variant slot's page. It's only there while a sample is stereo:
-once that's converted it goes, and the item before it is selected.
+once that's converted it goes, and when you're back on the page or list, the item before it is selected.

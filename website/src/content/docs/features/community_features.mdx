@@ -553,12 +553,13 @@ Here is a list of general improvements that have been made, ordered from newest 
   - **Synth or kit row:** in the oscillator's menu (`OSCILLATOR 1` / `OSCILLATOR 2`, or SHIFT + the oscillator's `TYPE`
     pad), `CONVERT TO MONO (MONO)`, with the oscillator's type `SAMPLE`: its last item, after `END`, on the
     oscillator's last sample page. On a multisample oscillator it converts one zone: pick the zone first, and the
-    confirmation names the zone's file. It's there while any zone's sample is stereo; picking a zone that is already mono says `Already mono`, and
-    another zone can then be picked. On an oscillator using variants, each variant slot has its own instead.
+    confirmation names the zone's file. It's there while any zone's sample is stereo; picking a zone that is already
+    mono says `Already mono`, and another zone can then be picked. On an oscillator using variants, each variant slot
+    has its own instead.
   - **Variant slot:** in `VARIANTS`, the slot's page (`SLOT 1` - `SLOT 4`), its last item, after `VOL`.
   - The item is last so that no other item moves while it's there. It's only there when the sample is stereo (not on
-    a wavetable): once the last stereo sample is converted it goes, and the item before it is selected (`END`, `VOL`
-    on a slot's page, or the item before it in an audio clip's `ACTIONS`).
+    a wavetable): once the last stereo sample is converted it goes, and when you're back on the page or list, the item
+    before it is selected (`END`, `VOL` on a slot's page, or the item before it in an audio clip's `ACTIONS`).
   - Pick how the two channels become one:
     - `AUTO`: keeps the left channel if the right one is (nearly) silent, the right one if the left one is, and
       otherwise mixes them. It only takes one side when the other is about 36 dB quieter or more, over the whole
