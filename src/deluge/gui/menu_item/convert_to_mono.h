@@ -63,8 +63,9 @@ public:
 	/// Not over the popup a press shows to say why it can't convert, nor over the confirmation it opens
 	[[nodiscard]] bool showNotification() const override;
 
-	/// Called by the confirmation once the sample is converted. The mode goes back to AUTO; used in place, if the
-	/// item is hidden now, its page highlights the item before it rather than its first.
+	/// Called by the confirmation once the sample is converted. The mode goes back to AUTO; if the item is hidden now,
+	/// the menu it's in (its page, or the list the sound editor goes back to) highlights the item before it rather
+	/// than its first.
 	void converted();
 
 	/// The mode goes back to AUTO, as after converting: called by the confirmation when converting failed

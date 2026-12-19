@@ -200,18 +200,39 @@ void ConvertToMono::resetMode() {
 
 void ConvertToMono::converted() {
 	resetMode();
-	MenuItem* menu = soundEditor.getCurrentMenuItem();
-	if (!usedInPlace() || parent == nullptr || !menu->isSubmenu()
-	    || isRelevant(soundEditor.currentModControllable, soundEditor.currentSourceIndex)) {
+	if (isRelevant(soundEditor.currentModControllable, soundEditor.currentSourceIndex)) {
 		return;
 	}
-	// Hidden now (it converted the last stereo sample): highlight the item before it, rather than the page's first.
-	// Through the menu shown, which may be a group of pages (the oscillators') with `parent` one of them.
-	auto& items = parent->getItems();
+	// Hidden now (it converted the last stereo sample): the menu it's in highlights the item before it, rather than
+	// its first. Used in place, that's the menu shown, which may be a group of pages (the oscillators') with `parent`
+	// one of them. Entered, it's the list the sound editor goes back to, below the item in the navigation record: its
+	// beginSession() keeps the focus set here, as the item it comes back from isn't relevant any more.
+	Submenu* menu = nullptr;
+	if (usedInPlace()) {
+		MenuItem* shown = soundEditor.getCurrentMenuItem();
+		if (shown->isSubmenu()) {
+			menu = static_cast<Submenu*>(shown);
+		}
+	}
+	else {
+		for (int32_t depth = soundEditor.navigationDepth - 1; depth >= 0 && menu == nullptr; depth--) {
+			MenuItem* level = soundEditor.menuItemNavigationRecord[depth];
+			if (level != nullptr && level->isSubmenu()) {
+				menu = static_cast<Submenu*>(level);
+			}
+		}
+	}
+	if (menu == nullptr) {
+		return;
+	}
+	auto& items = (parent != nullptr) ? parent->getItems() : menu->getItems();
 	auto self = std::ranges::find(items, this);
+	if (self == items.end()) {
+		return;
+	}
 	auto before = std::find_if(std::make_reverse_iterator(self), items.rend(), isItemRelevant);
 	if (before != items.rend()) {
-		static_cast<Submenu*>(menu)->focusChild(*before);
+		menu->focusChild(*before);
 	}
 }
 

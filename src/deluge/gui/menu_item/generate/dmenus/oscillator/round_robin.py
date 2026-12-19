@@ -10,15 +10,15 @@ def build(osc: int) -> Submenu:
 
     Slot 1 (C++ slotIndex 0) is the primary sample; slots 2-4 are alternates. Each slot gets its
     own horizontal, icon-based menu (the same style used by the OSC1/OSC2 menu one level up):
-    File / Strt / End / Transpose / VMin / VMax / Vol / Mono. Mono converts the slot's sample to mono, and is
-    only there while it's stereo: last, so it moves no other column. Strt and End open the sample marker editor focused
-    on that marker (loop points stay reachable inside that same editor screen); Transpose is a
-    single combined transpose+cents value, mirroring how OSC-level pitch is one entry, not two.
-    VMin and VMax are the two ends of the slot's velocity range (1-127) used by RRMode::Velocity to
-    pick a slot by note velocity - two adjacent columns, each edited in place, since a horizontal
-    menu has no gesture for choosing which end of a single two-ended item you are editing. They
-    only appear while the zone's mode is Velocity. Vol is a per-slot level trim (0-50,
-    50 = unity, attenuation only) for balancing takes against each other.
+    File / Strt / End / Transpose / VMin / VMax / Vol, and Mono, the last item, which converts the
+    slot's sample to mono and is only there while it's stereo. Strt and End open the sample marker
+    editor focused on that marker (loop points stay reachable inside that same editor screen);
+    Transpose is a single combined transpose+cents value, mirroring how OSC-level pitch is one
+    entry, not two. VMin and VMax are the two ends of the slot's velocity range (1-127) used by
+    RRMode::Velocity to pick a slot by note velocity - two adjacent columns, each edited in place,
+    since a horizontal menu has no gesture for choosing which end of a single two-ended item you
+    are editing. They only appear while the zone's mode is Velocity. Vol is a per-slot level trim
+    (0-50, 50 = unity, attenuation only) for balancing takes against each other.
     """
     mode = Menu(
         "sample::RoundRobinMode",
