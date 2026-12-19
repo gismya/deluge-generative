@@ -969,7 +969,7 @@ static int32_t numSectorsToRead(Cluster const& cluster) {
 	int32_t numSectors = Cluster::size >> 9;
 
 	// If this is the last Cluster, and we do know what the audio data length is...
-	if (sample->audioDataLengthBytes && sample->audioDataLengthBytes != 0x8FFFFFFFFFFFFFFF) {
+	if (sample->audioDataLengthBytes && sample->audioDataLengthBytes != Sample::kLengthUnknown) {
 		uint32_t audioDataEndPosBytes = sample->audioDataLengthBytes + sample->audioDataStartPosBytes;
 		uint32_t startByteThisCluster = cluster.clusterIndex << Cluster::size_magnitude;
 		int32_t bytesToRead = audioDataEndPosBytes - startByteThisCluster;

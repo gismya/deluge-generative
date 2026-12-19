@@ -32,7 +32,7 @@ public:
 	void beginSession(MenuItem* navigatedBackwardFrom) override;
 	void selectEncoderAction(int32_t offset) override;
 	void readValueAgain() override;
-	bool selectEncoderActionEditsInstrument() final { return true; }
+	bool selectEncoderActionEditsInstrument() override { return true; }
 
 	void setValue(T value) { value_ = value; }
 

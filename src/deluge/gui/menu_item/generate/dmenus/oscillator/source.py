@@ -155,6 +155,15 @@ for i in range(2):
             name="STRING_FOR_END_POINT",
             available_when=_available_txt,
         ),
+        Menu(
+            "sample::ConvertToMono",
+            f"sample{i}ConvertToMonoMenu",
+            ["{name}", "{title}", f"{i}"],
+            "oscillator/sample/convert_to_mono.md",
+            name="STRING_FOR_CONVERT_TO_MONO",
+            title="STRING_FOR_MAKE_MONO",
+            available_when="The sample, or on a multisample oscillator a zone's sample, is stereo, and the oscillator doesn't use variants",
+        ),
     ]
 
     volumes.append(

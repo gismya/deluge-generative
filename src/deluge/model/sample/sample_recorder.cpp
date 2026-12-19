@@ -155,9 +155,8 @@ gotError:
 	sample->audioDataStartPosBytes = recordingExtraMargins ? 112 : 44;
 	sample->byteDepth = 3;
 	sample->numChannels = newNumChannels;
-	sample->lengthInSamples = 0x8FFFFFFFFFFFFFFF;
-	sample->audioDataLengthBytes =
-	    0x8FFFFFFFFFFFFFFF; // If you ever change this value, update the check for it in SampleManager::loadCluster()
+	sample->lengthInSamples = Sample::kLengthUnknown;
+	sample->audioDataLengthBytes = Sample::kLengthUnknown;
 	sample->sampleRate = kSampleRate;
 	sample->workOutBitMask();
 

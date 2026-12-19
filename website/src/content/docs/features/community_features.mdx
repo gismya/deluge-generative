@@ -543,6 +543,94 @@ Here is a list of general improvements that have been made, ordered from newest 
   - Kit drum exports record drums that share a choke group together into one file, so they still choke each other in
     the exported audio. See the [Audio Export Documentation](/features/audio_export#choke-groups) for details.
 
+### 3.39 - Convert a Stereo Sample to Mono <Badge text="c1.4" variant="tip" />
+
+- A stereo sample costs twice the card reading and memory of a mono one. A stereo sample (a recording made with a
+  stereo input, say) can now be converted to mono on the Deluge: an audio clip's, a synth's or kit row's oscillator
+  sample, or a variant slot's.
+  - **Audio clip:** in the `Audio Clip Sound Menu` (Press :key[Select]), select `ACTIONS` and then
+    `CONVERT TO MONO (MONO)`.
+  - **Synth or kit row:** in the oscillator's menu (`OSCILLATOR 1` / `OSCILLATOR 2`, or SHIFT + the oscillator's `TYPE`
+    pad), `CONVERT TO MONO (MONO)`, with the oscillator's type `SAMPLE`: its last item, after `END`, on the
+    oscillator's last sample page. On a multisample oscillator it converts one zone: pick the zone first, and the
+    confirmation names the zone's file. It's there while any zone's sample is stereo; picking a zone that is already
+    mono says `Already mono`, and another zone can then be picked. On an oscillator using variants, each variant slot
+    has its own instead.
+    - On a horizontal menu page, pressing the `MONO` column (or :key[Select] on it) with no zone picked opens the zone
+      list, `NOTE RANGE`. Picking a zone brings you back to the page with `MONO` highlighted, in the mode you chose,
+      and that zone stays picked while you're on the page. Pressing :key[Select] again, with that zone mono by then,
+      asks for another zone. After converting a zone, :key[Back] goes back through the zone list, from where another
+      zone can be picked; once the last stereo zone is converted, the zone list is left out of the way back, and
+      :key[Back] leaves the page.
+    - In a list (Horizontal Menus off, or on the 7-segment display), `CONVERT TO MONO` asks for the zone first, then
+      the mode. After converting, the menu goes back to the zone list for the next zone, or, once every zone is mono,
+      to the oscillator's list.
+  - **Variant slot:** in `VARIANTS`, the slot's page (`SLOT 1` - `SLOT 4`), its last item, after `VOL`.
+  - The item is last so that no other item moves while it's there. It's only there when the sample is stereo (not on
+    a wavetable): once the last stereo sample is converted it goes, and when you're back on the page or list, the item
+    before it is selected (`END`, `VOL` on a slot's page, or the item before it in an audio clip's `ACTIONS`).
+  - Pick how the two channels become one:
+    - `AUTO`: keeps the left channel if the right one is (nearly) silent, the right one if the left one is, and
+      otherwise mixes them. It only takes one side when the other is about 36 dB quieter or more, over the whole
+      sample; otherwise it mixes, which keeps a quiet part such as a room mic, at the cost of about 6 dB of level.
+      This is the default each time.
+    - `MIX L+R`: the average of both channels.
+    - `LEFT` / `RIGHT`: keeps only that channel.
+
+    In a list (audio clip, or with Horizontal Menus off) the item opens a list of these; on a horizontal menu page,
+    turn :key[Select] with the item highlighted to change the mode shown in its column (`AUTO`, `L+R`, `L`, `R`). The
+    7-segment display always shows the list.
+
+  - Press :key[Select], then pick where the mono copy goes: `New file` (the default) or `Replace file` (see below),
+    and press :key[Select] again. For a zone of a multisample, the file's name shows above the two choices.
+    `Replace file` asks once more, `Overwrite?`, naming the file it replaces: confirm with `OK`, or press :key[Back] to
+    go back to the choice. The conversion shows its progress while the audio engine keeps running. When it's done, a
+    popup says so; with `AUTO`, it says what `AUTO` picked (`Converted: Left`, `Replaced: Mix L+R`).
+  - On the 7-segment display: the item shows `MONO`, the modes `AUTO`, `MIX`, `LEFT` and `RIGH`, the choices `NEW` and
+    `REPL` (`SURE` for an unsaved recording), then `OVER` to overwrite. While it converts, the display shows the
+    loading animation rather than a percentage. Then `DONE`; `STOP` (playback is running), `CANT` (a recording is in
+    progress, or the sample can't be converted), `MONO` (that zone is mono already), and for `Replace file` `LOCK`,
+    `DUPL` and `AIFF` (below).
+
+- `New file` keeps the original file. The mono copy is written next to it as `<NAME>_MONO.WAV` (then
+  `<NAME>_MONO2.WAV` and so on), 16-bit if the original was 16-bit and 24-bit otherwise, keeping its loop points and
+  MIDI note. For a song saved with its media collected, "next to it" is the original's place in `SAMPLES`, as for a
+  new recording; saving with collect media again copies the mono file into the song's folder.
+  - For a recording in a song that hasn't been saved yet, the mono copy is a new recording too: saving the song keeps
+    it, leaving the song without saving discards it. There's no choice to make then: confirm with `OK` (`SURE` on the
+    7-segment display). The stereo take is not kept: nothing in the song uses it any more, and saving the song moves
+    only the mono copy into the song's clips folder. The stereo one stays behind in `SAMPLES/CLIPS/TEMP/`, where the
+    file browser doesn't show it.
+- `Replace file` puts the mono copy in place of the original file, under the same name, and the original is
+  deleted. Use it to make a kit's samples mono without remaking the kit, or the songs and presets that use it.
+  - **Every song, kit and synth preset on the card that uses the file gets the mono version from then on**, the next
+    time it loads. This can't be undone: the stereo original is gone.
+  - The file replaced is the one the sample was read from: for a song saved with its media collected, the copy in
+    the song's folder. Until the card is reloaded, another song loaded afterwards that uses the same file in `SAMPLES`
+    also gets the mono version, as the Deluge keeps it in memory under that name.
+  - It's refused, before anything is written, for a file marked read-only (`File is read-only`, `LOCK` on the 7-segment
+    display), for a file another sample in memory also reads (`File is loaded twice`, `DUPL`: a song saved with its
+    media collected, whose copy of the file was also loaded from the file browser, either way round), and for an AIFF
+    file (`Can't replace an AIFF`, `AIFF`, as soon as you choose `Replace file`, without asking `Overwrite?`): the mono
+    copy is a WAV file, which the AIFF's name would misname. `New file` works for all three, and for an AIFF writes
+    `<NAME>_MONO.WAV`.
+  - When `Replace file` is refused before anything is written (not enough free space, say), you're back on the choice with
+    `New file` selected and the mode you picked kept, so `New file` is one press away. When it fails once writing has
+    started, the error is shown and the menus close, as when `New file` fails.
+  - Nothing is lost if the card fails part-way: the mono copy is written as `<NAME>_MONO.WAV` first, the original is
+    renamed `<NAME>_ORIGINAL` (keeping its extension) and only deleted once the mono copy has its name. If a step
+    fails, the original gets its name back, the mono copy is deleted, and the error is shown; if even giving the
+    original its name back fails, both files are kept: the original as `<NAME>_ORIGINAL…`, which can be renamed back
+    on a computer, and the mono copy as `<NAME>_MONO.WAV`. If the Deluge loses power during a replace, a
+    `<NAME>_ORIGINAL…` file left next to it is the original, and can be renamed back on a computer.
+- Everything in the song that used the original file switches to the mono copy, keeping its start and end markers:
+  every audio clip, and every synth and kit row playing that file (in any zone or variant slot), including synths
+  and kits the song keeps but no clip uses. With `New file`, other songs and the synth and kit presets are not
+  changed: the song's synths and kits count as edited, so changing one's preset keeps the converted one in the song.
+- The conversion can't be undone, so it clears the undo history: earlier steps can't be undone after it either.
+- It's refused while playback runs (`Stop playback first`) or while anything records (`Recording in progress`), also
+  when playback starts while the mode list is open: pressing :key[Select] on a mode then says so at once.
+
 ## 4. New Features Added
 
 Here is a list of features that have been added to the firmware as a list, grouped by category:

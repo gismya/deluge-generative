@@ -1,9 +1,11 @@
 #include "gui/menu_item/sample/utils.h"
 
+#include "model/sample/sample.h"
 #include "processing/sound/sound.h"
 #include "processing/source.h"
 
 #include "processing/sound/synth_mode_traits.h"
+#include "storage/audio/audio_file_holder.h"
 #include <model/clip/audio_clip.h>
 #include <model/song/song.h>
 
@@ -24,6 +26,18 @@ SampleControls& getCurrentSampleControls(int32_t whichThing) {
 
 	Source& source = soundEditor.currentSound->sources[whichThing];
 	return source.sampleControls;
+}
+
+Sample* sampleIn(AudioFileHolder const* holder) {
+	if (holder == nullptr || holder->audioFile == nullptr || holder->audioFile->type != AudioFileType::SAMPLE) {
+		return nullptr;
+	}
+	return static_cast<Sample*>(holder->audioFile);
+}
+
+bool hasSeveralZones(int32_t sourceId) {
+	Sound* sound = soundEditor.currentSound;
+	return sound != nullptr && sound->sources[sourceId].ranges.getNumElements() > 1;
 }
 
 } // namespace deluge::gui

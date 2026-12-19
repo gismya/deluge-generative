@@ -23,6 +23,7 @@
 #include "gui/menu_item/arpeggiator/sync.h"
 #include "gui/menu_item/audio_clip/attack.h"
 #include "gui/menu_item/audio_clip/audio_source_selector.h"
+#include "gui/menu_item/audio_clip/convert_to_mono.h"
 #include "gui/menu_item/audio_clip/reverse.h"
 #include "gui/menu_item/audio_clip/sample_marker_editor.h"
 #include "gui/menu_item/audio_clip/set_clip_length_equal_to_sample_length.h"
@@ -197,6 +198,7 @@
 #include "gui/menu_item/reverb/width.h"
 #include "gui/menu_item/runtime_feature/settings.h"
 #include "gui/menu_item/sample/browser_preview/mode.h"
+#include "gui/menu_item/sample/convert_to_mono.h"
 #include "gui/menu_item/sample/end.h"
 #include "gui/menu_item/sample/interpolation.h"
 #include "gui/menu_item/sample/loop_crossfade.h"
@@ -1018,6 +1020,7 @@ menu_item::EditName audioOutputNameEditMenu{STRING_FOR_EDIT_TRACK_NAME, menu_ite
 menu_item::EditName audioClipNameEditMenu{STRING_FOR_EDIT_CLIP_NAME, menu_item::EditName::Target::CLIP};
 
 audio_clip::SetClipLengthEqualToSampleLength setClipLengthMenu{STRING_FOR_SET_CLIP_LENGTH_EQUAL_TO_SAMPLE_LENGTH};
+audio_clip::ConvertToMono audioClipConvertToMonoMenu{STRING_FOR_CONVERT_TO_MONO, STRING_FOR_MAKE_MONO};
 
 Submenu editNameMenu{
     STRING_FOR_EDIT_NAME,
@@ -1037,6 +1040,7 @@ Submenu audioClipActionsMenu{
         &reset_param_values_menu,
         &track_link_menu,
         &setClipLengthMenu,
+        &audioClipConvertToMonoMenu,
     },
 };
 

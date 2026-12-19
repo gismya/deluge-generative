@@ -105,6 +105,9 @@ public:
 		return value;
 	}
 
+	/// What the sample recorder puts in lengthInSamples and audioDataLengthBytes until it knows them
+	static constexpr uint64_t kLengthUnknown = 0x8FFFFFFFFFFFFFFF;
+
 	String tempFilePathForRecording;
 	uint8_t byteDepth{0};
 	uint32_t sampleRate{44100};
