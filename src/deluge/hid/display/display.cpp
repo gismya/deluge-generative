@@ -94,6 +94,9 @@ std::string_view getErrorMessage(Error error) {
 	case Error::FILE_LOADED_TWICE:
 		return l10n::getView(STRING_FOR_ERROR_FILE_LOADED_TWICE);
 
+	case Error::CANT_REPLACE_AIFF:
+		return l10n::getView(STRING_FOR_ERROR_CANT_REPLACE_AIFF);
+
 	default:
 		return l10n::getView(STRING_FOR_ERROR_GENERIC);
 	}

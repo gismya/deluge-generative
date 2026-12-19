@@ -29,6 +29,7 @@ Language english{
         {STRING_FOR_ERROR_FILE_NOT_SAVED, "Must save file before loading / cloning it"},
         {STRING_FOR_ERROR_FILE_READ_ONLY, "File is read-only"},
         {STRING_FOR_ERROR_FILE_LOADED_TWICE, "File is loaded twice"},
+        {STRING_FOR_ERROR_CANT_REPLACE_AIFF, "Can't replace an AIFF"},
         {STRING_FOR_ERROR_FILE_FIRMWARE_VERSION_TOO_NEW, "Your firmware version is too old to open this file"},
         {STRING_FOR_ERROR_FOLDER_DOESNT_EXIST, "Folder not found"},
         {STRING_FOR_ERROR_BUG, "Bug encountered"},
@@ -1234,6 +1235,8 @@ Language english{
         {STRING_FOR_NEW_FILE, "New file"},
         {STRING_FOR_REPLACE_ORIGINAL, "Replace file"},
         {STRING_FOR_REPLACED_WITH_MONO, "Replaced with mono"},
+        {STRING_FOR_CONVERTED_AS, "Converted:"},
+        {STRING_FOR_REPLACED_AS, "Replaced:"},
     },
 };
 } // namespace deluge::l10n::built_in

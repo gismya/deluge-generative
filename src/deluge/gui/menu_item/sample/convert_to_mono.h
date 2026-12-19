@@ -89,7 +89,21 @@ protected:
 		if (permission == MenuPermission::YES) {
 			soundEditor.setCurrentSource(sourceId_); // So getSample() finds the zone
 		}
+		// MUST_SELECT_RANGE changes nothing: a page asks this when the column is only highlighted (switching to the
+		// page), and the zone held, another oscillator's, stays held until the picker is entered (parentMenuClosed())
 		return permission;
+	}
+
+public:
+	void parentMenuClosed() override {
+		menu_item::ConvertToMono::parentMenuClosed();
+		if (zonePickerIsNext()) {
+			// The page closes for the zone picker. A column press enters it without asking the item's source (SELECT
+			// and the lists do: getSourceIndexForRangeSelection()), and it shows the sound editor's: this
+			// oscillator's, with none held.
+			soundEditor.setCurrentSource(sourceId_);
+			soundEditor.currentMultiRange = nullptr;
+		}
 	}
 };
 

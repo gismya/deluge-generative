@@ -1209,7 +1209,8 @@ void SoundEditor::updatePadLightsFor(MenuItem* currentItem) {
 		// Or the "normal" case, for Sounds
 		else {
 
-			if (currentItem == &menu_item::multiRangeMenu) {
+			// The picker heads to nothing once that has gone (menu_item::ConvertToMono, hidden by converting)
+			if (currentItem == &menu_item::multiRangeMenu && menu_item::multiRangeMenu.menuItemHeadingTo != nullptr) {
 				currentItem = menu_item::multiRangeMenu.menuItemHeadingTo;
 			}
 

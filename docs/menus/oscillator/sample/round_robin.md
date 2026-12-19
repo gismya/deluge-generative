@@ -19,6 +19,8 @@ Each slot has its own page:
   <string-for name="STRING_FOR_VELOCITY">VELOCITY</string-for> mode. Where several slots' ranges
   overlap, a velocity in the overlap takes turns between them. If there's no matching velocity range slot 1 will play.
 * `VOL` lowers that slot's level to even out samples recorded at different levels. 50 is the original volume.
+* `MONO`, the last item, converts the slot's sample to mono while it's stereo (see
+  [Convert to mono](convert_to_mono.md)).
 
 Loading a whole folder into a synth puts samples on the same note into one zone. A sample's note comes from the
 root note stored in its file, or from pitch detection if there isn't one - not from its name. If every sample in a
