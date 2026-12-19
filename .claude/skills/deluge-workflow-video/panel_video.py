@@ -194,7 +194,7 @@ class PanelVideo:
         while time.monotonic() - start < timeout:
             time.sleep(interval)
             self.grab()
-            oled = self.dz.read_oled()
+            oled = self.frames[-1][2]  # grab() read it
             if oled != last:
                 last, changed = oled, time.monotonic()
             elif time.monotonic() - changed >= quiet:
@@ -315,7 +315,6 @@ class PanelVideo:
             ends_span = last + 1 == n or (last + 1) in span_starts
             appeared = (
                 first > 0
-                and first not in span_starts
                 and changed(first - 1, first) > SCREEN_CHANGE
                 and not in_turn(times[first])
                 and last > first
