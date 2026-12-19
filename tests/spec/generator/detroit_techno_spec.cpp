@@ -33,8 +33,10 @@ constexpr int32_t kFxPart = 5;
 
 constexpr int32_t kChordSteps = 2 * kStepsPerBar;
 
+/// Detroit techno as written: its round-2 candidate set (#120) on its first variant, which the specs below measure. The
+/// candidate has its own spec (techno_variants_spec).
 Recipe detroitRecipe(Scale scale, uint8_t keyRoot = 9, uint32_t entropy = 0) {
-	Recipe recipe = newRecipe(detroit, entropy);
+	Recipe recipe = withVariants(newRecipe(detroit, entropy), {"lift=short"});
 	recipe.keyRoot = keyRoot;
 	recipe.scale = scale;
 	return recipe;

@@ -28,8 +28,10 @@ constexpr int32_t kStabPart = 2;
 constexpr int32_t kPadPart = 3;
 constexpr int32_t kFxPart = 4;
 
+/// Dub techno as written: its round-2 candidate sets (#120) on their first variants, which the specs below measure.
+/// The candidates have their own specs (techno_variants_spec).
 Recipe dubRecipe(Scale scale, uint8_t keyRoot = 9, uint32_t entropy = 0) {
-	Recipe recipe = newRecipe(dub, entropy);
+	Recipe recipe = withVariants(newRecipe(dub, entropy), {"sub=drop", "walk=one"});
 	recipe.keyRoot = keyRoot;
 	recipe.scale = scale;
 	return recipe;

@@ -105,6 +105,10 @@ struct ChordGraph {
 	/// Per-mille chance that a Drop's move goes back to an earlier loop, one played before other than the one
 	/// playing, rather than to a new one; 0: a loop played before never comes back.
 	int16_t returnChance = 0;
+	/// The Recipe's Complexity, in macro units, from which the walk moves; under it every chord line goes home, so the
+	/// home chord plays throughout. 0: the walk moves at any Complexity. A looping graph doesn't read it (spec §7.4;
+	/// Dub techno's `walk` set, a round-2 candidate, #120).
+	int16_t walkFrom = 0;
 };
 constexpr int32_t kMaxChordMoves = 16;
 

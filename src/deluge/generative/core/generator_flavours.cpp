@@ -232,7 +232,7 @@ bool Generator::linePitch(int32_t partIndex, const Pattern& pattern, int32_t pat
 		from = (patternStep - kStepsPerBeat + length) % length;
 	}
 	const LineStep& source = part.line[from];
-	out = {source.degree + kDegreesPerScale * source.octave, source.accent, source.slide};
+	out = {source.degree + kDegreesPerScale * source.octave, source.accent, source.slide, source.octave < 0};
 	if (!answering) {
 		return true;
 	}
@@ -313,6 +313,11 @@ GEN_STEP_CODE void Generator::decideLoop(int32_t partIndex, const Step& step) {
 	}
 	part.loopOn = express(partIndex, spec.expression, state, patternStep,
 	                      {Lane::None, notePitch, level, length, part.slid}, step);
+	if (spec.loop.doubleOctaveDown && pitch.octaveDown) {
+		// The line's own octave over the dropped note, struck with it (spec §5.2).
+		express(partIndex, spec.expression, state, patternStep,
+		        {Lane::None, resolvePitch(partIndex, pitch.steps + kDegreesPerScale), level, length, part.slid}, step);
+	}
 	part.slid = pitch.slide;
 	part.loopMuted = muted;
 }

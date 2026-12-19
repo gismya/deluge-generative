@@ -968,6 +968,7 @@ private:
 		int32_t steps = 0; ///< Scale steps from the chord root, the octave included.
 		bool accent = false;
 		bool slide = false;
+		bool octaveDown = false; ///< Its step drew the octave down (LoopSpec::doubleOctaveDown).
 	};
 	/// @return false if the Answer silences the step.
 	[[nodiscard]] bool linePitch(int32_t partIndex, const Pattern& pattern, int32_t patternStep, LinePitch& out) const;

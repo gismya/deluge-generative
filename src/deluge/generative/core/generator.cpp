@@ -187,6 +187,14 @@ GEN_STEP_CODE int32_t Generator::walkChord(int32_t step) {
 		}
 		return current;
 	}
+	// Under the graph's Complexity floor the walk stays home: a chord line goes back there, so a live turn down
+	// returns home on the next one (spec §7.4).
+	if (recipe_.macros[Macro::Complexity] < graph->walkFrom) {
+		if (current != kHomeChord) {
+			previousChord_ = static_cast<int8_t>(current);
+		}
+		return kHomeChord;
+	}
 
 	// Steps to the next chord line: the grid's, or a Section start known now if one comes first and is a chord line.
 	// The Arc's own move as things stand, or a waiting force, End or transition that replaces it.
