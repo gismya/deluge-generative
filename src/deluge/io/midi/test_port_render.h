@@ -42,6 +42,8 @@ struct RenderTiming {
 	uint32_t gaps[6] = {};       ///< Spans between renders under 1, 2, 2.9 (the TX buffer), 5, 10 ms, and the rest
 	uint32_t drainedMax = 0;     ///< The most samples waiting in the routine (of the 128-sample TX buffer)
 	uint32_t lateClusters = 0;   ///< A playing voice's next Cluster wasn't loaded in time (the sound cuts)
+	uint32_t direRenders = 0;    ///< Renders with AudioEngine::cpuDireness above 0 (cheaper interpolation, oscillators)
+	int32_t direnessMax = 0;     ///< The highest cpuDireness a render ran with
 	uint32_t unloadedStarts = 0; ///< A voice's first Cluster wasn't loaded when it started or jumped
 	// The audio output's margin (spec §20, #449): at each entry to the audio routine, the audio the TX ring still held
 	// (io/midi/output_margin.h). Render starts alone don't show it, as one routine call may copy audio rendered

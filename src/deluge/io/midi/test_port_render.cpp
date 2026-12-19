@@ -23,6 +23,7 @@
 #include "definitions.h"
 #include "io/midi/midi_queue.h"
 #include "io/midi/output_margin.h"
+#include "processing/engines/audio_engine.h"
 #include <algorithm>
 #include <cstdlib>
 
@@ -74,6 +75,10 @@ void recordRender(uint32_t start, size_t numSamples) {
 	renderTiming.maxCounts = std::max(renderTiming.maxCounts, counts);
 	const uint32_t us = counts / (DELUGE_CLOCKS_PER / 1'000'000);
 	renderTiming.hist[std::min<uint32_t>(us / 250, 6)]++;
+	if (AudioEngine::cpuDireness > 0) {
+		renderTiming.direRenders++;
+		renderTiming.direnessMax = std::max(renderTiming.direnessMax, AudioEngine::cpuDireness);
+	}
 	static uint32_t lastStart = 0;
 	if (lastStart != 0) {
 		const uint32_t gap = start - lastStart;

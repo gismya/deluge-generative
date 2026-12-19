@@ -34,6 +34,13 @@ wait 50
 button PLAY up
 expect playing=true
 expect event playback_start
+# report render gives the render time since the last one, in any mode, and starts a new window: the second covers
+# the 500 ms between them
+report render
+wait 500
+report render
+expect event /^render_stats renders=\d+ samples=\d+ counts=\d+ ns_per_sample=\d+ max_us=\d+ culls=\d+ voices=\d+ underruns=\d+ dire_renders=\d+ direness_max=\d+$/
+expect event /^render_stats renders=[1-9]\d* samples=[1-9]\d* counts=[1-9]\d* ns_per_sample=[1-9]/
 button PLAY down
 wait 50
 button PLAY up
