@@ -652,11 +652,11 @@ private:
 	uint8_t slotIndex_;
 };
 
-// Horizontal, icon-based menu for one round-robin slot: [File, Mono, Strt, End, Transpose, VMin, VMax, Vol] -
+// Horizontal, icon-based menu for one round-robin slot: [File, Strt, End, Transpose, VMin, VMax, Vol] -
 // the same horizontal/paging mechanics OSC1/OSC2 (submenu::ActualSource) use one level up. The columns
 // overflow onto further pages automatically (see HorizontalMenu::preparePaging()), so the optional ones
 // needed no special-casing: they hide themselves when they don't apply (VMin and VMax outside
-// RRMode::Velocity, Mono unless the slot's sample is stereo) and the rest close up.
+// RRMode::Velocity; Mono, the last item, unless the slot's sample is stereo) and the rest close up.
 // slotIndex 0 is the primary sample and is always accessible; slots 1-3 are alternates, guarded so
 // only loaded slots and the next empty slot can be opened.
 class RoundRobinSlot final : public menu_item::HorizontalMenu {

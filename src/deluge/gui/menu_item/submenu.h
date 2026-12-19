@@ -59,6 +59,7 @@ public:
 	bool wrapAround();
 	bool isSubmenu() override { return true; }
 	virtual bool focusChild(const MenuItem* child);
+	deluge::vector<MenuItem*>& getItems() { return items; }
 	void updatePadLights() override;
 	MenuItem* patchingSourceShortcutPress(PatchSource s, bool previousPressStillActive = false) override;
 	[[nodiscard]] PatchingSourceShortcutTarget
