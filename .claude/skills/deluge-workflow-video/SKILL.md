@@ -17,7 +17,7 @@ unreadable at video size. Its docstring has the API.
 - **Card**: your own copy of the factory image, cloned so it stays sparse:
   `cp -c ~/source/delugemu-sd/deluge_sd.img <work>/card.img`. The firmware writes to it; the original stays untouched.
   Put fixtures on it (samples, songs) with `scripts/generative/fat_image.py`, and read results back the same way.
-- **Python with Pillow**: `~/.cache/deluge-workflow-video/venv/bin/python`. If it's missing:
+- **Python 3.10+ with Pillow**: `~/.cache/deluge-workflow-video/venv/bin/python`. If it's missing (macOS's `/usr/bin/python3` is 3.9: use Homebrew's):
   `python3 -m venv ~/.cache/deluge-workflow-video/venv && ~/.cache/deluge-workflow-video/venv/bin/pip install pillow`.
 - delugemu itself: the `~/source/delugemu` checkout (pylib, run.sh) and the nightly bundle's QEMU, which `launch()`
   finds (override with `DELUGEMU_DIR` / `DELUGEMU_QEMU_BIN`). `launch()` takes a slot from the host-wide emulator pool
@@ -45,8 +45,12 @@ with launch(firmware=FW, card=CARD, work=WORK) as dz:
     vid.render(OUT_MP4)
 ```
 
-- **One workflow per video**, under about 40 s. Set up the starting state through `dz` before the first recorded
+- **One workflow per video**, under about a minute. Set up the starting state through `dz` before the first recorded
   input, so the video starts where the workflow does.
+- **Pacing is render()'s job.** It holds the screen each input finds (where a turn stopped, before the press) and each
+  screen that appears by itself (a popup) for 2 s, and each caption for its reading time (a caption stays until the
+  next one); a turn's frames play in real time. So text can be read even where the run was quick. Don't pad the scenario with `idle()` for
+  reading; for a slower video overall, `PanelVideo(dz, WORK, pace=1.5)`.
 - **Captions in Deluge terms**: what the user does and why ("Turn SELECT to MIX L+R", "Press BACK: leave the menu"),
   not API calls. The defaults ("Press SELECT", "Turn SELECT +2") fit simple steps.
 - **Navigate by what the OLED shows, not by counting.** The emulator loses encoder detents (the first one after a
