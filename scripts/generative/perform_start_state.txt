@@ -3,7 +3,8 @@
 # genre playing doesn't move the next one's entry off Acid techno (#234's hardware run: Dub left behind gave
 # perform_sound_controls.txt Dub's control sets), and then ("reset settings") the Perform settings kept until
 # power-off and stock's sample browser's last file: a lane preview's kick folder made perform_retire.txt's OSC 1
-# browser open there, and BROWSER PREVIEW left OFF stopped perform_preset_preview.txt's previews (#500). Runs on a Deluge (deluge_probe.py run) or in delugemu
+# browser open there, and BROWSER PREVIEW left OFF stopped perform_preset_preview.txt's previews (#500), and the MIDI
+# routing: a routing saved on a Deluge's card made other scripts' parts MIDI ones (#599). Runs on a Deluge (deluge_probe.py run) or in delugemu
 # (test_port_emu.py). Start as after boot: transport stopped, the current clip a synth or kit clip.
 # covers: src/deluge/generative/firmware/transitions.* src/deluge/generative/perform/transition_lifecycle.h
 # covers: src/deluge/generative/firmware/current_recipe.* src/deluge/generative/firmware/entry_leave.cpp
@@ -17,14 +18,18 @@
 # covers: src/deluge/gui/views/perform_view_clip.cpp src/deluge/gui/views/perform_view_knobs.cpp
 # covers: src/deluge/generative/core/palette_file.* src/deluge/gui/menu_item/generative/perform_lanes.cpp
 # covers: src/deluge/gui/menu_item/generative/regenerate_page.* src/deluge/generative/perform/regenerate_page.*
+# covers: src/deluge/generative/firmware/midi_routing.* src/deluge/generative/core/midi_routing.*
 start_state
 
-# ---- A script stops here, with card reads failing, the next preload parked and fill mode on ----
+# ---- A script stops here, with card reads failing, the next preload parked, fill mode on and Drums routed to MIDI ----
+midi_out drums 10
+expect event gen_midi_out drums=10 within=5
 hold card_error
 hold preload
 hold midi_fill
 
-# ---- The next script's start_state ("release all"): Perform's entry reads its sounds from the card ----
+# ---- The next script's start_state ("release all", and "reset settings" leaves every MIDI OUT row OFF without
+# reading the card's MIDI OUT.XML, #599): Perform's entry reads its sounds from the card, Drums' too ----
 start_state
 include perform_open.txt
 button 4 3 down

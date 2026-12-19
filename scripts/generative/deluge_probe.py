@@ -1445,8 +1445,9 @@ def run_script(port, lines, out=print, on_start_state=None, on_restart=None):
       reset recipe                                 queued too: the Current Recipe as after boot (event
                                                    gen_recipe_reset done, or refused why=perform|busy, nothing
                                                    changed). start_state sends it, then "reset settings"
-      reset settings                               queued too: GLIDE and BROWSER PREVIEW at their defaults and the
-                                                   sample browser's last file cleared, as after boot (event
+      reset settings                               queued too: GLIDE and BROWSER PREVIEW at their defaults, the
+                                                   sample browser's last file cleared and the MIDI routing all OFF
+                                                   with default CCs, not read from the card (event
                                                    gen_settings_reset done, or refused why=perform). start_state
                                                    sends it last
       pick genre NAME                              queued too: focuses genre NAME's row (techno-dub) in the open GENRE

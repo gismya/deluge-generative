@@ -688,8 +688,8 @@ bool buttonFromName(const char* name, uint8_t* value) {
 ///   hold <name> | release <name>  sets a hold on or off: <name> is a row of kHolds, which says what each does
 ///   release all                 sets every hold off
 ///   reset recipe                the Current Recipe as after boot, see resetRecipe()
-///   reset settings              the Perform settings and the sample browser's last file as after boot, see
-///                               resetSettings()
+///   reset settings              the Perform settings and the sample browser's last file as after boot and the MIDI
+///                               routing all OFF, see resetSettings()
 ///   pick genre <name>           focuses a genre's row in the open GENRE menu by its name (techno-dub), see
 ///                               pickGenre()
 ///   load song <path>            loads the song file at <path> on the card (the rest of the line), see loadSong()
@@ -1408,7 +1408,9 @@ void resetRecipe() {
 /// "reset settings": puts back what boot gives and a script can leave outside the Current Recipe (#500): the Perform
 /// settings kept until power-off (spec §13.3: GLIDE, BROWSER PREVIEW) at their defaults, and stock's sample browser's
 /// last loaded file cleared, so a file browser opens in SAMPLES and not in the folder of a sample an earlier script
-/// chose. start_state sends it after "reset recipe". Sends gen_settings_reset done, or gen_settings_reset refused
+/// chose, and the MIDI routing with every row OFF and the default CCs, without reading GENERATIVE/MIDI OUT.XML: a
+/// routing saved on the card doesn't turn a script's audio parts into MIDI ones (#599). start_state sends it after
+/// "reset recipe". Sends gen_settings_reset done, or gen_settings_reset refused
 /// why=perform (Perform is open or still holds its generator; nothing changed).
 void resetSettings() {
 	using namespace deluge::generative;

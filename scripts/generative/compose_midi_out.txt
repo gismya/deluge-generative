@@ -22,8 +22,8 @@
 # covers: src/deluge/io/midi/cable_types/din.cpp
 
 start_state
-# The card's saved MIDI OUT.XML may hold routes or CCs (a real Deluge): start from every row OFF and default CCs.
-midi_out clear
+# start_state leaves every row OFF and the CCs at their defaults, whatever the card's MIDI OUT.XML holds (#599).
+report midi_out
 expect event gen_midi_out off within=5
 expect playing=false
 

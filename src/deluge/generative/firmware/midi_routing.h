@@ -63,7 +63,8 @@ public:
 	void resetCcsForTest();
 	/// Test port: clears every row to OFF and resets CCs to defaults in memory without dirtying the card file.
 	void clearForTest();
-	/// Test port (`reset settings`): forgets in-memory overrides so the next read reloads from the card.
+	/// Test port (`reset settings`): as clearForTest(), so nothing reads the card file until a reboot (#599). A save
+	/// still pending keeps its edit, to write it.
 	void resetForTest();
 #endif
 

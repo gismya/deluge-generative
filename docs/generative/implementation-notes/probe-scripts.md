@@ -105,7 +105,12 @@ otherwise.
   rolls a fresh Recipe. Entry picks ACID by name anyway (`pick genre`, in `perform_pick_acid.txt`), so a session
   stopped partway through a genre change can't move the next script onto another genre. Then `reset settings`
   (`resetSettings()`, #500) puts back GLIDE and BROWSER PREVIEW (Perform settings kept until power-off, spec §13.3)
-  and clears stock's sample browser's `lastFilePathLoaded`. Other state a script leaves until power-off outlives `start_state`: add it to
+  and clears stock's sample browser's `lastFilePathLoaded`. It also sets the MIDI routing to every row OFF and the
+  default CCs and marks it read (`MidiRoutingStore::resetForTest()`, #599): before, it marked it unread, so the next
+  entry loaded `GENERATIVE/MIDI OUT.XML`, and a routing saved on a Deluge's card turned other scripts' audio parts
+  into MIDI ones (delugemu's card has no such file). So only a `restart` reads the file: a check of the file's load,
+  a missing file or the first MIDI OUT open while the card is busy starts with one (`perform_midi_out.txt`).
+  A save still pending at `start_state` keeps its edit in memory to write it. Other state a script leaves until power-off outlives `start_state`: add it to
   `resetSettings()` and to `perform_start_state.txt`'s check, or put it back at the script's end. Trap: a lane
   browser's sample preview (`AudioEngine::previewSample()`, which loads with `manuallySelected`) sets
   `lastFilePathLoaded`, so a later OSC 1 file browser opened in that kick's folder, where a BACK tap goes up a folder

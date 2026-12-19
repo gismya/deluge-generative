@@ -1,7 +1,8 @@
 # MIDI out 4 (#586, spec §10.8, §11.1, §13.6): sound controls as CCs on MIDI parts, MIDI OUT ▸ CCS submenu
 # persistence in GENERATIVE/MIDI OUT.XML across restart, OFF control sends nothing, Energy raises CC 74, Throw spikes
 # Space CC 91, no unchanged CC repeats, PART page shows live CC bars (and OFF empty), FX sends no CCs, and leaving
-# Perform resets mapped CCs to 64 once before CC 123.
+# Perform resets mapped CCs to 64 once before CC 123. start_state puts the CCs back to their defaults and reads no
+# card file (#599).
 # needs: delugemu
 # needs: card fixtures/generative_pack
 # covers: src/deluge/generative/core/midi_routing.*
@@ -35,7 +36,8 @@
 
 start_state
 
-# ---- 1. Cold boot defaults: 74, 72, 76, 91, 1, 75 ----
+# ---- 1. Cold boot defaults: 74, 72, 76, 91, 1, 75 (a restart: start_state leaves the routing read) ----
+restart
 report midi_out_cc
 expect event gen_midi_out_load missing within=5
 expect event gen_midi_out_cc brightness=74 decay=72 drive=76 space=91 wobble=1 thin=75 within=5
@@ -321,5 +323,12 @@ expect midi cc ch=10 cc=1 val=64 within=5
 expect midi cc ch=10 cc=123 val=0 within=5
 expect no_midi cc ch=10 cc=75 since=mark within=0.5
 
-midi_out clear
+# ---- 7. start_state puts every CC back to its default and every row OFF, and reads no card file, which still holds
+# Thin=OFF (#599) ----
+start_state
+mark now
+report midi_out_cc
+expect event gen_midi_out_cc brightness=74 decay=72 drive=76 space=91 wobble=1 thin=75 since=mark within=5
+expect no_event gen_midi_out_load since=mark within=1
+report midi_out
 expect event gen_midi_out off within=5
