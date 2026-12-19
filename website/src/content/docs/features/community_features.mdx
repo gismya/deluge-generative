@@ -611,14 +611,17 @@ Here is a list of general improvements that have been made, ordered from newest 
   - It's refused, before anything is written, for a file marked read-only (`File is read-only`, `LOCK` on the 7-segment
     display), for a file another sample in memory also reads (`File is loaded twice`, `DUPL`: a song saved with its
     media collected, whose copy of the file was also loaded from the file browser, either way round), and for an AIFF
-    file (`Can't replace an AIFF`, `AIFF`): the mono copy is a WAV file, which the AIFF's name would misname.
-    `New file` works for all three, and for an AIFF writes `<NAME>_MONO.WAV`.
-  - When `Replace file` is refused or fails (a full card, say), you're back on the choice with `New file` selected and
-    the mode you picked kept, so `New file` is one press away.
+    file (`Can't replace an AIFF`, `AIFF`, as soon as you choose `Replace file`, without asking `Overwrite?`): the mono
+    copy is a WAV file, which the AIFF's name would misname. `New file` works for all three, and for an AIFF writes
+    `<NAME>_MONO.WAV`.
+  - When `Replace file` is refused before anything is written (a full card, say), you're back on the choice with
+    `New file` selected and the mode you picked kept, so `New file` is one press away. When it fails once writing has
+    started, the error is shown and the menus close, as when `New file` fails.
   - Nothing is lost if the card fails part-way: the mono copy is written as `<NAME>_MONO.WAV` first, the original is
     renamed `<NAME>_ORIGINAL` (keeping its extension) and only deleted once the mono copy has its name. If a step
     fails, the original gets its name back, the mono copy is deleted, and the error is shown; if even giving the
-    original its name back fails, both files are kept. If the Deluge loses power during a replace, a
+    original its name back fails, both files are kept: the original as `<NAME>_ORIGINAL…`, which can be renamed back
+    on a computer, and the mono copy as `<NAME>_MONO.WAV`. If the Deluge loses power during a replace, a
     `<NAME>_ORIGINAL…` file left next to it is the original, and can be renamed back on a computer.
 - Everything in the song that used the original file switches to the mono copy, keeping its start and end markers:
   every audio clip, and every synth and kit row playing that file (in any zone or variant slot), including synths

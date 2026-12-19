@@ -6,22 +6,40 @@
 #include "firmware_host.h"
 #include "gui/context_menu/confirm_convert_to_mono.h"
 #include "gui/menu_item/audio_clip/convert_to_mono.h"
+#include "gui/menu_item/horizontal_menu_group.h"
 #include "gui/menu_item/multi_range.h"
 #include "gui/menu_item/sample/convert_to_mono.h"
 #include "gui/menu_item/submenu.h"
+#include "gui/menu_item/submenu/actual_source.h"
+#include "gui/ui/menus.h"
 #include "gui/ui/sound_editor.h"
+#include "gui/ui/ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/view.h"
+#include "hid/button.h"
+#include "hid/buttons.h"
 #include "instruments.h"
 #include "memory/general_memory_allocator.h"
 #include "model/sample/sample.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "model/song/song_sample_holders.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/audio/mono_converter.h"
 #include "storage/multi_range/multisample_range.h"
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <new>
 #include <string_view>
 #include <utility>
+
+// OSC 1's page and its MONO item, which menus.cpp defines without declaring
+namespace deluge::gui {
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables)
+extern menu_item::submenu::ActualSource source0Menu;
+extern menu_item::sample::ConvertToMono sample0ConvertToMonoMenu;
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables)
+} // namespace deluge::gui
 
 namespace mono_converter = deluge::mono_converter;
 namespace song_sample_holders = deluge::song_sample_holders;
@@ -125,7 +143,6 @@ void closeSoundEditor() {
 void editSound(Sound& sound, int32_t source) {
 	soundEditor.currentSound = &sound;
 	soundEditor.currentModControllable = &sound;
-	soundEditor.currentMultiRange = nullptr;
 	soundEditor.setCurrentSource(source);
 	soundEditor.currentMultiRange = nullptr;
 }
@@ -344,7 +361,8 @@ TEST(ConvertToMonoTests, SelectOnTheModeRefusesWhilePlaying) {
 }
 
 // OSC 2's item asks for one of OSC 2's zones, whichever oscillator the sound editor was on: a column press enters the
-// zone picker without asking the item's source, and the picker shows the sound editor's
+// zone picker without asking the item's source, and the picker shows the sound editor's. The item sets it as its page
+// closes for the picker (parentMenuClosed()), not when it's only asked whether it can begin, which changes nothing.
 TEST(ConvertToMonoTests, OSC2sItemPicksAZoneOfOSC2) {
 	InMemorySample lower("SAMPLES/LO.WAV");
 	InMemorySample higher("SAMPLES/HI.WAV");
@@ -358,61 +376,155 @@ TEST(ConvertToMonoTests, OSC2sItemPicksAZoneOfOSC2) {
 	CHECK_EQUAL(0, world.synth->sources[0].ranges.getNumElements());
 
 	MenuPermission permission = item.checkPermissionToBeginSession(world.synth, 1, &soundEditor.currentMultiRange);
-
 	CHECK(permission == MenuPermission::MUST_SELECT_RANGE);
+	CHECK_EQUAL(0, soundEditor.currentSourceIndex);
+
+	// The page closes for the picker, as a column press opens it (HorizontalMenu::handleItemAction())
+	soundEditor.currentMultiRange = nullptr;
+	multiRangeMenu.menuItemHeadingTo = &item;
+	item.parentMenuClosed();
+
 	CHECK_EQUAL(1, soundEditor.currentSourceIndex);
 	CHECK(soundEditor.currentSource == &world.synth->sources[1]);
 	CHECK(soundEditor.currentMultiRange == nullptr);
 	CHECK_EQUAL(0, world.synth->sources[0].ranges.getNumElements()); // OSC 1 wasn't given a zone
 }
 
-// Once the last stereo zone is converted, the zone picker that led to the item is left out of the way back: entered,
-// the sound editor goes back from the item to the list it came from
-TEST(ConvertToMonoTests, AfterTheLastZoneTheWayBackSkipsTheZonePicker) {
-	InMemorySample mono("SAMPLES/MONO.WAV", 1);
+// Highlighting OSC 1's item, as CROSS SCREEN onto its page does, keeps the zone held on OSC 2 (picked for another
+// column there)
+TEST(ConvertToMonoTests, HighlightingTheItemKeepsAnotherOscillatorsZone) {
+	InMemorySample lower("SAMPLES/LO.WAV");
+	InMemorySample higher("SAMPLES/HI.WAV");
 	Instruments world;
 	world.song->setCurrentClip(world.synth_clip);
-	auto [lower, upper] = twoZones(*world.synth);
-	hold(lower->sampleHolder, *mono.sample);
-	hold(upper->sampleHolder, *mono.sample);
+	auto [lower1, upper1] = twoZones(*world.synth, 0);
+	hold(lower1->sampleHolder, *lower.sample);
+	hold(upper1->sampleHolder, *higher.sample);
+	auto [lower2, upper2] = twoZones(*world.synth, 1);
+	hold(lower2->sampleHolder, *lower.sample);
+	hold(upper2->sampleHolder, *higher.sample);
 	sample_item::ConvertToMono item{l10n::String::STRING_FOR_CONVERT_TO_MONO, l10n::String::STRING_FOR_MAKE_MONO, 0};
-	Submenu list{l10n::String::STRING_FOR_OSCILLATOR_1, {&item}};
-	editSound(*world.synth, 0);
-	soundEditor.menuItemNavigationRecord[0] = &list;
-	soundEditor.menuItemNavigationRecord[1] = &multiRangeMenu;
-	soundEditor.menuItemNavigationRecord[2] = &item;
-	soundEditor.navigationDepth = 2;
-	multiRangeMenu.menuItemHeadingTo = &item;
+	editSound(*world.synth, 1);
+	soundEditor.currentMultiRange = upper2;
 
-	item.converted();
+	MenuPermission permission = item.checkPermissionToBeginSession(world.synth, 0, &soundEditor.currentMultiRange);
 
-	CHECK_EQUAL(1, soundEditor.navigationDepth);
-	CHECK(soundEditor.menuItemNavigationRecord[0] == &list);
-	CHECK(soundEditor.menuItemNavigationRecord[1] == &item);
-	CHECK(multiRangeMenu.menuItemHeadingTo == nullptr);
+	CHECK(permission == MenuPermission::MUST_SELECT_RANGE);
+	CHECK_EQUAL(1, soundEditor.currentSourceIndex);
+	CHECK(soundEditor.currentMultiRange == upper2);
+}
+
+namespace {
+using deluge::gui::soundEditorRootMenu;
+using deluge::gui::source0Menu;
+using deluge::gui::sourceMenuGroup;
+using deluge::gui::menu_item::HorizontalMenu;
+// NOLINTNEXTLINE(cppcoreguidelines-interfaces-global-init): the menus' items, made before main()
+MenuItem* const kPicker = &multiRangeMenu;
+MenuItem* const kItem = &deluge::gui::sample0ConvertToMonoMenu;
+
+void press(deluge::hid::Button button) {
+	Buttons::buttonAction(button, true, false);
+	Buttons::buttonAction(button, false, false);
+}
+
+// The synth's OSC 1 with two zones, the lower mono and the upper as given, in the sound editor opened in its clip,
+// holding the upper zone, its levels `record` (the last shown), as converting OSC 1's last stereo zone (MONO, on the
+// last level or on a page there) found them, reached in a list or on horizontal menu pages. Then MONO says it's
+// converted, and BACK is pressed. Returns where BACK goes: the menu then shown, nullptr if it left the sound editor.
+class BackAfterConverting {
+public:
+	BackAfterConverting(bool horizontalMenus, Sample& upperSample) {
+		world_.song->setCurrentClip(world_.synth_clip);
+		auto [lower, upper] = twoZones(*world_.synth);
+		hold(lower->sampleHolder, *mono_.sample);
+		hold(upper->sampleHolder, upperSample);
+		upper_ = upper;
+		deluge::gui::setRootUILowLevel(&instrumentClipView);
+		view.setActiveModControllableTimelineCounter(world_.synth_clip);
+		runtimeFeatureSettings.set(RuntimeFeatureSettingType::HorizontalMenus,
+		                           horizontalMenus ? RuntimeFeatureStateToggle::On : RuntimeFeatureStateToggle::Off);
+	}
+	BackAfterConverting(const BackAfterConverting&) = delete;
+	BackAfterConverting& operator=(const BackAfterConverting&) = delete;
+	BackAfterConverting(BackAfterConverting&&) = delete;
+	BackAfterConverting& operator=(BackAfterConverting&&) = delete;
+	~BackAfterConverting() {
+		for (int32_t i = 0; i < 8 && deluge::gui::getCurrentUI() == &soundEditor; ++i) {
+			press(deluge::hid::button::BACK);
+		}
+		runtimeFeatureSettings.set(RuntimeFeatureSettingType::HorizontalMenus, horizontalMenus_);
+		view.setActiveModControllableTimelineCounter(nullptr);
+		world_.song->setCurrentClip(nullptr);
+	}
+
+	MenuItem* back(std::initializer_list<MenuItem*> record) {
+		press(deluge::hid::button::SELECT_ENC); // Opens the sound editor
+		CHECK(deluge::gui::getCurrentUI() == &soundEditor);
+		soundEditor.setCurrentSource(0);
+		soundEditor.currentMultiRange = upper_;
+		std::ranges::copy(record, soundEditor.menuItemNavigationRecord);
+		soundEditor.navigationDepth = record.size() - 1;
+		multiRangeMenu.menuItemHeadingTo = kItem;
+		soundEditor.getCurrentMenuItem()->beginSession(nullptr);
+
+		static_cast<deluge::gui::menu_item::ConvertToMono*>(kItem)->converted();
+		press(deluge::hid::button::BACK);
+
+		return (deluge::gui::getCurrentUI() == &soundEditor) ? soundEditor.getCurrentMenuItem() : nullptr;
+	}
+
+private:
+	InMemorySample mono_{"SAMPLES/MONO.WAV", 1};
+	Instruments world_;
+	MultisampleRange* upper_ = nullptr;
+	uint32_t horizontalMenus_ = runtimeFeatureSettings.get(RuntimeFeatureSettingType::HorizontalMenus);
+};
+} // namespace
+
+// Once the last stereo zone is converted, the zone pickers that led to the item are left out of the way back, which
+// goes on as if the zone had been held all along. In a list (Horizontal Menus off, or the 7SEG), BACK from the item
+// goes to the list it was entered from.
+TEST(ConvertToMonoTests, AfterTheLastZoneBackFromTheItemGoesToItsList) {
+	InMemorySample upper("SAMPLES/UP.WAV", 1);
+	BackAfterConverting converting(false, *upper.sample);
+	CHECK(converting.back({&soundEditorRootMenu, &source0Menu, kPicker, kItem}) == &source0Menu);
+}
+
+// In place, opened from the clip view (SHIFT + a pad of the oscillator's): its page, the zone picker and its page
+// again become the page; BACK leaves the sound editor
+TEST(ConvertToMonoTests, AfterTheLastZoneBackFromThePageLeaves) {
+	InMemorySample upper("SAMPLES/UP.WAV", 1);
+	BackAfterConverting converting(true, *upper.sample);
+	CHECK(converting.back({&sourceMenuGroup, kPicker, &sourceMenuGroup}) == nullptr);
+}
+
+// The oscillator's page entered from the SOUND list: a zone picked there leads to the group of pages holding the item,
+// not the page entered. BACK goes from the group to that page.
+TEST(ConvertToMonoTests, AfterTheLastZoneBackFromTheGroupGoesToThePageEntered) {
+	InMemorySample upper("SAMPLES/UP.WAV", 1);
+	BackAfterConverting converting(true, *upper.sample);
+	CHECK(converting.back({&soundEditorRootMenu, &source0Menu, kPicker, &sourceMenuGroup}) == &source0Menu);
+}
+
+// A shortcut pad (OSC 1's TRANSPOSE) opens the zone picker first, at the root: a zone picked there for another column,
+// then MONO's own picker. Both go; BACK leaves the sound editor.
+TEST(ConvertToMonoTests, AfterTheLastZoneBackLeavesWhenAPickerWasTheRoot) {
+	InMemorySample upper("SAMPLES/UP.WAV", 1);
+	BackAfterConverting converting(true, *upper.sample);
+	CHECK(converting.back({kPicker, &sourceMenuGroup}) == nullptr);
+}
+
+TEST(ConvertToMonoTests, AfterTheLastZoneBackLeavesWhenPickersWereStacked) {
+	InMemorySample upper("SAMPLES/UP.WAV", 1);
+	BackAfterConverting converting(true, *upper.sample);
+	CHECK(converting.back({kPicker, &sourceMenuGroup, kPicker, &sourceMenuGroup}) == nullptr);
 }
 
 // While a zone is still stereo, the way back keeps the zone picker, for converting it next
-TEST(ConvertToMonoTests, WhileAZoneIsStereoTheWayBackKeepsTheZonePicker) {
-	InMemorySample stereo("SAMPLES/ST.WAV");
-	InMemorySample mono("SAMPLES/MONO.WAV", 1);
-	Instruments world;
-	world.song->setCurrentClip(world.synth_clip);
-	auto [lower, upper] = twoZones(*world.synth);
-	hold(lower->sampleHolder, *mono.sample);
-	hold(upper->sampleHolder, *stereo.sample);
-	sample_item::ConvertToMono item{l10n::String::STRING_FOR_CONVERT_TO_MONO, l10n::String::STRING_FOR_MAKE_MONO, 0};
-	Submenu list{l10n::String::STRING_FOR_OSCILLATOR_1, {&item}};
-	editSound(*world.synth, 0);
-	soundEditor.menuItemNavigationRecord[0] = &list;
-	soundEditor.menuItemNavigationRecord[1] = &multiRangeMenu;
-	soundEditor.menuItemNavigationRecord[2] = &item;
-	soundEditor.navigationDepth = 2;
-	multiRangeMenu.menuItemHeadingTo = &item;
-
-	item.converted();
-
-	CHECK_EQUAL(2, soundEditor.navigationDepth);
-	CHECK(soundEditor.menuItemNavigationRecord[1] == &multiRangeMenu);
-	CHECK(multiRangeMenu.menuItemHeadingTo == &item);
+TEST(ConvertToMonoTests, WhileAZoneIsStereoBackGoesToTheZonePicker) {
+	InMemorySample upper("SAMPLES/UP.WAV");
+	BackAfterConverting converting(false, *upper.sample);
+	CHECK(converting.back({&soundEditorRootMenu, &source0Menu, kPicker, kItem}) == kPicker);
+	CHECK(multiRangeMenu.menuItemHeadingTo == kItem);
 }

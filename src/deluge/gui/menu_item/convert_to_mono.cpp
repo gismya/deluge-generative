@@ -60,10 +60,13 @@ void ConvertToMono::beginSession(MenuItem* navigatedBackwardFrom) {
 	Selection::beginSession(navigatedBackwardFrom);
 }
 
+bool ConvertToMono::zonePickerIsNext() const {
+	return multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr;
+}
+
 void ConvertToMono::parentMenuClosed() {
 	// Its page closes for the zone picker when a zone must be picked before converting: the mode was chosen first
-	bool pickingZone = multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr;
-	if (!pickingZone) {
+	if (!zonePickerIsNext()) {
 		chosen_ = 0;
 	}
 }
@@ -95,7 +98,7 @@ MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio
 	// page now resets the mode (parentMenuClosed()). Whatever sends it to the picker again sets this after asking. Not
 	// while a picker is still in the way back (a zone picked earlier on the way here): BACK goes through it.
 	bool inZonePicker = soundEditor.getCurrentMenuItem() == &multiRangeMenu;
-	if (multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr) {
+	if (zonePickerIsNext()) {
 		auto* record = soundEditor.menuItemNavigationRecord;
 		auto* recordEnd = record + soundEditor.navigationDepth + 1;
 		if (std::find(record, recordEnd, &multiRangeMenu) == recordEnd) {
@@ -209,27 +212,43 @@ l10n::String ConvertToMono::nameOf(MonoMode mode) {
 	return (option != kModeOptions.end()) ? option->name : l10n::String::STRING_FOR_AUTO;
 }
 
+bool ConvertToMono::isShownBy(MenuItem* level) {
+	if (level == this) {
+		return true;
+	}
+	if (level == nullptr || !level->isSubmenu()) {
+		return false;
+	}
+	auto* menu = static_cast<Submenu*>(level);
+	// A group of pages (the oscillators') has none of its pages' items in its own list
+	if (menu->renderingStyle() == Submenu::RenderingStyle::HORIZONTAL) {
+		return static_cast<HorizontalMenu*>(menu)->hasItem(this);
+	}
+	return std::ranges::contains(menu->getItems(), this);
+}
+
 void ConvertToMono::leaveZonePickerOutOfTheWayBack() {
 	if (multiRangeMenu.menuItemHeadingTo != this) {
 		return;
 	}
 	MenuItem** record = soundEditor.menuItemNavigationRecord;
 	uint8_t& depth = soundEditor.navigationDepth;
-	while (depth >= 2 && record[depth - 1] == &multiRangeMenu) {
-		if (record[depth] == this) {
-			// Entered: [list, picker, item] becomes [list, item]
-			record[depth - 1] = this;
+	// From the top, each zone picker that led to what shows the item. Entered: [list, picker, item] becomes [list,
+	// item]. In place: [page, picker, page] becomes [page]; [list, page, picker, group] (a zone picked on a page
+	// entered from the SOUND list leads to the group of pages holding it) becomes [list, page, group]; and a picker
+	// at the root (opened by a shortcut pad, maybe for another column) goes too: [picker, page] becomes [page].
+	while (depth >= 1 && record[depth - 1] == &multiRangeMenu && isShownBy(record[depth])) {
+		record[depth - 1] = record[depth];
+		depth--;
+		if (depth >= 1 && record[depth - 1] == record[depth]) {
 			depth--;
 		}
-		else if (record[depth - 2] == record[depth]) {
-			// In place: [page, picker, page] becomes [page], the page shown
-			depth -= 2;
-		}
-		else {
-			break;
-		}
 	}
-	multiRangeMenu.menuItemHeadingTo = nullptr;
+	// A picker still on the way back keeps what it heads to, which BACK onto it looks up
+	MenuItem** recordEnd = record + depth + 1;
+	if (std::find(record, recordEnd, &multiRangeMenu) == recordEnd) {
+		multiRangeMenu.menuItemHeadingTo = nullptr;
+	}
 }
 
 void ConvertToMono::converted() {

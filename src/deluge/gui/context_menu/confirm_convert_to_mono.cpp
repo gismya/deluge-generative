@@ -64,18 +64,6 @@ void redraw() {
 	oledRoutine();
 }
 
-/// Copies the name of the file at path into out, without its extension if keepExtension is false. Cut if longer than
-/// out, which the line shows less of anyway.
-void copyFileName(std::array<char, 64>& out, char const* path, bool keepExtension) {
-	std::string_view name = mono_wav::fileNameWithoutExtension(path);
-	if (keepExtension) {
-		name = std::string_view(name.data());
-	}
-	size_t length = std::min(name.size(), out.size() - 1);
-	std::memcpy(out.data(), name.data(), length);
-	out[length] = '\0';
-}
-
 /// Draws a context menu as ContextMenu::renderOLED() does, in a window a little taller, with a line of small text
 /// under the title: not an option, and always in view above them.
 void renderWithLine(hid::display::oled_canvas::Canvas& canvas, char const* title, char const* line,
@@ -113,6 +101,28 @@ void renderWithLine(hid::display::oled_canvas::Canvas& canvas, char const* title
 }
 
 } // namespace
+
+void ContextMenuNamingFile::nameFile(char const* path, Extension extension) {
+	nameNoFile();
+	if (!display->haveOLED() || path == nullptr) {
+		return;
+	}
+	std::string_view name = mono_wav::fileNameWithoutExtension(path);
+	if (extension == Extension::KEPT) {
+		name = std::string_view(name.data());
+	}
+	size_t length = std::min(name.size(), fileName_.size() - 1);
+	std::memcpy(fileName_.data(), name.data(), length);
+	fileName_[length] = '\0';
+}
+
+void ContextMenuNamingFile::renderOLED(hid::display::oled_canvas::Canvas& canvas) {
+	if (fileName_[0] == '\0') {
+		ContextMenu::renderOLED(canvas);
+		return;
+	}
+	renderWithLine(canvas, getTitle(), fileName_.data(), getOptions(), currentOption);
+}
 
 ConfirmConvertToMono& getConfirmConvertToMono() {
 	static ConfirmConvertToMono confirm_convert_to_mono;
@@ -156,9 +166,9 @@ bool ConfirmConvertToMono::setupAndCheckAvailability() {
 	numOptions_ = 0;
 
 	// The file is named when the sample is one zone's of several, as the zone picked for another column stays held
-	fileName_[0] = '\0';
-	if (display->haveOLED() && sample != nullptr && item->isOneOfSeveralZones()) {
-		copyFileName(fileName_, sample->filePath.get(), false);
+	nameNoFile();
+	if (sample != nullptr && item->isOneOfSeveralZones()) {
+		nameFile(sample->filePath.get(), Extension::DROPPED);
 	}
 
 	if (offersReplace_) {
@@ -174,14 +184,6 @@ bool ConfirmConvertToMono::setupAndCheckAvailability() {
 	return true;
 }
 
-void ConfirmConvertToMono::renderOLED(hid::display::oled_canvas::Canvas& canvas) {
-	if (fileName_[0] == '\0') {
-		ContextMenu::renderOLED(canvas);
-		return;
-	}
-	renderWithLine(canvas, getTitle(), fileName_.data(), getOptions(), currentOption);
-}
-
 void ConfirmConvertToMono::backToNewFile() {
 	currentOption = 0;
 	scrollPos = 0;
@@ -190,39 +192,62 @@ void ConfirmConvertToMono::backToNewFile() {
 bool ConfirmConvertToMono::acceptCurrentOption() {
 	bool replaceChosen = offersReplace_ && currentOption == 1;
 	if (!replaceChosen) {
-		return convert(mono_converter::Target::NEW_FILE);
+		// Closes whatever happened, if it didn't convert
+		return convert(mono_converter::Target::NEW_FILE) == Result::CONVERTED;
 	}
-	auto& overwrite = getConfirmReplaceOriginal();
-	if (overwrite.setupAndCheckAvailability()) {
-		openUI(&overwrite);
-	}
+	askToReplace();
 	return true;
 }
 
-bool ConfirmConvertToMono::convert(mono_converter::Target target) {
+void ConfirmConvertToMono::askToReplace() {
+	Sample* sample = (item != nullptr) ? item->getSample() : nullptr;
+	if (sample == nullptr) {
+		display->displayError(Error::BUG); // Replace file is only offered for a sample
+		return;
+	}
+	// Not asking to overwrite a file it won't replace
+	if (Error why = mono_converter::refusesToReplace(*sample); why != Error::NONE) {
+		backToNewFile();
+		if (display->haveOLED()) {
+			renderUIsForOled();
+		}
+		else {
+			drawCurrentOption();
+		}
+		display->displayError(why);
+		return;
+	}
+	auto& overwrite = getConfirmReplaceOriginal();
+	overwrite.setupFor(mono_converter::fileReadFrom(*sample).get());
+	openUI(&overwrite);
+}
+
+ConfirmConvertToMono::Result ConfirmConvertToMono::convert(mono_converter::Target target) {
 	// Checked again, as playback can start while the menus are open
 	if (refuseIfBusy()) {
-		return false;
+		return Result::REFUSED;
 	}
 	Sample* source = (item != nullptr) ? item->getSample() : nullptr;
 	if (!mono_converter::isConvertible(source) || AudioEngine::isSampleBeingRecorded(source)) {
 		display->displayError(Error::BUG); // The item is hidden for such a sample
-		return false;
+		return Result::FAILED;
 	}
 
 	display->displayLoadingAnimationText(l10n::get(l10n::String::STRING_FOR_CONVERTING));
 	showProgress(0);
-	Sample* converted = nullptr;
-	MonoMode modeUsed = mode;
-	Error error = mono_converter::convert(*source, mode, target, converted, modeUsed, showProgress, redraw);
+	mono_converter::Outcome outcome;
+	Error error = mono_converter::convert(*source, mode, target, outcome, showProgress, redraw);
 	display->removeLoadingAnimation();
 	if (error != Error::NONE) {
-		if (target == mono_converter::Target::NEW_FILE) {
-			item->resetMode(); // Replace file goes back to the choice, the mode kept
+		bool refused = !outcome.startedWriting;
+		// A Replace file refused goes back to the choice, the mode kept for New file
+		if (target == mono_converter::Target::NEW_FILE || !refused) {
+			item->resetMode();
 		}
 		display->displayError(error);
-		return false;
+		return refused ? Result::REFUSED : Result::FAILED;
 	}
+	Sample* converted = outcome.converted;
 
 	// Nothing may go on reading the old Sample's clusters through a holder that's about to point elsewhere
 	AudioEngine::killAllVoices();
@@ -238,8 +263,8 @@ bool ConfirmConvertToMono::convert(mono_converter::Target target) {
 	soundEditor.shouldGoUpOneLevelOnBegin = soundEditor.getCurrentMenuItem() == item;
 	item->converted();
 	close(); // And the Overwrite? confirmation above it, if any
-	showDone(target, modeUsed);
-	return true;
+	showDone(target, outcome.modeUsed);
+	return Result::CONVERTED;
 }
 
 void ConfirmConvertToMono::showDone(mono_converter::Target target, MonoMode modeUsed) const {
@@ -266,27 +291,10 @@ char const* ConfirmReplaceOriginal::getTitle() {
 	return l10n::get(l10n::String::STRING_FOR_OVERWRITE_QMARK);
 }
 
-bool ConfirmReplaceOriginal::setupAndCheckAvailability() {
-	fileName_[0] = '\0';
-	Sample* sample =
-	    (getConfirmConvertToMono().item != nullptr) ? getConfirmConvertToMono().item->getSample() : nullptr;
-	if (sample != nullptr) {
-		// The file it was read from, which is replaced (see mono_converter::Target)
-		String const& path =
-		    sample->loadedFromAlternatePath.isEmpty() ? sample->filePath : sample->loadedFromAlternatePath;
-		copyFileName(fileName_, path.get(), true);
-	}
+void ConfirmReplaceOriginal::setupFor(char const* path) {
+	nameFile(path, Extension::KEPT); // The file on the card, as it's named there
 	currentOption = 0;
 	scrollPos = 0;
-	return true;
-}
-
-void ConfirmReplaceOriginal::renderOLED(hid::display::oled_canvas::Canvas& canvas) {
-	if (fileName_[0] == '\0') {
-		ContextMenu::renderOLED(canvas);
-		return;
-	}
-	renderWithLine(canvas, getTitle(), fileName_.data(), getOptions(), currentOption);
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): CI partial-parse false positive
@@ -302,10 +310,19 @@ std::span<char const*> ConfirmReplaceOriginal::getOptions() {
 
 bool ConfirmReplaceOriginal::acceptCurrentOption() {
 	auto& confirmation = getConfirmConvertToMono();
-	if (!confirmation.convert(mono_converter::Target::REPLACE_ORIGINAL)) {
+	switch (confirmation.convert(mono_converter::Target::REPLACE_ORIGINAL)) {
+	case ConfirmConvertToMono::Result::CONVERTED:
+		break; // Both closed
+	case ConfirmConvertToMono::Result::REFUSED:
 		// Back on the choice, where New file is still open to the user, having seen why not
 		confirmation.backToNewFile();
 		close();
+		break;
+	case ConfirmConvertToMono::Result::FAILED:
+		// Something was written: the original may be left aside (see mono_converter::convert()), not a choice to
+		// offer again as if nothing happened
+		confirmation.close(); // And this, above it
+		break;
 	}
 	return true;
 }

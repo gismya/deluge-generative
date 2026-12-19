@@ -234,6 +234,14 @@ PLACE_SDRAM_TEXT Error pickMonoPath(char const* sourcePath, String& monoPath) {
 
 } // namespace
 
+PLACE_SDRAM_TEXT String& fileReadFrom(AudioFile& audioFile) {
+	return audioFile.loadedFromAlternatePath.isEmpty() ? audioFile.filePath : audioFile.loadedFromAlternatePath;
+}
+
+PLACE_SDRAM_TEXT Error refusesToReplace(Sample& sample) {
+	return isAiffFilename(fileReadFrom(sample).get()) ? Error::CANT_REPLACE_AIFF : Error::NONE;
+}
+
 PLACE_SDRAM_TEXT bool isLoadedTwice(char const* path, AudioFile const& audioFile) {
 	// Not a search by path: the list is sorted by filePath, and an AudioFile may have been read from another file
 	AudioFileVector& audioFiles = audioFileManager.audioFiles;
@@ -242,8 +250,7 @@ PLACE_SDRAM_TEXT bool isLoadedTwice(char const* path, AudioFile const& audioFile
 		if (other == &audioFile) {
 			continue;
 		}
-		String& readFrom = other->loadedFromAlternatePath.isEmpty() ? other->filePath : other->loadedFromAlternatePath;
-		if (readFrom.equalsCaseIrrespective(path)) {
+		if (fileReadFrom(*other).equalsCaseIrrespective(path)) {
 			return true;
 		}
 		if (other->type == AudioFileType::SAMPLE
@@ -399,8 +406,8 @@ public:
 	      progress_(onProgress, static_cast<uint64_t>(source.lengthInSamples) * ((mode == MonoMode::AUTO) ? 2 : 1)),
 	      onRedraw_(onRedraw) {}
 
-	/// Converts. On success, `converted` is the new Sample and modeUsed what AUTO picked (else the mode asked for).
-	PLACE_SDRAM_TEXT Error run(Sample*& converted, MonoMode& modeUsed) {
+	/// Converts: see convert()
+	PLACE_SDRAM_TEXT Error run(Outcome& outcome) {
 		// Everything that can refuse without reading the source comes first: AUTO's analysis reads all of it
 		Error error = (target_ == Target::REPLACE_ORIGINAL) ? prepareReplace() : prepareNewFile();
 		if (error == Error::NONE) {
@@ -410,13 +417,15 @@ public:
 			error = analyseForAuto();
 		}
 		if (error == Error::NONE) {
-			error = (target_ == Target::REPLACE_ORIGINAL) ? replaceOriginal(converted) : writeNewFile(converted);
+			outcome.startedWriting = true;
+			error = (target_ == Target::REPLACE_ORIGINAL) ? replaceOriginal(outcome.converted)
+			                                              : writeNewFile(outcome.converted);
 		}
 		if (error != Error::NONE) {
 			giveBackRecordingNumbers(highestRecordingBefore_, recordingNumber_);
 			return error;
 		}
-		modeUsed = mode_;
+		outcome.modeUsed = mode_;
 		return Error::NONE;
 	}
 
@@ -437,12 +446,10 @@ private:
 	/// The checks Replace file makes before anything is written, and its paths: the mono file's, which is New file's,
 	/// and the backup's
 	PLACE_SDRAM_TEXT Error prepareReplace() {
-		// What the Sample was read from: for a song saved with its media collected, the copy in the song's folder
-		original_.set(source_.loadedFromAlternatePath.isEmpty() ? &source_.filePath : &source_.loadedFromAlternatePath);
-
-		// The mono file is WAV, which the original's name would call AIFF
-		if (isAiffFilename(original_.get())) {
-			return Error::CANT_REPLACE_AIFF;
+		original_.set(&fileReadFrom(source_));
+		// The menus ask before Overwrite?; checked again here, as for every other refusal
+		if (Error error = refusesToReplace(source_); error != Error::NONE) {
+			return error;
 		}
 		// The other one would go on reading the original's clusters, which the mono file takes over. Not repointed.
 		if (isLoadedTwice(original_.get(), source_)) {
@@ -699,17 +706,16 @@ PLACE_SDRAM_TEXT bool canReplaceOriginal(Sample const& sample) {
 	return sample.tempFilePathForRecording.isEmpty();
 }
 
-PLACE_SDRAM_TEXT Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted, MonoMode& modeUsed,
+PLACE_SDRAM_TEXT Error convert(Sample& source, MonoMode mode, Target target, Outcome& outcome,
                                ProgressCallback onProgress, RedrawCallback onRedraw) {
-	converted = nullptr;
-	modeUsed = mode;
+	outcome = Outcome{.modeUsed = mode};
 	if (!isConvertible(&source) || AudioEngine::isSampleBeingRecorded(&source)
 	    || (target == Target::REPLACE_ORIGINAL && !canReplaceOriginal(source))) {
 		return Error::BUG;
 	}
 
 	source.addReason(); // So it stays while we yield
-	Error error = Conversion(source, mode, target, onProgress, onRedraw).run(converted, modeUsed);
+	Error error = Conversion(source, mode, target, onProgress, onRedraw).run(outcome);
 	source.removeReason("E472");
 	return error;
 }

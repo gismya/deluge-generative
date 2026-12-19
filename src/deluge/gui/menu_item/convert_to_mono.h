@@ -70,7 +70,8 @@ public:
 	/// than its first.
 	void converted();
 
-	/// The mode goes back to AUTO, as after converting: called by the confirmation when New file failed
+	/// The mode goes back to AUTO, as after converting: called by the confirmation when a conversion failed, all but a
+	/// Replace file refused before anything was written (which goes back to the choice)
 	void resetMode();
 
 	/// The name a mode is offered under ("Left")
@@ -88,6 +89,9 @@ protected:
 	/// Whether the item is a column of a horizontal menu's page (when horizontal menus are on). By default, no.
 	[[nodiscard]] virtual bool isOnHorizontalMenuPage() const { return false; }
 
+	/// Whether the zone picker heads to this item with no zone held: when its page closes, it's for the picker
+	[[nodiscard]] bool zonePickerIsNext() const;
+
 private:
 	/// The index of the mode chosen
 	int32_t chosen_ = 0;
@@ -98,10 +102,14 @@ private:
 	/// Whether getSample() can be converted. If not, says why in a popup.
 	[[nodiscard]] bool explainIfUnconvertible() const;
 
-	/// Once the item is hidden, takes the zone picker it was reached through out of the sound editor's way back, where
-	/// every zone would be mono: entered, the picker below it; in place, the picker and the page under it, which is
-	/// the page shown.
+	/// Once the item is hidden, takes the zone pickers it was reached through out of the sound editor's way back, where
+	/// every zone would be mono: each picker right below the item or a menu holding it, with the same page under it
+	/// if that's what it was opened from. Forgets what the picker was heading to once none is left on the way back.
 	void leaveZonePickerOutOfTheWayBack();
+
+	/// Whether a level of the sound editor's navigation record is the item or a menu holding it (a list, a page, or
+	/// a group of pages)
+	bool isShownBy(MenuItem* level);
 
 	/// Used in place, the checks entering it would make, when SELECT is pressed: YES to ask for confirmation,
 	/// MUST_SELECT_RANGE to pick a zone first, NO having said why not
