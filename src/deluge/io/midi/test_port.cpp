@@ -1308,7 +1308,8 @@ void reportSample() {
 /// 4-bar report, gen_h16, also starts one). render_stats renders=<renderAudio() calls> samples=<rendered>
 /// counts=<getSystemTicks() counts in renderAudio()> ns_per_sample=<counts / samples, in ns> max_us=<the slowest
 /// render> culls=<voices culled for CPU> voices=<sounding now> underruns=<audio routine entries after the TX ring ran
-/// dry>. Send one to start a window: the first after boot covers everything since.
+/// dry> dire_renders=<renders with cpuDireness above 0, which swaps in cheaper interpolation and oscillators>
+/// direness_max=<the highest>. Send one to start a window: the first after boot covers everything since.
 void reportRender() {
 	const TestPort::RenderTiming render = TestPort::renderTiming;
 	TestPort::renderTiming = {};
@@ -1319,13 +1320,14 @@ void reportRender() {
 	constexpr uint64_t kNsPerCount = 1'000'000'000;
 	const uint64_t nsTotal = uint64_t{render.counts} * kNsPerCount / DELUGE_CLOCKS_PER;
 	event("render_stats renders=%lu samples=%lu counts=%lu ns_per_sample=%lu max_us=%lu culls=%lu voices=%ld "
-	      "underruns=%lu",
+	      "underruns=%lu dire_renders=%lu direness_max=%ld",
 	      static_cast<unsigned long>(renders), static_cast<unsigned long>(render.samples),
 	      static_cast<unsigned long>(render.counts),
 	      static_cast<unsigned long>(render.samples > 0 ? nsTotal / render.samples : 0),
 	      static_cast<unsigned long>(render.maxCounts / (DELUGE_CLOCKS_PER / 1'000'000)),
 	      static_cast<unsigned long>(render.culls), static_cast<long>(AudioEngine::getNumVoices()),
-	      static_cast<unsigned long>(render.underruns));
+	      static_cast<unsigned long>(render.underruns), static_cast<unsigned long>(render.direRenders),
+	      static_cast<long>(render.direnessMax));
 }
 
 /// A "wait <ms>" taken under the sample clock, at the start of a render window: it ends ms * 44.1 samples (rounded)

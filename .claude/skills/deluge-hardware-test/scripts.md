@@ -95,11 +95,14 @@ Script syntax: the `run_script()` docstring in `scripts/generative/deluge_probe.
 - Many events are reported only when their text changes (`gen_sidebar`, `gen_arcrow`, `gen_rings` and the like), so
   `expect no_event X` passes without proving anything if the state was already wrong before the script looked.
   Check it right after an event that shows a known-good state.
-- `report render` sends `render_stats renders= samples= counts= ns_per_sample= max_us= culls= voices= underruns=`: the
+- `report render` sends `render_stats renders= samples= counts= ns_per_sample= max_us= culls= voices= underruns=
+  dire_renders= direness_max=`: the
   audio engine's time in `renderAudio()` since the last report, in any mode (`TestPort::renderTiming`), and starts a
   new window. `counts=` are `getSystemTicks()` counts (33.33 MHz) over `samples=` rendered samples, `ns_per_sample=`
   their ratio (the real-time budget is 22 676 ns a sample at 44.1 kHz), `max_us=` the slowest render, `culls=` the
-  voices culled for CPU, `voices=` those sounding as the line runs. Send one to start a window and one to end it, with
+  voices culled for CPU, `voices=` those sounding as the line runs, `dire_renders=` the renders that ran with
+  `AudioEngine::cpuDireness` above 0 (the engine near its limit swaps in linear interpolation and cheaper oscillators,
+  so a render then costs less than the same sounds at full quality) and `direness_max=` the highest. Send one to start a window and one to end it, with
   a `wait` between: `button PLAY down`, `button PLAY up`, `wait 2000`, `report render`, `wait 10000`, `report render`.
   In Perform, its 4-bar report (`gen_h16`) also starts a new window. `counts=` wraps after about 2 minutes of rendering,
   so keep a window under a minute.
