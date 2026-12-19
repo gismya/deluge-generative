@@ -569,8 +569,8 @@ Here is a list of general improvements that have been made, ordered from newest 
     turn :key[Select] with the item highlighted to change the mode shown in its column (`AUTO`, `L+R`, `L`, `R`). The
     7-segment display always shows the list.
 
-  - Press :key[Select], then pick where the mono copy goes: `New file` (the default) or `Replace original` (see below),
-    and press :key[Select] again. `Replace original` asks once more, `Overwrite?`: confirm with `OK`, or press
+  - Press :key[Select], then pick where the mono copy goes: `New file` (the default) or `Replace file` (see below),
+    and press :key[Select] again. `Replace file` asks once more, `Overwrite?`: confirm with `OK`, or press
     :key[Back] to go back to the choice. On the 7-segment display the choices are `NEW` and `REPLACE`, then
     `OVERWRITE`. The conversion shows its progress while the audio engine keeps running.
 
@@ -583,17 +583,23 @@ Here is a list of general improvements that have been made, ordered from newest 
     7-segment display). The stereo take is not kept: nothing in the song uses it any more, and saving the song moves
     only the mono copy into the song's clips folder. The stereo one stays behind in `SAMPLES/CLIPS/TEMP/`, where the
     file browser doesn't show it.
-- `Replace original` puts the mono copy in place of the original file, under the same name, and the original is
+- `Replace file` puts the mono copy in place of the original file, under the same name, and the original is
   deleted. Use it to make a kit's samples mono without remaking the kit, or the songs and presets that use it.
   - **Every song, kit and synth preset on the card that uses the file gets the mono version from then on**, the next
     time it loads. This can't be undone: the stereo original is gone.
   - The file replaced is the one the sample was read from: for a song saved with its media collected, the copy in
-    the song's folder.
+    the song's folder. Until the card is reloaded, another song loaded afterwards that uses the same file in `SAMPLES`
+    also gets the mono version, as the Deluge keeps it in memory under that name.
+  - It's refused, before anything is written, for a file marked read-only (`File is read-only`), and for a song saved
+    with its media collected whose copy of the file was also loaded from the file browser (`File is loaded twice`).
+    `New file` works for both.
   - The new file is a WAV file even if the original was an AIFF file: it keeps the original's name, extension
     included, and the Deluge reads it as before, but a computer may not.
   - Nothing is lost if the card fails part-way: the mono copy is written as `<NAME>_MONO.WAV` first, the original is
     renamed `<NAME>_ORIGINAL` (keeping its extension) and only deleted once the mono copy has its name. If a step
-    fails, the original gets its name back, the mono copy is deleted, and the error is shown.
+    fails, the original gets its name back, the mono copy is deleted, and the error is shown; if even giving the
+    original its name back fails, both files are kept. If the Deluge loses power during a replace, a
+    `<NAME>_ORIGINAL…` file left next to it is the original, and can be renamed back on a computer.
 - Everything in the song that used the original file switches to the mono copy, keeping its start and end markers:
   every audio clip, and every synth and kit row playing that file (in any zone or variant slot), including synths
   and kits the song keeps but no clip uses. With `New file`, other songs and the synth and kit presets are not

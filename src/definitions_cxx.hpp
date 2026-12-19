@@ -494,6 +494,8 @@ enum class Error {
 	POS_PAST_STRING,
 	FILE_NOT_SAVED,
 	TOO_MANY_PATCH_CABLES,
+	FILE_READ_ONLY,
+	FILE_LOADED_TWICE,
 };
 
 enum class SampleRepeatMode {

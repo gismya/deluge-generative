@@ -97,8 +97,8 @@ MenuPermission ConvertToMono::checkPermissionToBeginSession(ModControllableAudio
 	bool inZonePicker = soundEditor.getCurrentMenuItem() == &multiRangeMenu;
 	if (multiRangeMenu.menuItemHeadingTo == this && soundEditor.currentMultiRange == nullptr) {
 		auto* record = soundEditor.menuItemNavigationRecord;
-		if (std::find(record, record + soundEditor.navigationDepth + 1, &multiRangeMenu)
-		    == record + soundEditor.navigationDepth + 1) {
+		auto* recordEnd = record + soundEditor.navigationDepth + 1;
+		if (std::find(record, recordEnd, &multiRangeMenu) == recordEnd) {
 			multiRangeMenu.menuItemHeadingTo = nullptr;
 		}
 	}

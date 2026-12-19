@@ -98,7 +98,8 @@ size_t writeHeader(uint8_t* out, Format const& format);
 /// The zero byte that must follow audio data of an odd length, as RIFF chunks are word-aligned.
 uint32_t dataPaddingBytes(Format const& format);
 
-/// The pick...FilePath() functions try this many names before giving up.
+/// The pick...FilePath() functions try this many names before giving up: pickMonoFilePath()'s mono names and
+/// pickBackupFilePath()'s backup names alike.
 constexpr int32_t kMaxMonoFileNumber = 9999;
 
 /// The path for a mono copy of sourcePath, next to it: <NAME>_MONO.WAV for number 1, <NAME>_MONO<number>.WAV after

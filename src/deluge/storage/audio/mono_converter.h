@@ -66,12 +66,15 @@ bool canReplaceOriginal(Sample const& sample);
 /// On success, `converted` is in audioFileManager.audioFiles and holds one reason for the caller, so it can't be stolen
 /// before the caller points its holders at it: remove that reason once they hold their own. With REPLACE_ORIGINAL it
 /// has the source's filePath and loadedFromAlternatePath, and the source is left with the path of the original's
-/// backup (deleted) and marked unloadable: the caller must cut its voices and point its holders at `converted` before
-/// anything plays it again.
+/// backup and, if the backup was deleted, marked unloadable: the caller must cut its voices and point its holders at
+/// `converted` before anything plays it again.
 ///
-/// On an error, no new file is left behind, the original is where it was, and nothing in memory has changed. Errors:
-/// SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM, FILE_CORRUPTED, FILE_TOO_BIG, FILE_ALREADY_EXISTS (every name taken),
-/// POS_PAST_STRING (the path would be too long), or what creating, renaming or loading a file returns.
+/// On an error, no new file is left behind, the original is where it was, and nothing in memory has changed. (Should
+/// even putting the original back fail, the original is left as <NAME>_ORIGINAL and the mono file as <NAME>_MONO.WAV.)
+/// Errors: SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM, FILE_CORRUPTED, FILE_TOO_BIG, FILE_ALREADY_EXISTS (every name
+/// taken), POS_PAST_STRING (the path would be too long), what creating, renaming or loading a file returns, and for
+/// REPLACE_ORIGINAL, before anything is written, FILE_READ_ONLY (the original is marked read-only) and
+/// FILE_LOADED_TWICE (another AudioFile in memory has the original's path).
 Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted, ProgressCallback onProgress = nullptr,
               RedrawCallback onRedraw = nullptr);
 

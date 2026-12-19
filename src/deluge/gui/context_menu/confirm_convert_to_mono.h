@@ -20,7 +20,6 @@
 #include "gui/context_menu/context_menu.h"
 #include "gui/l10n/strings.h"
 #include "storage/audio/mono_converter.h"
-#include "storage/audio/mono_wav.h"
 #include <array>
 #include <optional>
 

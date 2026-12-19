@@ -34,23 +34,27 @@ namespace deluge::song_sample_holders {
 
 namespace {
 
-/// Points the holders it visits that hold `from` (or, not loaded, name its file) at `to`
+/// Points the holders it's given that hold `from` (or, not loaded, name its file) at `to`
 class Repointer {
 public:
 	Repointer(Sample& from, Sample& to) : from_(from), to_(to) {}
 
 	/// A holder, whether its sample plays reversed there, and the synth or kit it's in (nullptr for an audio clip's)
-	PLACE_SDRAM_TEXT void visit(SampleHolder& holder, bool reversed, Instrument* instrument) {
+	PLACE_SDRAM_TEXT void repoint(SampleHolder& holder, bool reversed, Instrument* instrument) {
 		bool holdsFrom = holder.audioFile == &from_
 		                 || (holder.audioFile == nullptr && holder.filePath.equalsCaseIrrespective(&from_.filePath));
 		if (!holdsFrom) {
 			return;
 		}
-		holder.filePath.set(&to_.filePath);
 		if (holder.audioFile != nullptr) {
 			// Not manually selected, so the markers stay: they're in frames, and both files have as many
 			holder.setAudioFile(&to_, reversed, false);
 		}
+		// After Replace file the path stays, and the preset on the card already plays the mono file
+		if (holder.filePath.equalsCaseIrrespective(&to_.filePath)) {
+			return;
+		}
+		holder.filePath.set(&to_.filePath);
 		if (instrument != nullptr) {
 			// Not beenEdited(), which also takes the clip's arp settings as the instrument's: only the file changed
 			instrument->editedByUser = true;
@@ -62,7 +66,7 @@ private:
 	Sample& to_;
 };
 
-PLACE_SDRAM_TEXT void visitSound(Sound& sound, Instrument& instrument, Repointer& visitor) {
+PLACE_SDRAM_TEXT void repointInSound(Sound& sound, Instrument& instrument, Repointer& repointer) {
 	for (Source& source : sound.sources) {
 		// Not by oscType: switching to SAW, DX7, ... keeps the ranges and their loaded Samples, which come back
 		// when it's switched to SAMPLE again. Only WAVETABLE replaces them (hasMultisampleRanges() is false then).
@@ -75,40 +79,40 @@ PLACE_SDRAM_TEXT void visitSound(Sound& sound, Instrument& instrument, Repointer
 			for (uint8_t slot = 0; slot < kMaxRoundRobinSlots; slot++) {
 				SampleHolderForVoice* holder = range->getVariantHolder(slot);
 				if (holder != nullptr) {
-					visitor.visit(*holder, reversed, &instrument);
+					repointer.repoint(*holder, reversed, &instrument);
 				}
 			}
 		}
 	}
 }
 
-PLACE_SDRAM_TEXT void visitOutputs(Output* first, Repointer& visitor) {
+PLACE_SDRAM_TEXT void repointInOutputs(Output* first, Repointer& repointer) {
 	for (Output* output = first; output != nullptr; output = output->next) {
 		if (output->type == OutputType::SYNTH) {
 			auto* synth = static_cast<SoundInstrument*>(output);
-			visitSound(*synth, *synth, visitor);
+			repointInSound(*synth, *synth, repointer);
 		}
 		else if (output->type == OutputType::KIT) {
 			auto* kit = static_cast<Kit*>(output);
 			for (Drum* drum = kit->firstDrum; drum != nullptr; drum = drum->next) {
 				if (drum->type == DrumType::SOUND) {
-					visitSound(*static_cast<SoundDrum*>(drum), *kit, visitor);
+					repointInSound(*static_cast<SoundDrum*>(drum), *kit, repointer);
 				}
 			}
 		}
 	}
 }
 
-/// Visits every SampleHolder the song holds (see repoint()), holders with no file included
-PLACE_SDRAM_TEXT void forEach(Song& song, Repointer& visitor) {
+/// Gives the Repointer every SampleHolder the song holds (see repoint()), holders with no file included
+PLACE_SDRAM_TEXT void repointInSong(Song& song, Repointer& repointer) {
 	for (Clip* clip : AllClips::everywhere(&song)) {
 		if (clip->type == ClipType::AUDIO) {
 			auto* audioClip = static_cast<AudioClip*>(clip);
-			visitor.visit(audioClip->sampleHolder, audioClip->sampleControls.isCurrentlyReversed(), nullptr);
+			repointer.repoint(audioClip->sampleHolder, audioClip->sampleControls.isCurrentlyReversed(), nullptr);
 		}
 	}
-	visitOutputs(song.firstOutput, visitor);
-	visitOutputs(song.firstHibernatingInstrument, visitor);
+	repointInOutputs(song.firstOutput, repointer);
+	repointInOutputs(song.firstHibernatingInstrument, repointer);
 }
 
 } // namespace
@@ -118,7 +122,7 @@ PLACE_SDRAM_TEXT void repoint(Song& song, Sample& from, Sample& to) {
 	// cluster allocation that setAudioFile() makes for `to`, and the holders after it are still compared with it
 	from.addReason();
 	Repointer repointer(from, to);
-	forEach(song, repointer);
+	repointInSong(song, repointer);
 	for (AudioClip* clip : AudioClips::everywhere(&song)) {
 		if (clip->sampleHolder.audioFile == &to) {
 			clip->renderData.xScroll = -1; // Its waveform was drawn from the old Sample

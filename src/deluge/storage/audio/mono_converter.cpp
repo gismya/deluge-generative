@@ -206,10 +206,15 @@ PLACE_SDRAM_TEXT bool isPathTaken(char const* path) {
 	return isInMemory(path) || StorageManager::fileExists(path);
 }
 
-PLACE_SDRAM_TEXT Error pathPicked(mono_wav::PickResult picked, String& path, char const* picks) {
-	switch (picked) {
+using PickFunction = mono_wav::PickResult (*)(char* out, size_t outSize, char const* sourcePath,
+                                              bool (*isTaken)(char const* path));
+
+/// Puts in `picked` the free path pick() finds next to sourcePath
+PLACE_SDRAM_TEXT Error pickPath(PickFunction pick, char const* sourcePath, String& picked) {
+	char pickedPath[256];
+	switch (pick(pickedPath, sizeof(pickedPath), sourcePath, isPathTaken)) {
 	case mono_wav::PickResult::PICKED:
-		return path.set(picks);
+		return picked.set(pickedPath);
 	case mono_wav::PickResult::TOO_LONG:
 		return Error::POS_PAST_STRING;
 	case mono_wav::PickResult::ALL_TAKEN:
@@ -218,8 +223,51 @@ PLACE_SDRAM_TEXT Error pathPicked(mono_wav::PickResult picked, String& path, cha
 	return Error::FILE_ALREADY_EXISTS;
 }
 
-/// A new recording's paths for the mono copy of an unsaved recording. Sets recordingNumber once it has taken a
-/// recording's number.
+/// Gets the card ready and puts in monoPath the path New file would write the mono copy of sourcePath at
+PLACE_SDRAM_TEXT Error pickMonoPath(char const* sourcePath, String& monoPath) {
+	Error error = StorageManager::initSD();
+	if (error != Error::NONE) {
+		return error;
+	}
+	return pickPath(mono_wav::pickMonoFilePath, sourcePath, monoPath);
+}
+
+/// Whether an AudioFile other than `sample` is in memory under this path: say the song's own copy of a file in a song
+/// saved with its media collected, when the file in SAMPLES/ was also loaded from the browser
+PLACE_SDRAM_TEXT bool isLoadedTwice(char const* path, Sample const& sample) {
+	AudioFileVector& audioFiles = audioFileManager.audioFiles;
+	bool foundExact = false;
+	int32_t found = audioFiles.search(path, GREATER_OR_EQUAL, &foundExact);
+	if (!foundExact) {
+		return false;
+	}
+	// The search lands on any one of the AudioFiles with the path: look at its neighbours too
+	for (int32_t step : {-1, 1}) {
+		for (int32_t i = (step < 0) ? found : found + 1; i >= 0 && i < audioFiles.getNumElements(); i += step) {
+			auto* audioFile = static_cast<AudioFile*>(audioFiles.getElement(i));
+			if (!audioFile->filePath.equalsCaseIrrespective(path)) {
+				break;
+			}
+			if (audioFile != &sample) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/// Whether the file at path is marked read-only. FatFS renames such a file but won't delete it.
+PLACE_SDRAM_TEXT Error checkNotReadOnly(char const* path) {
+	FILINFO info;
+	FRESULT result = f_stat(path, &info);
+	if (result != FR_OK) {
+		return fresultToDelugeErrorCode(result);
+	}
+	return (info.fattrib & AM_RDO) ? Error::FILE_READ_ONLY : Error::NONE;
+}
+
+/// A new recording's paths for the mono copy of an unsaved recording. Sets recordingNumber to the last recording number
+/// it took.
 PLACE_SDRAM_TEXT Error chooseRecordingPaths(Sample& source, String& filePath, String& tempFilePath,
                                             int32_t& recordingNumber) {
 	char channelName[64];
@@ -258,12 +306,16 @@ PLACE_SDRAM_TEXT bool cardHasRoomFor(uint64_t numBytes) {
 	return (numBytes + clusterBytes - 1) / clusterBytes <= freeClusters;
 }
 
-/// After a failed conversion took a new recording's number: gives it back, as the sample recorder does when it
-/// aborts, so the next recording can have it
-PLACE_SDRAM_TEXT void giveBackRecordingNumber(int32_t recordingNumber) {
-	auto& highest = audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(AudioRecordingFolder::CLIPS)];
+PLACE_SDRAM_TEXT int32_t& highestRecordingNumber() {
+	return audioFileManager.highestUsedAudioRecordingNumber[util::to_underlying(AudioRecordingFolder::CLIPS)];
+}
+
+/// After a failed conversion took new recordings' numbers (up to recordingNumber): gives them back, as the sample
+/// recorder does when it aborts, so no number is skipped. highestBefore is the counter before the first was taken.
+PLACE_SDRAM_TEXT void giveBackRecordingNumbers(int32_t highestBefore, int32_t recordingNumber) {
+	int32_t& highest = highestRecordingNumber();
 	if (recordingNumber >= 0 && highest == recordingNumber) {
-		highest--;
+		highest = highestBefore;
 	}
 }
 
@@ -273,9 +325,11 @@ PLACE_SDRAM_TEXT Error renameError(FRESULT result) {
 }
 
 /// Puts the file at newPath in place of the one at path, under its name: renames the original to backupPath, newPath
-/// to path, and deletes the backup. On an error, the original is back at path (or, if even that fails, still at
-/// backupPath) and newPath is deleted.
-PLACE_SDRAM_TEXT Error replaceFile(char const* path, char const* newPath, char const* backupPath) {
+/// to path, and deletes the backup, setting backupDeleted if it's gone (if not, the original is left as the backup,
+/// which loses nothing). On an error, the original is back at path and newPath is deleted; if even putting the
+/// original back fails, the original stays at backupPath and newPath is kept, so neither is lost.
+PLACE_SDRAM_TEXT Error replaceFile(char const* path, char const* newPath, char const* backupPath, bool& backupDeleted) {
+	backupDeleted = false;
 	FRESULT result = f_rename(path, backupPath);
 	if (result != FR_OK) {
 		f_unlink(newPath);
@@ -283,11 +337,12 @@ PLACE_SDRAM_TEXT Error replaceFile(char const* path, char const* newPath, char c
 	}
 	result = f_rename(newPath, path);
 	if (result != FR_OK) {
-		f_rename(backupPath, path);
-		f_unlink(newPath);
+		if (f_rename(backupPath, path) == FR_OK) {
+			f_unlink(newPath);
+		}
 		return renameError(result);
 	}
-	f_unlink(backupPath); // Done anyway: if this fails, the original is left as the backup, which loses nothing
+	backupDeleted = (f_unlink(backupPath) == FR_OK);
 	return Error::NONE;
 }
 
@@ -304,8 +359,9 @@ PLACE_SDRAM_TEXT void discard(Sample& sample) {
 
 /// After the mono file replaced the original on the card: in audioFileManager's list, which is sorted and searched by
 /// path, the old Sample leaves the original's path for the backup's, then the new Sample takes the original's path.
-/// The old Sample's file is gone, so it's never read again; it's freed once its holders let go of it.
-PLACE_SDRAM_TEXT void takeOriginalsPlace(Sample& source, Sample& converted, String& backupPath) {
+/// If the backup was deleted, the old Sample's file is gone, so it's never read again; it's freed once its holders let
+/// go of it. If not, it stays loadable, from the backup.
+PLACE_SDRAM_TEXT void takeOriginalsPlace(Sample& source, Sample& converted, String& backupPath, bool backupDeleted) {
 	String filePath;
 	filePath.set(&source.filePath); // Shares the memory, so it can't fail
 	String alternatePath;
@@ -320,7 +376,9 @@ PLACE_SDRAM_TEXT void takeOriginalsPlace(Sample& source, Sample& converted, Stri
 		source.filePath.set(&backupPath);
 	}
 	source.loadedFromAlternatePath.clear();
-	source.markAsUnloadable();
+	if (backupDeleted) {
+		source.markAsUnloadable();
+	}
 
 	i = audioFiles.searchForExactObject(&converted);
 	if (i >= 0) {
@@ -522,26 +580,21 @@ private:
 		String filePath;
 		if (!source_.tempFilePathForRecording.isEmpty()) {
 			String tempFilePath;
+			int32_t highestBefore = highestRecordingNumber();
 			int32_t recordingNumber = -1;
 			Error error = chooseRecordingPaths(source_, filePath, tempFilePath, recordingNumber);
 			if (error == Error::NONE) {
 				error = writeAndLoad(filePath, tempFilePath.get(), true, converted);
 			}
 			if (error != Error::NONE) {
-				giveBackRecordingNumber(recordingNumber);
+				giveBackRecordingNumbers(highestBefore, recordingNumber);
 				return error;
 			}
 			converted->tempFilePathForRecording.set(&tempFilePath);
 			return Error::NONE;
 		}
 
-		Error error = StorageManager::initSD();
-		if (error != Error::NONE) {
-			return error;
-		}
-		char path[256];
-		error = pathPicked(mono_wav::pickMonoFilePath(path, sizeof(path), source_.filePath.get(), isPathTaken),
-		                   filePath, path);
+		Error error = pickMonoPath(source_.filePath.get(), filePath);
 		if (error != Error::NONE) {
 			return error;
 		}
@@ -553,21 +606,24 @@ private:
 		String original;
 		original.set(source_.loadedFromAlternatePath.isEmpty() ? &source_.filePath : &source_.loadedFromAlternatePath);
 
-		Error error = StorageManager::initSD();
+		// The other one would go on reading the original's clusters, which the mono file takes over. Not repointed.
+		if (isLoadedTwice(original.get(), source_)) {
+			return Error::FILE_LOADED_TWICE;
+		}
+
+		// The mono file is written under the name New file would give it, so if anything stops the swap, it's left
+		// as a normal conversion; the original waits under a name saying what it is
+		String newPath;
+		Error error = pickMonoPath(original.get(), newPath);
 		if (error != Error::NONE) {
 			return error;
 		}
-		// The mono file is written under the name New file would give it, so if anything stops the swap, it's left
-		// as a normal conversion; the original waits under a name saying what it is
-		char path[256];
-		String newPath;
-		error = pathPicked(mono_wav::pickMonoFilePath(path, sizeof(path), original.get(), isPathTaken), newPath, path);
+		error = checkNotReadOnly(original.get());
 		if (error != Error::NONE) {
 			return error;
 		}
 		String backupPath;
-		error =
-		    pathPicked(mono_wav::pickBackupFilePath(path, sizeof(path), original.get(), isPathTaken), backupPath, path);
+		error = pickPath(mono_wav::pickBackupFilePath, original.get(), backupPath);
 		if (error != Error::NONE) {
 			return error;
 		}
@@ -577,13 +633,14 @@ private:
 		if (error != Error::NONE) {
 			return error;
 		}
-		error = replaceFile(original.get(), newPath.get(), backupPath.get());
+		bool backupDeleted = false;
+		error = replaceFile(original.get(), newPath.get(), backupPath.get(), backupDeleted);
 		if (error != Error::NONE) {
 			discard(*newSample);
 			return error;
 		}
 
-		takeOriginalsPlace(source_, *newSample, backupPath);
+		takeOriginalsPlace(source_, *newSample, backupPath, backupDeleted);
 		converted = newSample;
 		return Error::NONE;
 	}
@@ -603,7 +660,7 @@ PLACE_SDRAM_TEXT bool isConvertible(Sample const* sample) {
 }
 
 PLACE_SDRAM_TEXT bool canReplaceOriginal(Sample const& sample) {
-	return *sample.tempFilePathForRecording.get() == 0;
+	return sample.tempFilePathForRecording.isEmpty();
 }
 
 PLACE_SDRAM_TEXT Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted,
