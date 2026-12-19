@@ -318,6 +318,30 @@ TEST(MonoWavNames, fileNameWithoutFolderOrExtension) {
 	CHECK(std::string_view("") == mono_wav::fileNameWithoutExtension("SAMPLES/"));
 }
 
+TEST(MonoWavNames, aNameStartingWithADotKeepsIt) {
+	CHECK(std::string_view(".hidden") == mono_wav::fileNameWithoutExtension("SAMPLES/.hidden"));
+	CHECK(std::string_view(".hidden") == mono_wav::fileNameWithoutExtension("SAMPLES/.hidden.wav"));
+	CHECK(std::string_view(".wav") == mono_wav::fileNameWithoutExtension(".wav"));
+}
+
+// The new names start from the name without its extension as fileNameWithoutExtension() sees it: a leading dot is part
+// of the name
+TEST(MonoWavNames, aDotfilesNamesKeepItsName) {
+	char out[64];
+	CHECK_TRUE(mono_wav::makeMonoFilePath(out, sizeof(out), "SAMPLES/.hidden", 1));
+	STRCMP_EQUAL("SAMPLES/.hidden_MONO.WAV", out);
+	CHECK_TRUE(mono_wav::makeMonoFilePath(out, sizeof(out), "SAMPLES/.hidden.wav", 1));
+	STRCMP_EQUAL("SAMPLES/.hidden_MONO.WAV", out);
+	CHECK_TRUE(mono_wav::makeMonoFilePath(out, sizeof(out), ".wav", 1));
+	STRCMP_EQUAL(".wav_MONO.WAV", out);
+	CHECK(mono_wav::PickResult::PICKED
+	      == mono_wav::pickBackupFilePath(out, sizeof(out), "SAMPLES/.hidden", takenKickNames));
+	STRCMP_EQUAL("SAMPLES/.hidden_ORIGINAL", out);
+	CHECK(mono_wav::PickResult::PICKED
+	      == mono_wav::pickBackupFilePath(out, sizeof(out), "SAMPLES/.hidden.wav", takenKickNames));
+	STRCMP_EQUAL("SAMPLES/.hidden_ORIGINAL.wav", out);
+}
+
 namespace {
 int32_t progressCalls;
 int32_t lastPercent;

@@ -17,7 +17,9 @@
 
 #pragma once
 
+#include "gui/l10n/strings.h"
 #include "gui/menu_item/selection.h"
+#include "storage/audio/mono_wav.h"
 
 class Sample;
 
@@ -68,8 +70,11 @@ public:
 	/// than its first.
 	void converted();
 
-	/// The mode goes back to AUTO, as after converting: called by the confirmation when converting failed
+	/// The mode goes back to AUTO, as after converting: called by the confirmation when New file failed
 	void resetMode();
+
+	/// The name a mode is offered under ("Left")
+	static l10n::String nameOf(MonoMode mode);
 
 protected:
 	/// Whether the sample is known, for an item whose sample is in one zone of an oscillator: YES once the sound
@@ -92,6 +97,11 @@ private:
 
 	/// Whether getSample() can be converted. If not, says why in a popup.
 	[[nodiscard]] bool explainIfUnconvertible() const;
+
+	/// Once the item is hidden, takes the zone picker it was reached through out of the sound editor's way back, where
+	/// every zone would be mono: entered, the picker below it; in place, the picker and the page under it, which is
+	/// the page shown.
+	void leaveZonePickerOutOfTheWayBack();
 
 	/// Used in place, the checks entering it would make, when SELECT is pressed: YES to ask for confirmation,
 	/// MUST_SELECT_RANGE to pick a zone first, NO having said why not

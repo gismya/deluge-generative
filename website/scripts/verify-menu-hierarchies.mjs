@@ -102,7 +102,7 @@ for (const [treeKey, fwRoot] of Object.entries(firmwareTrees)) {
 const KNOWN = [
   {
     pattern:
-      /\((?:sample[01](?:RoundRobin|Reverse|Repeat|LoopCrossfade|TimeStretch|PitchSpeed|Start|End)Menu|audioClipSampleMarkerEditorMenuEnd)\), firmware never shows it$/,
+      /\((?:sample[01](?:RoundRobin|Reverse|Repeat|LoopCrossfade|TimeStretch|PitchSpeed|Start|End|ConvertToMono)Menu|sample[01]RRConvertToMono[1-4]|audioClipSampleMarkerEditorMenuEnd|audioClipConvertToMonoMenu)\), firmware never shows it$/,
     reason: "shown once a sample is loaded, which the tests can't do",
   },
   {

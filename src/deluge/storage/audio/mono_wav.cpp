@@ -117,14 +117,10 @@ PLACE_SDRAM_TEXT size_t writeHeader(uint8_t* out, Format const& format) {
 
 namespace {
 
-/// The length of path without the extension of its file name, if it has one.
+/// The length of path without the extension of its file name, if it has one (as fileNameWithoutExtension() sees it)
 PLACE_SDRAM_TEXT size_t lengthWithoutExtension(char const* path) {
-	char const* dot = strrchr(path, '.');
-	char const* slash = strrchr(path, '/');
-	if (dot != nullptr && (slash == nullptr || dot > slash)) {
-		return dot - path;
-	}
-	return strlen(path);
+	std::string_view name = fileNameWithoutExtension(path);
+	return (name.data() - path) + name.size();
 }
 
 /// Builds a string in a fixed buffer, remembering if it didn't fit

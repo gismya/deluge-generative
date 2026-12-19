@@ -89,6 +89,13 @@ protected:
 		if (permission == MenuPermission::YES) {
 			soundEditor.setCurrentSource(sourceId_); // So getSample() finds the zone
 		}
+		else if (permission == MenuPermission::MUST_SELECT_RANGE) {
+			// The zone picker opened next (by a column press too, which doesn't ask for the item's source) shows the
+			// zones of the sound editor's source: this oscillator's, with none held (a zone held was another
+			// oscillator's)
+			soundEditor.setCurrentSource(sourceId_);
+			soundEditor.currentMultiRange = nullptr;
+		}
 		return permission;
 	}
 };

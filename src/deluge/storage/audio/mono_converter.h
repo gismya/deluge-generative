@@ -20,6 +20,7 @@
 #include "definitions_cxx.hpp"
 #include "storage/audio/mono_wav.h"
 
+class AudioFile;
 class Sample;
 
 /// Converts a loaded stereo Sample to a mono WAV file. It has no UI: the menus call it.
@@ -59,9 +60,10 @@ bool isConvertible(Sample const* sample);
 /// Whether the Sample's file can be replaced: false for an unsaved recording, which has no file anything else uses.
 bool canReplaceOriginal(Sample const& sample);
 
-/// Writes a mono copy of the Sample as a WAV file and loads a Sample for it, `converted`. Audio keeps running
-/// meanwhile. The caller must make sure isConvertible(), that nothing is recording into the Sample, and for
-/// REPLACE_ORIGINAL canReplaceOriginal() (else it's Error::BUG).
+/// Writes a mono copy of the Sample as a WAV file and loads a Sample for it, `converted`, and sets modeUsed to the mode
+/// it mixed with: what AUTO picked, else `mode`. Audio keeps running meanwhile. The caller must make sure
+/// isConvertible(), that nothing is recording into the Sample, and for REPLACE_ORIGINAL canReplaceOriginal() (else it's
+/// Error::BUG).
 ///
 /// On success, `converted` is in audioFileManager.audioFiles and holds one reason for the caller, so it can't be stolen
 /// before the caller points its holders at it: remove that reason once they hold their own. With REPLACE_ORIGINAL it
@@ -73,9 +75,17 @@ bool canReplaceOriginal(Sample const& sample);
 /// even putting the original back fail, the original is left as <NAME>_ORIGINAL and the mono file as <NAME>_MONO.WAV.)
 /// Errors: SD_CARD, SD_CARD_FULL, INSUFFICIENT_RAM, FILE_CORRUPTED, FILE_TOO_BIG, FILE_ALREADY_EXISTS (every name
 /// taken), POS_PAST_STRING (the path would be too long), what creating, renaming or loading a file returns, and for
-/// REPLACE_ORIGINAL, before anything is written, FILE_READ_ONLY (the original is marked read-only) and
-/// FILE_LOADED_TWICE (another AudioFile in memory has the original's path).
-Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted, ProgressCallback onProgress = nullptr,
-              RedrawCallback onRedraw = nullptr);
+/// REPLACE_ORIGINAL CANT_REPLACE_AIFF (the original is named .AIF or .AIFF: the WAV data would get that name),
+/// FILE_LOADED_TWICE (isLoadedTwice()) and FILE_READ_ONLY (the original is marked read-only).
+///
+/// The errors that need no reading of the source come before AUTO reads it all: the paths, the Replace file checks
+/// (above), FILE_TOO_BIG and SD_CARD_FULL as far as the card's free count tells.
+Error convert(Sample& source, MonoMode mode, Target target, Sample*& converted, MonoMode& modeUsed,
+              ProgressCallback onProgress = nullptr, RedrawCallback onRedraw = nullptr);
+
+/// Whether an AudioFile other than audioFile reads the file at path: one whose file it is (its loadedFromAlternatePath
+/// if set, else its filePath; compared ignoring case), or a recording being written to it. Replace file refuses then:
+/// the other would go on reading the clusters the mono file takes over.
+bool isLoadedTwice(char const* path, AudioFile const& audioFile);
 
 } // namespace deluge::mono_converter

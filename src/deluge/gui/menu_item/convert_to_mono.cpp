@@ -165,8 +165,14 @@ MenuPermission ConvertToMono::permissionToConfirm() {
 }
 
 MenuItem* ConvertToMono::selectButtonPress() {
-	// Entered, the checks were made on entering
-	MenuPermission permission = usedInPlace() ? permissionToConfirm() : MenuPermission::YES;
+	MenuPermission permission = MenuPermission::YES;
+	if (usedInPlace()) {
+		permission = permissionToConfirm();
+	}
+	// Entered, the checks were made on entering, but playback may have started since
+	else if (context_menu::ConfirmConvertToMono::refuseIfBusy() || !explainIfUnconvertible()) {
+		permission = MenuPermission::NO;
+	}
 	MenuItem* destination = NO_NAVIGATION; // NOLINT(cppcoreguidelines-pro-type-cstyle-cast): the cast is in the macro
 	if (permission == MenuPermission::MUST_SELECT_RANGE) {
 		// Highlighted with no zone it can convert held (a page switch lands on it): pick one first, as a column press
@@ -198,15 +204,45 @@ void ConvertToMono::resetMode() {
 	setValue(0);
 }
 
+l10n::String ConvertToMono::nameOf(MonoMode mode) {
+	auto option = std::ranges::find(kModeOptions, mode, &ModeOption::mode);
+	return (option != kModeOptions.end()) ? option->name : l10n::String::STRING_FOR_AUTO;
+}
+
+void ConvertToMono::leaveZonePickerOutOfTheWayBack() {
+	if (multiRangeMenu.menuItemHeadingTo != this) {
+		return;
+	}
+	MenuItem** record = soundEditor.menuItemNavigationRecord;
+	uint8_t& depth = soundEditor.navigationDepth;
+	while (depth >= 2 && record[depth - 1] == &multiRangeMenu) {
+		if (record[depth] == this) {
+			// Entered: [list, picker, item] becomes [list, item]
+			record[depth - 1] = this;
+			depth--;
+		}
+		else if (record[depth - 2] == record[depth]) {
+			// In place: [page, picker, page] becomes [page], the page shown
+			depth -= 2;
+		}
+		else {
+			break;
+		}
+	}
+	multiRangeMenu.menuItemHeadingTo = nullptr;
+}
+
 void ConvertToMono::converted() {
 	resetMode();
 	if (isRelevant(soundEditor.currentModControllable, soundEditor.currentSourceIndex)) {
 		return;
 	}
+	leaveZonePickerOutOfTheWayBack();
 	// Hidden now (it converted the last stereo sample): the menu it's in highlights the item before it, rather than
 	// its first. Used in place, that's the menu shown, which may be a group of pages (the oscillators') with `parent`
-	// one of them. Entered, it's the list the sound editor goes back to, below the item in the navigation record: its
-	// beginSession() keeps the focus set here, as the item it comes back from isn't relevant any more.
+	// one of them. Entered, it's the list the sound editor goes back to, below the item in the navigation record (the
+	// zone picker is out of the way now): its beginSession() keeps the focus set here, as the item it comes back from
+	// isn't relevant any more.
 	Submenu* menu = nullptr;
 	if (usedInPlace()) {
 		MenuItem* shown = soundEditor.getCurrentMenuItem();

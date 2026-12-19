@@ -556,6 +556,15 @@ Here is a list of general improvements that have been made, ordered from newest 
     confirmation names the zone's file. It's there while any zone's sample is stereo; picking a zone that is already
     mono says `Already mono`, and another zone can then be picked. On an oscillator using variants, each variant slot
     has its own instead.
+    - On a horizontal menu page, pressing the `MONO` column (or :key[Select] on it) with no zone picked opens the zone
+      list, `NOTE RANGE`. Picking a zone brings you back to the page with `MONO` highlighted, in the mode you chose,
+      and that zone stays picked while you're on the page. Pressing :key[Select] again, with that zone mono by then,
+      asks for another zone. After converting a zone, :key[Back] goes back through the zone list, from where another
+      zone can be picked; once the last stereo zone is converted, the zone list is left out of the way back, and
+      :key[Back] leaves the page.
+    - In a list (Horizontal Menus off, or on the 7-segment display), `CONVERT TO MONO` asks for the zone first, then
+      the mode. After converting, the menu goes back to the zone list for the next zone, or, once every zone is mono,
+      to the oscillator's list.
   - **Variant slot:** in `VARIANTS`, the slot's page (`SLOT 1` - `SLOT 4`), its last item, after `VOL`.
   - The item is last so that no other item moves while it's there. It's only there when the sample is stereo (not on
     a wavetable): once the last stereo sample is converted it goes, and when you're back on the page or list, the item
@@ -573,9 +582,15 @@ Here is a list of general improvements that have been made, ordered from newest 
     7-segment display always shows the list.
 
   - Press :key[Select], then pick where the mono copy goes: `New file` (the default) or `Replace file` (see below),
-    and press :key[Select] again. `Replace file` asks once more, `Overwrite?`: confirm with `OK`, or press
-    :key[Back] to go back to the choice. On the 7-segment display the choices are `NEW` and `REPL`, then
-    `OVERWRITE`. The conversion shows its progress while the audio engine keeps running.
+    and press :key[Select] again. For a zone of a multisample, the file's name shows above the two choices.
+    `Replace file` asks once more, `Overwrite?`, naming the file it replaces: confirm with `OK`, or press :key[Back] to
+    go back to the choice. The conversion shows its progress while the audio engine keeps running. When it's done, a
+    popup says so; with `AUTO`, it says what `AUTO` picked (`Converted: Left`, `Replaced: Mix L+R`).
+  - On the 7-segment display: the item shows `MONO`, the modes `AUTO`, `MIX`, `LEFT` and `RIGH`, the choices `NEW` and
+    `REPL` (`SURE` for an unsaved recording), then `OVER` to overwrite. While it converts, the display shows the
+    loading animation rather than a percentage. Then `DONE`; `STOP` (playback is running), `CANT` (a recording is in
+    progress, or the sample can't be converted), `MONO` (that zone is mono already), and for `Replace file` `LOCK`,
+    `DUPL` and `AIFF` (below).
 
 - `New file` keeps the original file. The mono copy is written next to it as `<NAME>_MONO.WAV` (then
   `<NAME>_MONO2.WAV` and so on), 16-bit if the original was 16-bit and 24-bit otherwise, keeping its loop points and
@@ -594,11 +609,12 @@ Here is a list of general improvements that have been made, ordered from newest 
     the song's folder. Until the card is reloaded, another song loaded afterwards that uses the same file in `SAMPLES`
     also gets the mono version, as the Deluge keeps it in memory under that name.
   - It's refused, before anything is written, for a file marked read-only (`File is read-only`, `LOCK` on the 7-segment
-    display), and for a song saved with its media collected whose copy of the file was also loaded from the file
-    browser (`File is loaded twice`, `DUPL`).
-    `New file` works for both.
-  - The new file is a WAV file even if the original was an AIFF file: it keeps the original's name, extension
-    included, and the Deluge reads it as before, but a computer may not.
+    display), for a file another sample in memory also reads (`File is loaded twice`, `DUPL`: a song saved with its
+    media collected, whose copy of the file was also loaded from the file browser, either way round), and for an AIFF
+    file (`Can't replace an AIFF`, `AIFF`): the mono copy is a WAV file, which the AIFF's name would misname.
+    `New file` works for all three, and for an AIFF writes `<NAME>_MONO.WAV`.
+  - When `Replace file` is refused or fails (a full card, say), you're back on the choice with `New file` selected and
+    the mode you picked kept, so `New file` is one press away.
   - Nothing is lost if the card fails part-way: the mono copy is written as `<NAME>_MONO.WAV` first, the original is
     renamed `<NAME>_ORIGINAL` (keeping its extension) and only deleted once the mono copy has its name. If a step
     fails, the original gets its name back, the mono copy is deleted, and the error is shown; if even giving the
@@ -608,8 +624,9 @@ Here is a list of general improvements that have been made, ordered from newest 
   every audio clip, and every synth and kit row playing that file (in any zone or variant slot), including synths
   and kits the song keeps but no clip uses. With `New file`, other songs and the synth and kit presets are not
   changed: the song's synths and kits count as edited, so changing one's preset keeps the converted one in the song.
-- The conversion can't be undone, so it clears the undo history.
-- It's refused while playback runs (`Stop playback first`) or while anything records (`Recording in progress`).
+- The conversion can't be undone, so it clears the undo history: earlier steps can't be undone after it either.
+- It's refused while playback runs (`Stop playback first`) or while anything records (`Recording in progress`), also
+  when playback starts while the mode list is open: pressing :key[Select] on a mode then says so at once.
 
 ## 4. New Features Added
 

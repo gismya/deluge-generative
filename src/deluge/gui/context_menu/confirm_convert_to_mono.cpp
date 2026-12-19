@@ -27,6 +27,7 @@
 #include "model/song/song_sample_holders.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "storage/flash_storage.h"
 #include "util/d_stringbuf.h"
 #include <algorithm>
 #include <cstring>
@@ -61,6 +62,54 @@ void redraw() {
 	}
 	hid::display::OLED::sendMainImage();
 	oledRoutine();
+}
+
+/// Copies the name of the file at path into out, without its extension if keepExtension is false. Cut if longer than
+/// out, which the line shows less of anyway.
+void copyFileName(std::array<char, 64>& out, char const* path, bool keepExtension) {
+	std::string_view name = mono_wav::fileNameWithoutExtension(path);
+	if (keepExtension) {
+		name = std::string_view(name.data());
+	}
+	size_t length = std::min(name.size(), out.size() - 1);
+	std::memcpy(out.data(), name.data(), length);
+	out[length] = '\0';
+}
+
+/// Draws a context menu as ContextMenu::renderOLED() does, in a window a little taller, with a line of small text
+/// under the title: not an option, and always in view above them.
+void renderWithLine(hid::display::oled_canvas::Canvas& canvas, char const* title, char const* line,
+                    std::span<char const*> options, int32_t currentOption) {
+	constexpr int32_t kWindowWidth = 100;
+	constexpr int32_t kWindowHeight = 44;
+	constexpr int32_t kMinX = (OLED_MAIN_WIDTH_PIXELS - kWindowWidth) >> 1;
+	constexpr int32_t kMaxX = OLED_MAIN_WIDTH_PIXELS - kMinX;
+	constexpr int32_t kMinY = (OLED_MAIN_HEIGHT_PIXELS - kWindowHeight) >> 1;
+	constexpr int32_t kMaxY = OLED_MAIN_HEIGHT_PIXELS - kMinY;
+	constexpr int32_t kTextStartX = 22;
+	constexpr int32_t kTextEndX = OLED_MAIN_WIDTH_PIXELS - 27;
+
+	canvas.clearAreaExact(kMinX + 1, kMinY + 1, kMaxX - 1, kMaxY - 1);
+	canvas.drawRectangle(kMinX, kMinY, kMaxX, kMaxY);
+	canvas.drawString(title, kTextStartX, kMinY + 5, kTextSpacingX, kTextSpacingY);
+	canvas.drawHorizontalLine(kMinY + 14, kTextStartX, OLED_MAIN_WIDTH_PIXELS - 30);
+	canvas.drawString(line, kTextStartX + 1, kMinY + 17, kTextSmallSpacingX, kTextSmallSizeY, 0, kTextEndX);
+
+	int32_t textPixelY = kMinY + 24;
+	for (int32_t i = 0; i < static_cast<int32_t>(options.size()) && i < 2; i++) {
+		int32_t textPixelX = kTextStartX + 1;
+		if (FlashStorage::accessibilityMenuHighlighting == MenuHighlighting::NO_INVERSION) {
+			textPixelX += kTextSpacingX;
+		}
+		canvas.drawString(options[i], textPixelX, textPixelY, kTextSpacingX, kTextSpacingY, 0, kTextEndX);
+		if (i == currentOption) {
+			canvas.invertLeftEdgeForMenuHighlighting(kTextStartX, OLED_MAIN_WIDTH_PIXELS - 44, textPixelY,
+			                                         textPixelY + 8);
+			hid::display::OLED::setupSideScroller(0, options[i], textPixelX, kTextEndX, textPixelY, textPixelY + 8,
+			                                      kTextSpacingX, kTextSpacingY, true);
+		}
+		textPixelY += kTextSpacingY;
+	}
 }
 
 } // namespace
@@ -106,18 +155,11 @@ bool ConfirmConvertToMono::setupAndCheckAvailability() {
 	offersReplace_ = sample != nullptr && mono_converter::canReplaceOriginal(*sample);
 	numOptions_ = 0;
 
-	// On the OLED, a line of text above the options names the file when the sample is one zone's of several, as the
-	// zone picked for another column stays held. It can't be chosen.
+	// The file is named when the sample is one zone's of several, as the zone picked for another column stays held
+	fileName_[0] = '\0';
 	if (display->haveOLED() && sample != nullptr && item->isOneOfSeveralZones()) {
-		std::string_view name = mono_wav::fileNameWithoutExtension(sample->filePath.get());
-		size_t length = std::min(name.size(), fileName_.size() - 1); // Longer than the line shows anyway
-		std::memcpy(fileName_.data(), name.data(), length);
-		fileName_[length] = '\0';
-		if (length > 0) {
-			options_[numOptions_++] = fileName_.data();
-		}
+		copyFileName(fileName_, sample->filePath.get(), false);
 	}
-	firstChoice_ = static_cast<int32_t>(numOptions_);
 
 	if (offersReplace_) {
 		options_[numOptions_++] = l10n::get(STRING_FOR_NEW_FILE);
@@ -127,28 +169,26 @@ bool ConfirmConvertToMono::setupAndCheckAvailability() {
 		options_[numOptions_++] = l10n::get(display->haveOLED() ? STRING_FOR_OK : STRING_FOR_SURE);
 	}
 
-	currentOption = firstChoice_; // New file, the default
+	currentOption = 0; // New file, the default
 	scrollPos = 0;
 	return true;
 }
 
-void ConfirmConvertToMono::selectEncoderAction(int8_t offset) {
-	if (!display->haveOLED()) {
-		ContextMenu::selectEncoderAction(offset); // No line of text there
+void ConfirmConvertToMono::renderOLED(hid::display::oled_canvas::Canvas& canvas) {
+	if (fileName_[0] == '\0') {
+		ContextMenu::renderOLED(canvas);
 		return;
 	}
-	int32_t option = std::clamp<int32_t>(currentOption + offset, firstChoice_, static_cast<int32_t>(numOptions_) - 1);
-	if (option == currentOption) {
-		return;
-	}
-	currentOption = option;
-	// Two rows show: on New file, the line above it stays in view
-	scrollPos = std::max<int32_t>(0, currentOption - 1);
-	renderUIsForOled();
+	renderWithLine(canvas, getTitle(), fileName_.data(), getOptions(), currentOption);
+}
+
+void ConfirmConvertToMono::backToNewFile() {
+	currentOption = 0;
+	scrollPos = 0;
 }
 
 bool ConfirmConvertToMono::acceptCurrentOption() {
-	bool replaceChosen = offersReplace_ && currentOption == firstChoice_ + 1;
+	bool replaceChosen = offersReplace_ && currentOption == 1;
 	if (!replaceChosen) {
 		return convert(mono_converter::Target::NEW_FILE);
 	}
@@ -173,10 +213,13 @@ bool ConfirmConvertToMono::convert(mono_converter::Target target) {
 	display->displayLoadingAnimationText(l10n::get(l10n::String::STRING_FOR_CONVERTING));
 	showProgress(0);
 	Sample* converted = nullptr;
-	Error error = mono_converter::convert(*source, mode, target, converted, showProgress, redraw);
+	MonoMode modeUsed = mode;
+	Error error = mono_converter::convert(*source, mode, target, converted, modeUsed, showProgress, redraw);
 	display->removeLoadingAnimation();
 	if (error != Error::NONE) {
-		item->resetMode();
+		if (target == mono_converter::Target::NEW_FILE) {
+			item->resetMode(); // Replace file goes back to the choice, the mode kept
+		}
 		display->displayError(error);
 		return false;
 	}
@@ -195,10 +238,23 @@ bool ConfirmConvertToMono::convert(mono_converter::Target target) {
 	soundEditor.shouldGoUpOneLevelOnBegin = soundEditor.getCurrentMenuItem() == item;
 	item->converted();
 	close(); // And the Overwrite? confirmation above it, if any
-	display->displayPopup(l10n::get((target == mono_converter::Target::REPLACE_ORIGINAL)
-	                                    ? l10n::String::STRING_FOR_REPLACED_WITH_MONO
-	                                    : l10n::String::STRING_FOR_CONVERTED_TO_MONO));
+	showDone(target, modeUsed);
 	return true;
+}
+
+void ConfirmConvertToMono::showDone(mono_converter::Target target, MonoMode modeUsed) const {
+	using enum l10n::String;
+	bool replaced = target == mono_converter::Target::REPLACE_ORIGINAL;
+	if (mode != MonoMode::AUTO || display->have7SEG()) {
+		display->displayPopup(l10n::get(replaced ? STRING_FOR_REPLACED_WITH_MONO : STRING_FOR_CONVERTED_TO_MONO));
+		return;
+	}
+	// What AUTO picked: "Converted: Left"
+	DEF_STACK_STRING_BUF(text, 40);
+	text.append(l10n::get(replaced ? STRING_FOR_REPLACED_AS : STRING_FOR_CONVERTED_AS));
+	text.append(" ");
+	text.append(l10n::get(menu_item::ConvertToMono::nameOf(modeUsed)));
+	display->displayPopup(text.c_str());
 }
 
 ConfirmReplaceOriginal& getConfirmReplaceOriginal() {
@@ -208,6 +264,29 @@ ConfirmReplaceOriginal& getConfirmReplaceOriginal() {
 
 char const* ConfirmReplaceOriginal::getTitle() {
 	return l10n::get(l10n::String::STRING_FOR_OVERWRITE_QMARK);
+}
+
+bool ConfirmReplaceOriginal::setupAndCheckAvailability() {
+	fileName_[0] = '\0';
+	Sample* sample =
+	    (getConfirmConvertToMono().item != nullptr) ? getConfirmConvertToMono().item->getSample() : nullptr;
+	if (sample != nullptr) {
+		// The file it was read from, which is replaced (see mono_converter::Target)
+		String const& path =
+		    sample->loadedFromAlternatePath.isEmpty() ? sample->filePath : sample->loadedFromAlternatePath;
+		copyFileName(fileName_, path.get(), true);
+	}
+	currentOption = 0;
+	scrollPos = 0;
+	return true;
+}
+
+void ConfirmReplaceOriginal::renderOLED(hid::display::oled_canvas::Canvas& canvas) {
+	if (fileName_[0] == '\0') {
+		ContextMenu::renderOLED(canvas);
+		return;
+	}
+	renderWithLine(canvas, getTitle(), fileName_.data(), getOptions(), currentOption);
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): CI partial-parse false positive
@@ -224,7 +303,9 @@ std::span<char const*> ConfirmReplaceOriginal::getOptions() {
 bool ConfirmReplaceOriginal::acceptCurrentOption() {
 	auto& confirmation = getConfirmConvertToMono();
 	if (!confirmation.convert(mono_converter::Target::REPLACE_ORIGINAL)) {
-		confirmation.close(); // Both confirmations, back to the item, as when New file fails
+		// Back on the choice, where New file is still open to the user, having seen why not
+		confirmation.backToNewFile();
+		close();
 	}
 	return true;
 }
