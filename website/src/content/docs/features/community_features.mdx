@@ -551,12 +551,15 @@ Here is a list of general improvements that have been made, ordered from newest 
   - **Audio clip:** in the `Audio Clip Sound Menu` (Press :key[Select]), select `ACTIONS` and then
     `CONVERT TO MONO (MONO)`.
   - **Synth or kit row:** in the oscillator's menu (`OSCILLATOR 1` / `OSCILLATOR 2`, or SHIFT + the oscillator's `TYPE`
-    pad), `CONVERT TO MONO (MONO)`, after the file browser, with the oscillator's type `SAMPLE`. On a multisample
-    oscillator it converts one zone: pick the zone first, and the confirmation names the zone's file. It's there while
-    any zone's sample is stereo; picking a zone that is already mono says `Already mono`, and another zone can then be
-    picked. On an oscillator using variants, each variant slot has its own instead.
-  - **Variant slot:** in `VARIANTS`, the slot's page (`SLOT 1` - `SLOT 4`), after `FILE`.
-  - The item is only there when the sample is stereo (not on a wavetable).
+    pad), `CONVERT TO MONO (MONO)`, with the oscillator's type `SAMPLE`. It's the oscillator's last item, after `END`:
+    on the horizontal menu pages, the column after `END` on page 4, so every other column is where it would be without
+    it. On a multisample oscillator it converts one zone: pick the zone first, and the confirmation names the zone's
+    file. It's there while any zone's sample is stereo; picking a zone that is already mono says `Already mono`, and
+    another zone can then be picked. On an oscillator using variants, each variant slot has its own instead.
+  - **Variant slot:** in `VARIANTS`, the slot's page (`SLOT 1` - `SLOT 4`), its last item, after `VOL` (page 2).
+  - The item is only there when the sample is stereo (not on a wavetable). Once the last stereo sample is converted
+    it goes: on a horizontal menu page the item before it is highlighted (`END`, or `VOL` on a slot's page); in a list
+    (Horizontal Menus off, or the 7-segment display) the list goes back to its first item.
   - Pick how the two channels become one:
     - `AUTO`: keeps the left channel if the right one is (nearly) silent, the right one if the left one is, and
       otherwise mixes them. It only takes one side when the other is about 36 dB quieter or more, over the whole

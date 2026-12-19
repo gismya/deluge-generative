@@ -11,3 +11,7 @@ a mix, which keeps a quiet part such as a room mic at the cost of about 6 dB of 
 <string-for name="STRING_FOR_LEFT_CHANNEL">LEFT</string-for> or
 <string-for name="STRING_FOR_RIGHT_CHANNEL">RIGHT</string-for>, then confirm. In the oscillator menu it converts the
 sample of one zone: on a multisample oscillator, pick the zone first. Refused while playback runs or anything records.
+
+It's the oscillator menu's last item, after END, and the last on a variant slot's page, after VOL, so no other item
+moves while it's there. It's only there while a sample is stereo: once that's converted it goes, and on a horizontal
+menu page the item before it is highlighted (in a list, the list goes back to its first item).
