@@ -640,8 +640,9 @@ int32_t checkKey(uint8_t* data, int32_t len) {
 // test builds only.
 constexpr uint32_t kEventQueueSize = 64;
 static_assert((kEventQueueSize & (kEventQueueSize - 1)) == 0, "a power of two: % stays right as the counters wrap");
-// A line holds its timestamp (12 chars) and the event. The same length as the Generative build's.
-constexpr size_t kEventLength = 192;
+// A line holds its timestamp (12 chars) and the event. Longer than the Generative build's 192, for render_stats'
+// fields on the window's work before renderAudio().
+constexpr size_t kEventLength = 288;
 PLACE_SDRAM_BSS char events[kEventQueueSize][kEventLength];
 uint32_t eventHead = 0;
 uint32_t eventTail = 0;
@@ -939,8 +940,12 @@ void reportSample() {
 /// "report render": the audio engine's renders since the last report, in any mode, then a new window starts.
 /// render_stats renders=<renderAudio() calls> samples=<rendered> counts=<getSystemTicks() counts in renderAudio()>
 /// ns_per_sample=<counts / samples, in ns> max_us=<the slowest render> culls=<voices culled for CPU> voices=<sounding
-/// now> underruns=<audio routine entries after the TX ring ran dry>. Send one to start a window: the first after boot
-/// covers everything since.
+/// now> underruns=<audio routine entries after the TX ring ran dry> dire_renders=<renders with cpuDireness above 0,
+/// which swaps in cheaper interpolation and oscillators> direness_max=<the highest>, as the 1.3 build's line, then the
+/// rest of each window's work, before renderAudio(): tick_ns_per_sample=<the song tick, tickSongFinalizeWindows()>
+/// pre_ns_per_sample=<DeferredNoteOns::sendWhatCanStart() and usb_audio::fillInputRing()> total_ns_per_sample=<the
+/// three together> total_max_us=<the slowest window, the three together>. Send one to start a window: the first after
+/// boot covers everything since.
 void reportRender() {
 	const TestPort::RenderTiming render = TestPort::renderTiming;
 	TestPort::renderTiming = {};
@@ -950,14 +955,22 @@ void reportRender() {
 	}
 	constexpr uint64_t kNsPerCount = 1'000'000'000;
 	const uint64_t nsTotal = uint64_t{render.counts} * kNsPerCount / DELUGE_CLOCKS_PER;
+	const auto nsPerSample = [&](uint64_t counts) {
+		return static_cast<unsigned long>(render.samples > 0 ? counts * kNsPerCount / DELUGE_CLOCKS_PER / render.samples
+		                                                     : 0);
+	};
 	event("render_stats renders=%lu samples=%lu counts=%lu ns_per_sample=%lu max_us=%lu culls=%lu voices=%ld "
-	      "underruns=%lu",
+	      "underruns=%lu dire_renders=%lu direness_max=%ld tick_ns_per_sample=%lu pre_ns_per_sample=%lu "
+	      "total_ns_per_sample=%lu total_max_us=%lu",
 	      static_cast<unsigned long>(renders), static_cast<unsigned long>(render.samples),
 	      static_cast<unsigned long>(render.counts),
 	      static_cast<unsigned long>(render.samples > 0 ? nsTotal / render.samples : 0),
 	      static_cast<unsigned long>(render.maxCounts / (DELUGE_CLOCKS_PER / 1'000'000)),
 	      static_cast<unsigned long>(render.culls), static_cast<long>(AudioEngine::getNumVoices()),
-	      static_cast<unsigned long>(render.underruns));
+	      static_cast<unsigned long>(render.underruns), static_cast<unsigned long>(render.direRenders),
+	      static_cast<long>(render.direnessMax), nsPerSample(render.tickCounts), nsPerSample(render.preCounts),
+	      nsPerSample(uint64_t{render.counts} + render.tickCounts + render.preCounts),
+	      static_cast<unsigned long>(render.totalMaxCounts / (DELUGE_CLOCKS_PER / 1'000'000)));
 }
 
 /// A "wait <ms>" taken under the sample clock, at the start of a render window: it ends ms * 44.1 samples (rounded)

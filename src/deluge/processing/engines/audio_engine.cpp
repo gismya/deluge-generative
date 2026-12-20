@@ -1119,11 +1119,14 @@ bool calledFromScheduler = false;
 	usb_audio::fillInputRing(i2sRXBufferPos, numSamples, txQueued);
 
 #if ENABLE_SYSEX_TEST
-	const uint32_t testRenderStart = getSystemTicks(); // test port: render_stats times renderAudio() alone
+	// Test port: render_stats times renderAudio() alone, as in 1.3, and the song tick (tickStartTicks to
+	// renderStartTicks) and the deferred note-ons and USB input (renderStartTicks to here) apart
+	const uint32_t testRenderStart = getSystemTicks();
 #endif
 	renderAudio(numSamples);
 #if ENABLE_SYSEX_TEST
-	TestPort::recordRender(testRenderStart, numSamples);
+	TestPort::recordRender(testRenderStart, numSamples, renderStartTicks - tickStartTicks,
+	                       testRenderStart - renderStartTicks);
 #endif
 
 	renderedBefore = true;

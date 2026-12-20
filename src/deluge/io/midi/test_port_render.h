@@ -31,8 +31,16 @@ namespace TestPort {
 struct RenderTiming {
 	uint32_t counts = 0;
 	uint32_t samples = 0;
-	uint32_t maxCounts = 0;            ///< The slowest render.
-	uint32_t culls = 0;                ///< Voices culled for CPU: killed, terminated or force-released.
+	uint32_t maxCounts = 0; ///< The slowest render.
+	// The rest of each render window's work, before renderAudio(): counts, maxCounts and the distributions below leave
+	// it out, as in 1.3, which had no deferred note-ons. 1.3 started a sequenced note's voice in the song tick, and 1.4
+	// does too while the render's voice-start budget allows; past it, the note waits for sendWhatCanStart().
+	uint32_t tickCounts = 0;     ///< tickSongFinalizeWindows(): the song tick (upstream's songTickCost span)
+	uint32_t preCounts = 0;      ///< DeferredNoteOns::sendWhatCanStart() and usb_audio::fillInputRing()
+	uint32_t totalMaxCounts = 0; ///< The slowest window: its tick, pre and render together
+	uint32_t direRenders = 0;    ///< Renders with AudioEngine::cpuDireness above 0 (cheaper interpolation, oscillators)
+	int32_t direnessMax = 0;     ///< The highest cpuDireness a render ran with
+	uint32_t culls = 0;          ///< Voices culled for CPU: killed, terminated or force-released.
 	const Sound* lastCulled = nullptr; ///< The Sound of the last voice culled, for its part's name; null once freed.
 	// The renders' distribution, the longest wait between two renders, the most samples the output buffer had drained
 	// when a render began, and sample-streaming misses.
@@ -67,8 +75,9 @@ struct RenderTiming {
 };
 extern RenderTiming renderTiming;
 
-/// The audio engine's render of `numSamples`, which started at `start` (getSystemTicks()), has ended.
-void recordRender(uint32_t start, size_t numSamples);
+/// The audio engine's render of `numSamples`, which started at `start` (getSystemTicks()), has ended. Before it, the
+/// window's song tick took `tickCounts` and its deferred note-ons and USB audio input `preCounts`.
+void recordRender(uint32_t start, size_t numSamples, uint32_t tickCounts, uint32_t preCounts);
 /// The routine found `drained` samples waiting before it doubled them.
 void recordDrained(size_t drained);
 /// A Cluster a voice needed wasn't loaded: `playing` (mid-sound, it cuts) or at the voice's start.
